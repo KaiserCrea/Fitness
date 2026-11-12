@@ -671,7 +671,7 @@ function fullMixLastLabel(value){
 function complementaryLastDate(session){
   const records=(state.history||[]).filter(h=>h.session===session&&/^\d{4}-\d{2}-\d{2}$/.test(String(h.date||'')));
   const latest=records.map(h=>h.date).sort().at(-1),fallback=state.lastComplement?.[session]||'';
-  if(session.startsWith('FULL MIX')){const raw=latest||fallback;return raw?fullMixLastLabel(raw):'Jamais réalisée';}
+  if(session.startsWith('FULL MIX')||session.startsWith('ATHLÉTIQUE')){const raw=latest||fallback;return raw?fullMixLastLabel(raw):'Jamais réalisée';}
   return latest?'Dernière réalisation : '+formatDate(latest):(fallback?'Dernière réalisation : '+fallback:'Jamais réalisée');
 }
 const COMPLEMENT_CATEGORIES={ath:{name:'Athlétique',sessions:['ATHLÉTIQUE A','ATHLÉTIQUE B','ATHLÉTIQUE C','ATHLÉTIQUE D']},fm:{name:'Full Mix',sessions:['FULL MIX 1','FULL MIX 2','FULL MIX 3','FULL MIX 4']}};
@@ -924,7 +924,7 @@ function editSessionTimes(focus="start"){
 }
 function athMetricDefinition(step){
   const name=String(step?.name||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
-  if(/sled/.test(name))return [{key:"passages",label:"Passages effectués",step:"1"},{key:"distancePerPassM",label:"Distance par passage (m)",step:"0.5"},{key:"loadKg",label:"Charge (kg)",step:"1"},{key:"recoverySeconds",label:"Récupération (s)",step:"1"}];
+  if(/sled/.test(name))return [{key:"passages",label:"Passages effectués",step:"1"},{key:"distancePerPassM",label:"Distance par passage (m)",step:"0.5"},...Array.from({length:6},(_,i)=>({key:`passageLoad${i+1}Kg`,label:`Passage ${i+1} — Charge (kg)`,step:"1"})),{key:"recoverySeconds",label:"Récupération (s)",step:"1"}];
   if(/rameur/.test(name))return [{key:"durationMin",label:"Durée (min)",step:"0.5"},{key:"resistance",label:"Niveau de résistance",step:"1"},{key:"distanceM",label:"Distance (m)",step:"1"}];
   if(/velo/.test(name)){const basic=[{key:"durationMin",label:"Durée (min)",step:"0.5"},{key:"resistance",label:"Résistance",step:"1"}];return /interval/.test(name)?[...basic,{key:"effortSeconds",label:"Effort (s)",step:"1"},{key:"recoverySeconds",label:"Récupération (s)",step:"1"},{key:"distanceKm",label:"Distance réalisée (km)",step:"0.01"}]:[...basic,{key:"distanceKm",label:"Distance réalisée (km)",step:"0.01"}];}
   if(/tapis/.test(name))return /interval/.test(name)?[{key:"durationMin",label:"Durée (min)",step:"0.5"},{key:"effortSeconds",label:"Effort (s)",step:"1"},{key:"recoverySeconds",label:"Récupération (s)",step:"1"},{key:"workSpeedKmh",label:"Vitesse effort (km/h)",step:"0.1"},{key:"recoverySpeedKmh",label:"Vitesse récupération (km/h)",step:"0.1"},{key:"inclinePct",label:"Inclinaison (%)",step:"0.5"},{key:"distanceKm",label:"Distance réalisée (km)",step:"0.01"}]:[{key:"durationMin",label:"Durée (min)",step:"0.5"},{key:"distanceKm",label:"Distance (km)",step:"0.01"},{key:"speedKmh",label:"Vitesse (km/h)",step:"0.1"},{key:"inclinePct",label:"Inclinaison (%)",step:"0.5"}];
@@ -935,7 +935,7 @@ function athMetricDefinition(step){
 function athPerformanceForm(session,index){
   const step=DATA.ath?.[session]?.[index];if(!step)return "";
   const fields=athMetricDefinition(step),cfg=athStepConfig(session,index);
-  const planned={durationMin:cfg?.durationSeconds?String(cfg.durationSeconds/60):"",resistance:cfg?.saved?.["Résistance / niveau"]||cfg?.saved?.["Niveau / intensité"]||"",effortSeconds:cfg?.effortSeconds||"",recoverySeconds:cfg?.recoverySeconds||cfg?.saved?.["Récupération"]||"",inclinePct:cfg?.saved?.Inclinaison||"",workSpeedKmh:cfg?.saved?.["Vitesse effort"]||"",recoverySpeedKmh:cfg?.saved?.["Vitesse récupération"]||"",speedKmh:cfg?.saved?.Vitesse||cfg?.saved?.["Vitesse moyenne"]||"",distancePerPassM:cfg?.saved?.["Distance / passage"]||"",loadKg:cfg?.saved?.Charge||""};
+  const planned={durationMin:cfg?.durationSeconds?String(cfg.durationSeconds/60):"",resistance:cfg?.saved?.["Résistance / niveau"]||cfg?.saved?.["Niveau / intensité"]||"",effortSeconds:cfg?.effortSeconds||"",recoverySeconds:cfg?.recoverySeconds||cfg?.saved?.["Récupération"]||"",inclinePct:cfg?.saved?.Inclinaison||"",workSpeedKmh:cfg?.saved?.["Vitesse effort"]||"",recoverySpeedKmh:cfg?.saved?.["Vitesse récupération"]||"",speedKmh:cfg?.saved?.Vitesse||cfg?.saved?.["Vitesse moyenne"]||"",distancePerPassM:cfg?.saved?.["Distance / passage"]||"20",passages:"6",...Object.fromEntries(Array.from({length:6},(_,i)=>[`passageLoad${i+1}Kg`,String(i<3?80:100)])),loadKg:cfg?.saved?.Charge||""};
   return `<div class="ath-performance-form"><div class="ath-performance-block" data-ath-performance="${index}"><b>${index+1}. ${esc(step.name)}</b><p class="tiny muted">Réglages préremplis à confirmer ; saisis uniquement les résultats réellement obtenus.</p><div class="ath-performance-fields">${fields.map(f=>`<label>${esc(f.label)}<input data-ath-metric="${esc(f.key)}" type="number" inputmode="decimal" step="${f.step||'0.1'}" min="0" value="${esc(planned[f.key]||'')}" placeholder="${esc(f.placeholder||'')}"></label>`).join("")}</div></div></div>`;
 }
 function athPrimaryMetric(step,metrics){

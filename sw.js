@@ -1,4 +1,4 @@
-const CACHE = "fitness-ath-a-tapis-v1";
+const CACHE = "fitness-ath-a-sled-v2";
 const IMAGE_CACHE = "fitness-static-images-v24185";
 const ROOT = [
   "./sheet-layouts.js",
