@@ -6,6 +6,9 @@ window.runFitness = async function ({
   programGCard,
   programCompCard,
   pathUrl,
+  icon,
+  groupLabel,
+  bindSheetDoubleTapZoom,
   localISODate: today,
   backupChecksum,
   validateBackup,
@@ -72,7 +75,11 @@ window.runFitness = async function ({
     error = "",
     publicationError = "",
     receptionError = "",
-    voice = false;
+    voice = localStorage.getItem("fitness-voice-2027") === "on",
+    programMode = "sessions",
+    libraryGroup = "",
+    exerciseOpen = 0,
+    freePlanEdit = "";
   const week = () => Fit.week(s.start, today(), s.calendar);
   const plan = () =>
     engine.plan(Math.max(0, Math.min(12, s.start ? week() : 1)));
@@ -159,12 +166,17 @@ window.runFitness = async function ({
       )
       .join("")}</select></label>`;
   const file = `<label class="btn">Importer JSON<input hidden type="file" id="import" accept=".json,application/json"></label>`;
+  const verifiedBackupDate = () =>
+    localStorage.getItem("fitness-last-verified-2027") || "";
   const controls = () => {
     const issues = [publicationError, receptionError].filter(Boolean);
     return card(
       btn("export", "Sauvegarder") +
         file +
         btn("rollback", "Annuler la restauration") +
+        '<label class="btn">Vérifier une sauvegarde<input id="verify-backup" type="file" accept=".json,application/json" hidden></label>' +
+        btn("exportCSV", "Exporter l’historique (CSV)") +
+        `<p class="tiny muted">${verifiedBackupDate() ? "Sauvegarde vérifiée le " + E(verifiedBackupDate()) : "Aucun fichier de sauvegarde vérifié sur cet appareil."}</p>` +
         `<p class="tiny muted">${E(issues.length ? "Synchronisation suspendue · " + issues.join(" · ") : "Données locales · Synchronisation sur la même origine")}</p>`,
     );
   };
@@ -230,47 +242,6 @@ window.runFitness = async function ({
     attendre_recuperation:
       "Hausse possible : attendre une meilleure récupération",
   };
-  function progress() {
-    const p = prior();
-    let nutrition = [];
-    try {
-      nutrition = Sync.decode(localStorage.getItem(Sync.cache), "sculptex");
-    } catch (_) {
-      /* unavailable context */
-    }
-    return (
-      btn("check", "Bilan sportif") +
-      (!p.length
-        ? card("Aucun exercice complet pour le moment.")
-        : Array.from(new Map(p.map((x) => [x.id, x])).values())
-            .reverse()
-            .map((x) => {
-              const history = p.filter((y) => y.id === x.id);
-              const bySession = [
-                ...new Map(history.map((y) => [y.code, y])).values(),
-              ];
-              const global = FitnessReferences.common(observations(), x);
-              return card(`<b>${E(x.name)}</b><p>Dernière réalisation · ${E(series(global || x))}</p>
-                <div class="program-prescription">Tous protocoles comparables · ${E(badgeText(FITNESS_PROGRESSION_2027.analyze(x, history, s.checks, nutrition)))}</div>
-                <details><summary>Par séance</summary>${bySession
-                  .map(
-                    (y) =>
-                      `<p>${E(label(y.code))} · ${E(series(y))} · ${E(
-                        badgeText(
-                          FITNESS_PROGRESSION_2027.analyze(
-                            y,
-                            history.filter((z) => z.code === y.code),
-                            s.checks,
-                            nutrition,
-                          ),
-                        ),
-                      )}</p>`,
-                  )
-                  .join("")}</details>`);
-            })
-            .join(""))
-    );
-  }
   const metrics = {
     fatigue_1_5: "Fatigue /5",
     sleep_h: "Sommeil (h)",
@@ -310,70 +281,149 @@ window.runFitness = async function ({
         .join("")
     );
   }
-  function historyView() {
-    const years = new Set(
-      [
-        today(),
-        ...s.visits,
-        ...s.archive.history.map((x) => x.date),
-        ...s.logs.map((x) => x.date),
-      ].map((d) => d.slice(0, 4)),
-    );
-    return (
-      [...years]
-        .sort()
-        .reverse()
-        .map((y) => {
-          const a = Fit.attendance(s, y);
-          return card(
-            `<h3>${y} · ${a.days} jours</h3>${a.sessions} séances Fitness · ${a.visits} visites Basic-Fit`,
-          );
-        })
-        .join("") +
-      controls() +
-      s.logs
-        .slice()
-        .reverse()
-        .map((h) =>
-          card(
-            `<details><summary>${E(h.date)} · ${E(label(h.code))} · ${Math.round((h.finishedAt - h.startedAt) / 60000)} min</summary>${h.exercises
-              .filter((e) => series(e))
-              .map((e) => `<p>${E(e.name)} · ${E(series(e))}</p>`)
-              .join("")}${h.cardio ? recap(h) : ""}</details>`,
-          ),
-        )
-        .join("")
-    );
-  }
   function program() {
     const p = plan();
-    return `<div class="program-home"><h2 class="section-title">Cycle principal G</h2><div class="program-grid">${[
-      1, 2, 3,
-    ]
-      .map((n) =>
-        programGCard(n)
-          .replace(n === 3 ? "<br>Abdos" : "__", "")
-          .replace(
-            /<span class="variant-row">.*?<\/span>/,
-            `<span class="variant-row">${["A", "B"].map((l, i) => `<button data-do="detail:G${n}${l}">.${i + 1}</button>`).join("")}</span>`,
-          ),
-      )
-      .join(
-        "",
-      )}</div><h2 class="section-title">Séances complémentaires</h2><div class="complement-grid">${programCompCard("ATHLÉTIQUE", ["A", "B", "C", "D"], p[3].at(-1))}${programCompCard("FULL MIX", ["1", "2"], "1")}</div></div>`;
+    const tabs = `<div class="tabs program-tabs program-tabs-under" aria-label="Rubriques du programme">
+      ${[
+        ["sessions", "Séances", "dumbbell"],
+        ["groups", "Groupes", "list"],
+        ["manage", "Paramètres", "settings"],
+      ]
+        .map(
+          ([key, title, ic]) =>
+            `<button data-do="programMode:${key}" aria-pressed="${programMode === key}" class="${programMode === key ? "on" : ""}">${icon(ic)}<span>${title}</span></button>`,
+        )
+        .join("")}</div>`;
+    if (programMode === "groups") return tabs + library();
+    if (programMode === "manage")
+      return (
+        tabs +
+        '<h2 class="section-title">Paramètres</h2>' +
+        controls() +
+        card(
+          "<h3>Programme 2027</h3><p>Cycle de 12 semaines · alternance des variantes 1 et 2.</p>" +
+            (s.start
+              ? `<p>Départ le ${E(s.start)}.</p>`
+              : btn("tabToday", "Choisir le lundi de départ")) +
+            btn("check", "Bilan sportif") +
+            (s.start ? btn("free", "Séance libre") : "") +
+            btn(
+              "voice",
+              voice
+                ? "Désactiver les instructions vocales"
+                : "Activer les instructions vocales",
+            ),
+        ) +
+        freePlans()
+      );
+    return (
+      tabs +
+      `<div class="program-home"><div class="row-between"><h2 class="section-title">Cycle principal G</h2><span class="tiny muted cycle-order">G1 → G2 → G3 ${icon("rotate")}</span></div>
+      <div class="program-grid">${[1, 2, 3]
+        .map((n) =>
+          programGCard(n)
+            .replace(n === 3 ? "<br>Abdos" : "__", "")
+            .replace(
+              /<span class="variant-row">.*?<\/span>/,
+              `<span class="variant-row">${["A", "B"].map((l, i) => `<button class="${p[n - 1] === `G${n}${l}` ? "on" : ""}" data-do="detail:G${n}${l}">.${i + 1}</button>`).join("")}</span>`,
+            ),
+        )
+        .join("")}</div>
+      <h2 class="section-title">Séances complémentaires</h2><div class="complement-grid">${programCompCard("ATHLÉTIQUE", ["A", "B", "C", "D"], p[3]?.at(-1) || "A")}${programCompCard("FULL MIX", ["1", "2"], "1")}</div>
+      <div class="card cycle-info"><div><span>Semaine actuelle</span><b>${s.start ? Math.max(0, Math.min(12, week())) + " / 12" : "À activer"}</b></div>
+      <div><span>Progression du cycle</span><div class="progress-track"><i style="width:${s.start ? Math.min(100, (Math.max(0, week() - 1) * 100) / 12) : 0}%"></i></div></div></div></div>`
+    );
   }
-  const thumb = (id) => {
-    for (const [code, list] of Object.entries(FITNESS_DATA.sessions)) {
-      const n = list.findIndex((e) => e.id === id) + 1,
-        path = FITNESS_THUMBNAILS[code + "|" + n];
-      if (n && path) {
-        const sheet = FITNESS_OCCURRENCE_SHEETS[code + "|" + n];
-        return `<div class="thumb" ${sheet ? 'data-do="sheet:' + E(sheet) + '"' : ""}><img class="official-thumb" src="${E(pathUrl(path))}" alt=""></div>`;
-      }
-    }
-    return "";
+  const verifiedMedia = {
+    "ex-crunch-a-la-poulie-haute-a-genoux": {
+      image: "miniatures/FM1/08_crunch_poulie_haute_a_genoux.jpg",
+      sheet: "fiches/FM1/FM1_EX08_Crunch a la poulie haute a genoux.png",
+    },
   };
-  function exercise(e, i, active) {
+  function media(id, code) {
+    if (Object.hasOwn(verifiedMedia, id)) return verifiedMedia[id];
+    const matches = Object.entries(FITNESS_DATA.sessions).flatMap(
+      ([s, list]) => {
+        const n = list.findIndex((e) => e.id === id) + 1;
+        if (!n) return [];
+        const slot = s + "|" + n;
+        return [
+          {
+            code: s,
+            image: FITNESS_THUMBNAILS[slot],
+            sheet: FITNESS_OCCURRENCE_SHEETS[slot],
+          },
+        ];
+      },
+    );
+    const exact = matches.find((m) => m.code === code);
+    return {
+      image: exact?.image || matches.find((m) => m.image)?.image,
+      sheet: exact?.sheet || matches.find((m) => m.sheet)?.sheet,
+    };
+  }
+  function thumb(id, clickable = true, code) {
+    const { image, sheet } = media(id, code);
+    if (!image) return "";
+    const img = `<img class="official-thumb" src="${E(pathUrl(image))}" loading="lazy" decoding="async" alt="">`;
+    return clickable && sheet
+      ? `<button class="thumb" data-do="sheet:${E(sheet)}" aria-label="Voir la fiche technique">${img}</button>`
+      : `<span class="thumb">${img}</span>`;
+  }
+  function library() {
+    const items = Object.values(engine.catalog).sort((a, b) =>
+      a.name.localeCompare(b.name, "fr"),
+    );
+    const group = (e) => FitnessInsights.groupOf(e);
+    if (!libraryGroup)
+      return (
+        '<h2 class="section-title">Groupes musculaires</h2><div class="group-card-grid">' +
+        [...insights.groups, "Autres"]
+          .map(
+            (
+              g,
+            ) => `<button class="group-card" data-do="library:${E(g)}"><b>${E(g)}</b>
+        <span>${items.filter((e) => group(e) === g).length} exercices</span></button>`,
+          )
+          .join("") +
+        "</div>"
+      );
+    return `<div class="group-detail-head">${btn("library:", "Retour aux groupes")}<h2 class="section-title">${E(libraryGroup)}</h2></div>
+      <section class="library-section"><div class="panel">${
+        items
+          .filter((e) => group(e) === libraryGroup)
+          .map((e) => {
+            const codes = Object.keys(engine.sessions).filter((code) =>
+              engine.occurrence(code, e.id),
+            );
+            const first = engine
+              .createDraft(codes[0])
+              .exercises.find((x) => x.id === e.id);
+            return `<details class="library-row"><summary>${thumb(e.id, false)}<span class="library-copy"><b class="ex-name">${E(e.name)}</b>
+          <span class="ex-sub">${codes.length} séance(s) · ${first.sets.length} × ${E(first.target)} · ${first.restSeconds} s</span></span></summary>
+          <div>${media(e.id).sheet ? btn("sheet:" + media(e.id).sheet, "Fiche technique") : ""}
+          ${codes.map((code) => btn("detail:" + code, label(code))).join("")}${btn("performance:" + e.id, "Performances")}</div></details>`;
+          })
+          .join("") || '<div class="empty">Aucun exercice dans ce groupe.</div>'
+      }</div></section>`;
+  }
+  const insights = FitnessInsights.create({
+    esc: E,
+    icon,
+    pathUrl,
+    button: btn,
+    card,
+    label,
+    bases,
+    thumb,
+    media,
+    series,
+    badgeText,
+    data: () => s,
+    progressRows: observations,
+    today,
+  });
+  function exercise(e, i, active, code) {
     const common = FitnessReferences.common(observations(), e);
     const ref = FitnessReferences.historical(
       s.archive,
@@ -399,48 +449,97 @@ window.runFitness = async function ({
             " kg" +
             (ref.date ? " · " + ref.date : " · " + ref.source)
           : "À calibrer";
-    const title = `<div class="session-row">${thumb(e.id)}<div class="session-copy"><div class="ex-name">${i + 1}. ${E(e.name)}</div><div class="program-prescription">${e.sets.length} × ${E(e.target)} ${e.perSide ? "/ côté" : ""} · ${e.restSeconds} s</div><div class="ex-sub">${E(e.note)} ${E(note)}</div></div></div>`;
+    const title = `<div class="session-row">${thumb(e.id, true, code)}<div class="session-copy"><div class="ex-name">${i + 1}. ${E(e.name)}</div><div class="program-prescription">${e.sets.length} × ${E(e.target)} ${e.perSide ? "/ côté" : ""} · ${e.restSeconds} s</div><div class="ex-sub">${E(e.note)} ${E(note)}</div></div></div>`;
     if (!active) return title;
-    return card(
-      title +
-        grid(
-          select("basis:" + i, bases, e.loadBasis) +
-            field("Repos (s)", "rest:" + i, e.restSeconds),
-        ) +
-        field("Conditions / matériel", "cond:" + i, e.conditions, "text") +
-        e.sets
-          .map(
-            (x, j) =>
+    const performed = e.sets.filter((x) => x.reps !== null).length;
+    return `<article class="exercise-card ${exerciseOpen === i ? "current" : ""}">${title}
+      <div class="status-actions"><button class="status-btn ${performed === e.sets.length ? "sel" : ""}" data-do="exercise:${i}" aria-expanded="${exerciseOpen === i}">${icon("list")} ${performed ? performed + " / " + e.sets.length + " séries" : "Saisir les séries"}</button>
+      ${!performed ? btn("skipExercise:" + i, e.sets.every((x) => x.skipped) ? "Rétablir" : "Non réalisé") : ""}</div>${
+        exerciseOpen === i
+          ? `<div class="card exercise-settings">${
               grid(
-                field(
-                  "Série " + (j + 1) + " · reps",
-                  "rep:" + i + ":" + j,
-                  x.input?.rep ?? x.reps,
-                ) +
-                  (e.loadBasis === "bodyweight"
-                    ? ""
-                    : field(
-                        bases[e.loadBasis],
-                        "kg:" + i + ":" + j,
-                        x.input?.kg ?? x.load,
-                      )),
+                select("basis:" + i, bases, e.loadBasis) +
+                  field("Repos (s)", "rest:" + i, e.restSeconds),
               ) +
-              btn(
-                "set:" + i + ":" + j,
-                x.reps ? "Modifier" : "Valider la série",
-                !x.reps,
+              field(
+                "Conditions / matériel",
+                "cond:" + i,
+                e.conditions,
+                "text",
               ) +
-              btn("clear:" + i + ":" + j, "Effacer"),
-          )
-          .join(""),
-    );
+              e.sets
+                .map(
+                  (x, j) =>
+                    grid(
+                      field(
+                        "Série " + (j + 1) + " · reps",
+                        "rep:" + i + ":" + j,
+                        x.input?.rep ?? x.reps,
+                      ) +
+                        (e.loadBasis === "bodyweight"
+                          ? ""
+                          : field(
+                              bases[e.loadBasis],
+                              "kg:" + i + ":" + j,
+                              x.input?.kg ?? x.load,
+                            )),
+                    ) +
+                    btn(
+                      "set:" + i + ":" + j,
+                      x.reps ? "Modifier" : "Valider la série",
+                      !x.reps,
+                    ) +
+                    btn("clear:" + i + ":" + j, "Effacer"),
+                )
+                .join("")
+            }</div>`
+          : ""
+      }</article>`;
   }
   function home() {
+    const date = new Date().toLocaleDateString("fr-FR", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+    const current =
+      s.start && week() >= 0 && week() <= 12
+        ? plan()[(new Date().getDay() + 6) % 7]
+        : null;
+    const latest = prior().at(-1);
+    let status = "";
+    if (latest) {
+      let food = [];
+      try {
+        food = Sync.decode(localStorage.getItem(Sync.cache), "sculptex");
+      } catch (_) {}
+      status = badgeText(
+        FITNESS_PROGRESSION_2027.analyze(latest, prior(), s.checks, food),
+      );
+    }
     const attendance = Fit.weeklyAttendance(s, today());
     return (
+      `<div class="today-waiting-gym" aria-hidden="true"></div><div class="waiting-copy"><h1>Aujourd’hui</h1><div class="subtitle">${E(date)}</div>
+        ${current ? `<div class="session-code">${E(label(current))}</div><div class="session-groups">${E(groupLabel(current))}</div>` : ""}</div>
+        <button class="cycle-chip waiting-cycle-chip" data-do="tabProgram"><b>Cycle G</b><span>${s.start ? "Semaine " + Math.max(0, Math.min(12, week())) : "À activer"}</span></button>` +
       card(
         `<h3>Assiduité · ${attendance.days}/7 jours</h3>${attendance.sessions} séances Fitness · ${attendance.visits} visites Basic-Fit`,
-      ) + scheduleView()
+      ) +
+      scheduleView() +
+      (status
+        ? card(`<h3>Dernier badge</h3><p>${E(latest.name)} · ${E(status)}</p>`)
+        : "") +
+      `<div class="today-complement-compact">${[
+        ["tabProgram", "Programme"],
+        ["tabProgress", "Progression"],
+        ["tabHistory", "Historique"],
+      ]
+        .map(
+          ([a, t]) =>
+            `<button class="today-complement-card" data-do="${a}"><b>${t}</b>${icon("chevron")}</button>`,
+        )
+        .join("")}</div>`
     );
   }
   function scheduleView() {
@@ -473,9 +572,16 @@ window.runFitness = async function ({
             ),
           )
         : "") +
-      card(
-        `<h2>${label(code)}</h2>${code ? btn("detail:" + code, "Voir la séance", true) : "Récupération"}`,
-      ) +
+      `<div class="card cancelled-session-card"><h2 class="section-title">${code ? "Prêt à s’entraîner" : "Repos"}</h2>
+      ${code ? btn("detail:" + code, "Voir la séance", true) : ""}</div>` +
+      `<section class="today-complement-picker"><h2 class="section-title">Séances complémentaires</h2>
+      <div class="today-complement-compact">${plan()
+        .filter((c) => c?.startsWith("ATHLÉTIQUE") || c?.startsWith("FULL MIX"))
+        .map(
+          (c) =>
+            `<button class="today-complement-card" data-do="detail:${E(c)}"><b>${E(label(c))}</b><span>${s.logs.some((h) => h.code === c && h.week === week()) ? "Réalisée cette semaine" : "Voir la séance"}</span>${icon("chevron")}</button>`,
+        )
+        .join("")}</div></section>` +
       card(
         plan()
           .map(
@@ -513,7 +619,7 @@ window.runFitness = async function ({
       btn("back", "Retour") +
       card(`<h2>${label(code)}</h2>${begin}`) +
       (draft
-        ? draft.exercises.map((e, i) => exercise(e, i, false)).join("")
+        ? draft.exercises.map((e, i) => exercise(e, i, false, code)).join("")
         : A.get(code.at(-1))
             .map((b, i) =>
               card(
@@ -699,7 +805,7 @@ window.runFitness = async function ({
     save();
     render();
   }
-  let previous;
+  let previous, spokenRestEnd;
   function tick() {
     if (dayShown !== today()) {
       dayShown = today();
@@ -709,11 +815,24 @@ window.runFitness = async function ({
     const h = s.draft,
       d = h?.cardio,
       t = $("#timer");
+    const duration = $("#workout-duration");
+    if (duration && h)
+      duration.textContent = time(
+        Math.floor((Date.now() - h.startedAt) / 1000),
+      );
     if (!h) return;
     if (d?.runningSince != null) {
       const x = C.current(d);
       C.tick(d, Date.now());
       if (x !== C.current(d) || d.awaiting) {
+        const next = C.current(d);
+        speak(
+          d.awaiting
+            ? "Bloc terminé, renseignez le ressenti"
+            : next
+              ? fmt(next)
+              : "Séance athlétique terminée",
+        );
         save();
         render();
         return;
@@ -741,48 +860,102 @@ window.runFitness = async function ({
         previous = left;
         speak(String(left));
       }
-    } else if (!d)
-      t.textContent = S.remaining(h) ? "Repos · " + S.remaining(h) + " s" : "";
-    else if (d.runningSince === null && C.current(d))
+    } else if (!d) {
+      const remaining = S.remaining(h);
+      if (h.restUntil && !remaining && h.restUntil !== spokenRestEnd) {
+        spokenRestEnd = h.restUntil;
+        speak("Récupération terminée");
+      }
+      t.textContent = h.restPaused
+        ? "Repos en pause · " + Math.ceil(h.restPaused / 1000) + " s"
+        : remaining
+          ? "Repos · " + remaining + " s"
+          : "";
+    } else if (d.runningSince === null && C.current(d))
       t.textContent = time(C.current(d).seconds - d.elapsed);
   }
   function render() {
     const h = s.draft;
     const active = tab === "today" && h;
+    const waiting = tab === "today" && !h && !detail;
+    const programHome =
+      tab === "program" && !detail && programMode === "sessions";
+    const screenClass = waiting
+      ? "today-waiting-screen"
+      : active
+        ? "today-screen"
+        : programHome
+          ? "program-home-screen"
+          : tab === "program"
+            ? "program-scroll-screen"
+            : tab === "history"
+              ? "history-screen"
+              : "progress-screen";
+    let headerMarkup = waiting
+      ? ""
+      : header(
+          names[tab],
+          active
+            ? label(h.code)
+            : tab === "program"
+              ? "Organisation des Séances"
+              : tab === "history"
+                ? "Suivi du parcours"
+                : tab === "progress"
+                  ? "Suivi des performances"
+                  : s.start && week() > 0
+                    ? "Semaine " + Math.min(week(), 12) + " / 12"
+                    : "Programme 2027",
+          "",
+          active
+            ? "tall " +
+                (h.code.startsWith("G1")
+                  ? "session-hero-g1"
+                  : h.code.startsWith("G2")
+                    ? "session-hero-g2"
+                    : "")
+            : tab === "program"
+              ? "program-header"
+              : "compact",
+        );
+    headerMarkup = headerMarkup.replace(
+      /<button class="cycle-chip".*?<\/button>/,
+      "",
+    );
     const body =
-      detail === "free"
-        ? chooseFree()
-        : detail === "check"
-          ? check()
-          : detail
-            ? preview(detail)
-            : active
-              ? guide
-                ? player(h.guides[guide])
-                : card(
-                    "<h2>" +
-                      label(h.code) +
-                      "</h2>" +
-                      (h.cardio ? "" : '<b id="timer"></b>'),
-                  ) +
-                  (h.cardio
-                    ? athletic(h)
-                    : h.exercises
-                        .map((e, i) => exercise(e, i, true))
-                        .join("")) +
-                  card(
-                    (h.code === "LIBRE" ? chooseFree(true) : "") +
-                      btn("finish", "Terminer la séance", true) +
-                      btn("cancel", "Annuler la séance"),
-                  )
-              : tab === "today"
-                ? home()
-                : tab === "program"
-                  ? program()
-                  : tab === "progress"
-                    ? progress()
-                    : historyView();
-    app.innerHTML = `<main class="app"><section class="screen ${tab === "program" ? "program-scroll-screen" : ""}">${header(names[tab], s.start && week() > 0 ? "Semaine " + Math.min(week(), 12) + " / 12" : "Programme 2027", "", tab === "program" ? "program-header" : "").replace(/<button class="cycle-chip".*?<\/button>/, "")}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section></main>`;
+      detail === "freePlan"
+        ? freePlanEditor()
+        : detail === "free"
+          ? chooseFree()
+          : detail === "check"
+            ? check()
+            : detail
+              ? preview(detail)
+              : active
+                ? guide
+                  ? player(h.guides[guide])
+                  : `<div class="today-meta today-meta-single"><div class="meta-label">Début · ${E(h.reportedStart || displayTime(h.startedAt))} ${h.freeName ? " · " + E(h.freeName) : ""}</div>
+                  ${h.cardio ? "" : '<b id="timer" aria-live="polite"></b>' + btn("pauseRest", "Pause / reprise du repos") + btn("voice", voice ? "Voix activée" : "Activer la voix")}</div>` +
+                    (h.cardio
+                      ? athletic(h)
+                      : h.exercises
+                          .map((e, i) => exercise(e, i, true, h.code))
+                          .join("")) +
+                    `${h.code === "LIBRE" ? chooseFree(true) : ""}<details class="card"><summary>Horaires de séance</summary>${workoutTimes(h)}</details><button class="btn session-cancel-bottom" data-do="cancel">${icon("x")} Annuler la séance</button>
+                    <div class="card finish-card"><div class="finish-head"><div class="finish-title">${icon("flag")} Fin de séance</div>
+                    <div class="finish-stat"><span>Durée actuelle</span><b id="workout-duration"></b></div>
+                    <div class="bilan"><div><b>${h.exercises.filter((e) => e.sets.every((x) => x.reps !== null)).length}</b><span>Exercices complets</span></div>
+                    <div><b>${h.exercises.flatMap((e) => e.sets).filter((x) => x.reps !== null).length}</b><span>Séries</span></div></div></div>
+                    ${btn("finish", "Terminer la séance", true)}</div>`
+                : tab === "today"
+                  ? home()
+                  : tab === "program"
+                    ? program()
+                    : tab === "progress"
+                      ? insights.progress()
+                      : insights.history(controls, recap);
+    document.body.classList.toggle("lock-program-home", programHome);
+    app.innerHTML = `<main class="app ${programHome ? "app-program-home" : waiting ? "app-today-waiting" : ""}"><section class="screen ${screenClass}">${headerMarkup}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section></main>`;
     all("[data-tab]").forEach((b) =>
       b.classList.toggle("on", b.dataset.tab === tab),
     );
@@ -792,6 +965,7 @@ window.runFitness = async function ({
     all("[data-session-card]").forEach(
       (b, i) => (b.dataset.do = "detail:" + (plan()[i] || engine.plan(1)[i])),
     );
+    if ($("#verify-backup")) $("#verify-backup").onchange = fileCheck;
     if ($("#import"))
       $("#import").onchange = (e) => restore(e.target.files[0]).catch(report);
   }
@@ -842,12 +1016,120 @@ window.runFitness = async function ({
       )
     );
   }
-  function start(code) {
+  function freePlans() {
+    return (
+      '<h2 class="section-title">Séances éphémères</h2>' +
+      card(
+        btn("editPlan:new", "Ajouter une séance éphémère", true) +
+          (s.freePlans || [])
+            .map(
+              (
+                p,
+              ) => `<div class="ephemeral-row"><div><b>${E(p.name)}</b><span>${p.ids.length} exercice(s)</span></div>
+        <div class="ephemeral-actions">${canStart("LIBRE") ? btn("openPlan:" + p.id, "Démarrer") : ""}
+        ${btn("editPlan:" + p.id, "Modifier")}${btn("deletePlan:" + p.id, "Supprimer")}</div></div>`,
+            )
+            .join(""),
+      )
+    );
+  }
+  function freePlanEditor() {
+    const p = (s.freePlans || []).find((x) => x.id === freePlanEdit);
+    return (
+      btn("back", "Retour") +
+      card(
+        "<h2>Séance éphémère</h2>" +
+          field("Nom", "planName", p?.name || "", "text") +
+          `<div class="library-section">${Object.values(engine.catalog)
+            .sort((a, b) => a.name.localeCompare(b.name, "fr"))
+            .map(
+              (e) =>
+                `<label class="history-row"><input type="checkbox" data-plan-exercise value="${E(e.id)}" ${p?.ids.includes(e.id) ? "checked" : ""}> ${E(e.name)}</label>`,
+            )
+            .join("")}</div>` +
+          btn("savePlan", "Enregistrer", true),
+      )
+    );
+  }
+  function displayTime(stamp) {
+    return new Date(stamp).toLocaleTimeString("fr-FR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+  function workoutTimes(h) {
+    return `<div class="card param-grid"><label class="field">Heure de début<input type="time" data-field="reportedStart" value="${h.reportedStart || displayTime(h.startedAt)}"></label>
+      <label class="field">Heure de fin<input type="time" data-field="reportedEnd" value="${h.reportedEnd || ""}"></label></div>`;
+  }
+  function fileCheck(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    file
+      .text()
+      .then((text) => {
+        const b = JSON.parse(text);
+        if (b?.format === "fitness-2027") {
+          if (
+            b.version !== 1 ||
+            !b.data ||
+            b.checksum !== backupChecksum(b.data)
+          )
+            throw Error("Fichier Fitness 2027 incompatible ou endommagé.");
+          verifyCycle(b.data);
+        } else validateBackup(b);
+        try {
+          localStorage.setItem("fitness-last-verified-2027", today());
+        } catch (_) {}
+        alert("Sauvegarde vérifiée.");
+        render();
+        e.target.value = "";
+      })
+      .catch(report);
+  }
+  function exportCSV() {
+    const entries = [
+      ["Date", "Séance", "Durée (min)", "Type", "Exercice", "Séries", "Unité"],
+    ];
+    for (const h of s.archive.history)
+      entries.push([
+        h.date,
+        "Séance Fitness archivée",
+        h.duration ?? "",
+        "Archive",
+      ]);
+    for (const h of s.logs) {
+      const info = [
+        h.date,
+        h.freeName || label(h.code),
+        Math.round(FitnessInsights.duration(h) ?? 0),
+        "Fitness 2027",
+      ];
+      const exercises = h.exercises.filter((e) => series(e));
+      if (!exercises.length) entries.push(info);
+      else
+        for (const e of exercises)
+          entries.push([...info, e.name, series(e), bases[e.loadBasis]]);
+    }
+    for (const d of s.visits)
+      entries.push([d, "Visite Basic-Fit", "", "Visite"]);
+    const quote = (v) => {
+      const str = String(v);
+      return (
+        '"' + (/^[=+@-]/.test(str) ? "'" : "") + str.replaceAll('"', '""') + '"'
+      );
+    };
+    download(
+      "fitness-historique-" + today() + ".csv",
+      entries.map((r) => r.map(quote).join(";")).join("\r\n"),
+      "text/csv;charset=utf-8",
+    );
+  }
+  function start(code, preset) {
     if (!canStart(code)) throw Error("Séance indisponible");
     const k = code.at(-1);
     const h =
       code === "LIBRE"
-        ? S.start(code, Date.now(), value("freeExercise"))
+        ? S.start(code, Date.now(), preset?.ids[0] || value("freeExercise"))
         : engine.createDraft(code)
           ? S.start(code)
           : {
@@ -858,6 +1140,12 @@ window.runFitness = async function ({
               cardio: C.start(k),
               guides: { [k]: Fit.guide(k), M: Fit.guide("M") },
             };
+    if (preset) {
+      h.freeName = preset.name;
+      h.exercises.push(
+        ...preset.ids.slice(1).map((id) => engine.freeDraft(id).exercises[0]),
+      );
+    }
     for (const e of h.exercises) {
       const params = s.settings[code + ":" + e.id];
       if (params) {
@@ -885,6 +1173,7 @@ window.runFitness = async function ({
       }
     }
     s.draft = { ...h, date: today(), week: week() };
+    exerciseOpen = 0;
     tab = "today";
     leave();
   }
@@ -901,6 +1190,7 @@ window.runFitness = async function ({
           if (x.reps === null) S.skip(h, i, j);
         }),
       );
+      delete h.restPaused;
       S.finish(h);
     } else {
       C.pause(h.cardio, Date.now());
@@ -1020,7 +1310,9 @@ window.runFitness = async function ({
     verifyCycle(JSON.parse(text).data);
     download("fitness-2027-" + today() + ".json", text, "application/json");
   }
+  let committing = false;
   async function action(raw) {
+    if (committing) return;
     const [a, i, j] = raw.split(":"),
       h = s.draft,
       d = h?.cardio,
@@ -1028,14 +1320,22 @@ window.runFitness = async function ({
     switch (a) {
       case "sheet": {
         const sheet = raw.slice(6);
-        if (!Object.values(FITNESS_OCCURRENCE_SHEETS).includes(sheet)) return;
+        if (
+          !Object.values(FITNESS_OCCURRENCE_SHEETS).includes(sheet) &&
+          !Object.values(verifiedMedia).some((m) => m.sheet === sheet)
+        )
+          return;
         const dialog = document.createElement("dialog");
-        dialog.className = "card";
+        dialog.className = "card fitness-sheet";
         dialog.innerHTML =
           btn("close", "Fermer") +
-          '<img width="100%" alt="Fiche technique" src="' +
+          '<div class="sheet-canvas"><img width="100%" alt="Fiche technique" src="' +
           E(pathUrl(sheet)) +
-          '">';
+          '"></div>';
+        bindSheetDoubleTapZoom(
+          dialog.querySelector("img"),
+          dialog.querySelector(".sheet-canvas"),
+        );
         dialog.onclose = () => dialog.remove();
         app.append(dialog);
         dialog.showModal();
@@ -1063,6 +1363,90 @@ window.runFitness = async function ({
             return replace(x);
           })
           .catch(report);
+      case "insight":
+        insights.change(i, j || "");
+        render();
+        return;
+      case "performance":
+        tab = "progress";
+        detail = "";
+        insights.change("pview", "performance");
+        insights.change("pd", i);
+        render();
+        return;
+      case "programMode":
+        programMode = i;
+        detail = "";
+        render();
+        return;
+      case "library":
+        libraryGroup = i || "";
+        render();
+        return;
+      case "tabToday":
+      case "tabProgram":
+      case "tabProgress":
+      case "tabHistory":
+        navigate(a.slice(3).toLowerCase());
+        return;
+      case "exercise":
+        exerciseOpen = exerciseOpen === +i ? -1 : +i;
+        render();
+        return;
+      case "skipExercise": {
+        const sets = h.exercises[i].sets;
+        if (sets.some((x) => x.reps !== null)) return;
+        const skipped = sets.every((x) => x.skipped);
+        sets.forEach((x) => {
+          delete x.input;
+          if (skipped) delete x.skipped;
+        });
+        if (!skipped) sets.forEach((_, j) => S.skip(h, +i, j));
+        break;
+      }
+      case "pauseRest":
+        if (h.restPaused) {
+          h.restUntil = Date.now() + h.restPaused;
+          delete h.restPaused;
+        } else if (h.restUntil > Date.now()) {
+          h.restPaused = h.restUntil - Date.now();
+          h.restUntil = null;
+        }
+        break;
+      case "editPlan":
+        freePlanEdit = i;
+        detail = "freePlan";
+        render();
+        return;
+      case "openPlan": {
+        const preset = (s.freePlans || []).find((x) => x.id === i);
+        if (!preset) throw Error("Séance éphémère inconnue.");
+        start("LIBRE", preset);
+        break;
+      }
+      case "savePlan": {
+        const ids = all("[data-plan-exercise]:checked").map((el) => el.value);
+        const name = value("planName").trim();
+        if (!name || name.length > 80 || !ids.length)
+          throw Error(
+            "Indiquez un nom de 1 à 80 caractères et choisissez au moins un exercice.",
+          );
+        const existing = (s.freePlans || []).find((x) => x.id === freePlanEdit);
+        if (existing) Object.assign(existing, { name, ids });
+        else (s.freePlans ??= []).push({ id: crypto.randomUUID(), name, ids });
+        detail = "";
+        break;
+      }
+      case "deletePlan":
+        if (
+          confirm(
+            "Retirer ce modèle de séance éphémère ? Les séances enregistrées restent dans l’historique.",
+          )
+        )
+          s.freePlans = (s.freePlans || []).filter((x) => x.id !== i);
+        break;
+      case "exportCSV":
+        return exportCSV();
       case "free":
         detail = "free";
         render();
@@ -1115,6 +1499,7 @@ window.runFitness = async function ({
           x = e.sets[j],
           key = i + ":" + j;
         S.record(h, i, j, number("rep:" + key), number("kg:" + key));
+        delete h.restPaused;
         delete x.input;
         break;
       }
@@ -1138,6 +1523,7 @@ window.runFitness = async function ({
           x.seconds = duration;
         }
         C.resume(d, Date.now());
+        speak(fmt(x));
         break;
       }
       case "skip":
@@ -1158,9 +1544,11 @@ window.runFitness = async function ({
         break;
       case "voice":
         voice = !voice;
-        if (voice) speak(current(g).name);
+        localStorage.setItem("fitness-voice-2027", voice ? "on" : "off");
+        if (voice) speak(g ? current(g).name : "Instructions vocales activées");
         else window.speechSynthesis?.cancel();
-        break;
+        render();
+        return;
       case "play":
         if (g.since) pause(g);
         else {
@@ -1177,8 +1565,13 @@ window.runFitness = async function ({
     const publish = ["finish", "start", "saveCheck"].includes(a);
     const checkpoint = [
       "begin",
+      "openPlan",
+      "savePlan",
+      "deletePlan",
       "set",
       "clear",
+      "skipExercise",
+      "pauseRest",
       "cancel",
       "run",
       "play",
@@ -1187,36 +1580,151 @@ window.runFitness = async function ({
     ].includes(a);
     if (publish || checkpoint) {
       // Only show a validated control state when the draft write has completed.
-      all("button[data-do]").forEach((b) => (b.disabled = true));
-      await save(publish);
+      committing = true;
+      all("#app :is(button,input,select)").forEach(
+        (control) => (control.disabled = true),
+      );
+      try {
+        await save(publish);
+      } finally {
+        committing = false;
+      }
     } else save();
     render();
     tick();
   }
+  function navState() {
+    return {
+      fitnessNav: true,
+      tab,
+      detail,
+      programMode,
+      libraryGroup,
+      freePlanEdit,
+      insight: insights.saveUI(),
+      scroll: window.scrollY,
+    };
+  }
+  function rememberNavigation() {
+    history.replaceState(navState(), "");
+  }
+  function routeAfter(before) {
+    const after = navState();
+    if (
+      JSON.stringify({ ...before, scroll: 0 }) !==
+      JSON.stringify({ ...after, scroll: 0 })
+    ) {
+      history.replaceState(before, "");
+      history.pushState(after, "");
+    }
+  }
+  function animateTab(previous) {
+    const order = Object.keys(names);
+    if (previous !== tab)
+      $(".screen")?.classList.add(
+        order.indexOf(tab) > order.indexOf(previous)
+          ? "slide-from-right"
+          : "slide-from-left",
+      );
+  }
+  function navigate(next) {
+    const previous = tab;
+    leave();
+    if (next === "progress") insights.change("pd", "");
+    if (next === "history") insights.resetRecord();
+    tab = next;
+    render();
+    animateTab(previous);
+    tick();
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener("popstate", (ev) => {
+    if (!ev.state?.fitnessNav) return;
+    if ($("dialog")?.open) $("dialog").close();
+    leave();
+    const st = ev.state;
+    const previous = tab;
+    ({ tab, detail, programMode, libraryGroup, freePlanEdit } = st);
+    insights.restoreUI(st.insight);
+    render();
+    animateTab(previous);
+    tick();
+    requestAnimationFrame(() => window.scrollTo(0, st.scroll || 0));
+  });
   document.addEventListener("click", (e) => {
     try {
+      const month = e.target.closest("[data-calendar-month]");
+      if (month) {
+        const before = navState();
+        insights.change("ca", month.dataset.calendarMonth);
+        insights.change("cal", "month");
+        insights.change("day", "");
+        render();
+        routeAfter(before);
+        return;
+      }
       const b = e.target.closest("[data-do],[data-tab]");
       if (!b) return;
+      const before = navState();
       if (b.dataset.tab) {
-        leave();
-        tab = b.dataset.tab;
-        render();
-        tick();
-      } else action(b.dataset.do).catch(report);
+        navigate(b.dataset.tab);
+        routeAfter(before);
+      } else {
+        const route = [
+          "detail",
+          "free",
+          "check",
+          "performance",
+          "programMode",
+          "library",
+          "insight",
+          "tabToday",
+          "tabProgram",
+          "tabProgress",
+          "tabHistory",
+          "editPlan",
+          "back",
+        ].includes(b.dataset.do.split(":")[0]);
+        action(b.dataset.do)
+          .then(() => {
+            if (route) routeAfter(before);
+            else if (
+              ["begin", "finish", "openPlan", "savePlan", "cancel"].includes(
+                b.dataset.do.split(":")[0],
+              )
+            )
+              rememberNavigation();
+          })
+          .catch(report);
+      }
     } catch (e) {
       report(e);
     }
   });
   app.addEventListener("change", (ev) => {
+    if (committing) return;
     const el = ev.target,
       k = el.dataset.field;
+    if (el.dataset.insightDate) {
+      const before = navState();
+      if (el.type !== "date" || Fit.date(el.value))
+        insights.change(el.dataset.insightDate, el.value);
+      render();
+      routeAfter(before);
+      return;
+    }
     if (!k || !s.draft) return;
     const [kind, i] = k.split(":"),
       h = s.draft,
       e = h.exercises[i],
       g = h.guides?.[guide];
     try {
-      if (kind === "global") h.global = el.value;
+      if (kind === "reportedStart" || kind === "reportedEnd") {
+        if (el.value && !/^([01]\d|2[0-3]):[0-5]\d$/.test(el.value))
+          throw Error("Horaire invalide.");
+        if (el.value) h[kind] = el.value;
+        else delete h[kind];
+      } else if (kind === "global") h.global = el.value;
       else if (kind === "step") g.steps[i].n = integer(+el.value);
       else if (kind === "pause")
         g.rest = el.value === "0" ? 0 : integer(+el.value, 120);
@@ -1240,6 +1748,7 @@ window.runFitness = async function ({
     }
   });
   app.addEventListener("input", (ev) => {
+    if (committing) return;
     const el = ev.target,
       [kind, i, j] = (el.dataset.field || "").split(":");
     if (!["kg", "rep"].includes(kind)) return;
@@ -1254,10 +1763,16 @@ window.runFitness = async function ({
     s.draft.cardio.blocks[2][14].speed = 6.5;
     await save();
   }
+  if (s.draft?.exercises?.length) {
+    exerciseOpen = s.draft.exercises.findIndex((e) =>
+      e.sets.some((x) => !x.skipped && x.reps === null),
+    );
+  }
   if (s.draft?.guides)
     guide =
       Object.keys(s.draft.guides).find((k) => s.draft.guides[k].since) || "";
   render();
+  rememberNavigation();
   tick();
   setInterval(tick, 250);
 };

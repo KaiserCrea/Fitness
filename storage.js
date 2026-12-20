@@ -88,6 +88,26 @@ function verifyCycle(s) {
     )
   )
     fail();
+  if (s.freePlans !== undefined) {
+    if (
+      !Array.isArray(s.freePlans) ||
+      !s.freePlans.every(
+        (p) =>
+          p &&
+          typeof p.id === "string" &&
+          /^[a-f0-9-]{36}$/.test(p.id) &&
+          typeof p.name === "string" &&
+          p.name.trim().length > 0 &&
+          p.name.length <= 80 &&
+          Array.isArray(p.ids) &&
+          p.ids.length > 0 &&
+          new Set(p.ids).size === p.ids.length &&
+          p.ids.every((id) => Object.hasOwn(FITNESS_ENGINE_2027.catalog, id)),
+      ) ||
+      new Set(s.freePlans.map((p) => p.id)).size !== s.freePlans.length
+    )
+      fail();
+  }
   for (const [key, v] of Object.entries(s.settings)) {
     const [code, id] = key.split(":");
     if (
@@ -127,6 +147,19 @@ function verifyCycle(s) {
       (!FITNESS_ENGINE_2027.plan(h.week).includes(h.code) &&
         h.code !== "LIBRE") ||
       !h.code
+    )
+      fail();
+    for (const k of ["reportedStart", "reportedEnd"])
+      if (
+        h[k] !== undefined &&
+        (typeof h[k] !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(h[k]))
+      )
+        fail();
+    if (
+      h.freeName !== undefined &&
+      (h.code !== "LIBRE" ||
+        typeof h.freeName !== "string" ||
+        h.freeName.length > 80)
     )
       fail();
     if (!h.cardio && h.status !== (h === s.draft ? "active" : "finished"))

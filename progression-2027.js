@@ -196,5 +196,5 @@
       dietary,
     };
   }
-  root.FITNESS_PROGRESSION_2027 = Object.freeze({ compare, analyze });
+  root.FITNESS_PROGRESSION_2027 = Object.freeze({ compare, comparable, analyze });
 })(window);

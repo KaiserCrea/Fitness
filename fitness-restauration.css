@@ -1,0 +1,62 @@
+/* Adapt the restored components to the controls of the 2027 player. */
+.exercise-card > .session-row,
+.exercise-card > .exercise-settings {
+  grid-column: 1 / -1;
+}
+
+.exercise-card > .session-row {
+  margin: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.exercise-card > .status-actions {
+  grid-column: 1 / -1;
+  grid-row: auto;
+}
+
+.exercise-settings {
+  min-width: 0;
+  margin: 0;
+}
+
+button.progress-row,
+button.thumb {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.progress-row {
+  width: 100%;
+}
+
+.progress-row .trend {
+  grid-column: 3 / -1;
+}
+
+.library-row {
+  display: block;
+}
+
+.library-row > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.library-row > summary .thumb {
+  flex: 0 0 48px;
+}
+
+.library-row > div {
+  padding: 8px 0;
+}
+
+.fitness-sheet {
+  width: min(96vw, 820px);
+  max-height: 92dvh;
+  overflow: auto;
+}

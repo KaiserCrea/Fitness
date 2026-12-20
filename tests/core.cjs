@@ -642,7 +642,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v74"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v75"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -808,7 +808,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v74"></script>'
+          ? '<script src="./app.js?v=2027-v75"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -849,6 +849,18 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v74"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v75"));
   },
 );
+
+test("restauration : intervalles civils continus, y compris au changement d’année", () => {
+  vm.runInThisContext(fs.readFileSync("fitness-insights.js", "utf8"));
+  const week = FitnessInsights.ranges("week", "2027-01-01");
+  assert.equal(week[0].start, "2026-12-28");
+  assert.equal(week.at(-1).end, "2027-01-04");
+  const month = FitnessInsights.ranges("month", "2027-01-29");
+  assert.equal(month[0].start, "2027-01-01");
+  assert.equal(month.at(-1).end, "2027-02-01");
+  assert(month.slice(1).every((item, i) => item.start === month[i].end));
+  assert.equal(FitnessInsights.groupOf({ muscle: "quadriceps" }), "Jambes");
+});

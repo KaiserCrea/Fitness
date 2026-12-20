@@ -1,5 +1,15 @@
 # Fitness 2027 · Guide V74
 
+## Version de recette — restauration des interfaces
+
+Branche locale `fitness-restauration-2027`, fondée sur Fitness V74 publiée.
+Cette version utilise le cache Fitness V75 et la même base de données que la V74.
+Pour tester sans toucher à l’installation habituelle, extraire tout le ZIP et
+servir son dossier racine avec un serveur HTTP local. Ouvrir le site dans un
+profil Chromium dédié. Le service worker requiert localhost ou HTTPS.
+Le programme reste inactif jusqu’à une activation effectuée un lundi.
+
+
 La V74 corrige des anomalies relevées lors de la recette croisée avec Sculptex V31, sur la base Fitness V73. Le ZIP contient tout le site et ses ressources. L’application ouvre directement le programme Fitness 2027.
 
 ## Essai avant la mise en service

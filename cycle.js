@@ -85,6 +85,7 @@ const Fit = (() => {
     date,
     sum,
     attendance,
+    monday,
     guide,
     week,
     opening,
