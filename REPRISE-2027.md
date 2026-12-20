@@ -3,7 +3,7 @@
 ## Version de recette — restauration des interfaces
 
 Branche locale `fitness-restauration-2027`, fondée sur Fitness V74 publiée.
-Cette version utilise le cache Fitness V75 et la même base de données que la V74.
+Cette version utilise le cache Fitness V76 et la même base de données que la V74.
 Pour tester sans toucher à l’installation habituelle, extraire tout le ZIP et
 servir son dossier racine avec un serveur HTTP local. Ouvrir le site dans un
 profil Chromium dédié. Le service worker requiert localhost ou HTTPS.

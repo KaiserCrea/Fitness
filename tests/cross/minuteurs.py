@@ -2,7 +2,7 @@
 from pathlib import Path
 import argparse
 from playwright.sync_api import sync_playwright
-from recette import FITNESS, serve, start_page, ready, f_action, f_field, f_tab, go_day, snapshot
+from recette import open_sets,close_sets,FITNESS, serve, start_page, ready, f_action, f_field, f_tab, go_day, snapshot
 
 def run(browser,fitness,sculptex):
     with serve(fitness,sculptex) as (origin,_,_):
@@ -12,15 +12,18 @@ def run(browser,fitness,sculptex):
         f_action(p,"start")
         f_action(p,"detail:G1A")
         f_action(p,"begin:G1A")
+        open_sets(p)
         f_field(p,"rep:0:0",10)
         f_field(p,"kg:0:0",30)
         f_action(p,"set:0:0")
+        close_sets(p)
         p.locator("#timer").get_by_text("Repos",exact=False).wait_for()
         p.clock.fast_forward(10000)
         p.reload(wait_until="domcontentloaded")
         assert p.locator("#timer").inner_text().startswith("Repos")
         p.clock.fast_forward(125000)
         assert not p.locator("#timer").inner_text().strip()
+        close_sets(p)
         f_action(p,"finish")
 
         go_day(p,"2027-01-11")
@@ -46,6 +49,7 @@ def run(browser,fitness,sculptex):
         f_action(p,"next")
         assert p.get_by_text("Wall Slide",exact=True).first.is_visible()
         f_action(p,"endGuide")
+        close_sets(p)
         f_action(p,"finish")
         final=snapshot(p)["logs"][-1]
         assert final["guides"]["B"]["index"]>=1 and final["guides"]["M"]["index"]==1

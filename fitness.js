@@ -78,7 +78,7 @@ window.runFitness = async function ({
     voice = localStorage.getItem("fitness-voice-2027") === "on",
     programMode = "sessions",
     libraryGroup = "",
-    exerciseOpen = 0,
+    exerciseOpen = -1,
     freePlanEdit = "";
   const week = () => Fit.week(s.start, today(), s.calendar);
   const plan = () =>
@@ -95,6 +95,14 @@ window.runFitness = async function ({
       .replace(/^G(\d)A$/, "G$1.1")
       .replace(/^G(\d)B$/, "G$1.2")
       .replace("FULL MIX ", "FM") || "Repos";
+  function sessionGroups(code) {
+    if (code === "LIBRE") return "Séance hors-cycle";
+    return engine.sessions[code]
+      ? [...new Set(engine.sessions[code].map(FitnessInsights.groupOf))].join(
+          " / ",
+        )
+      : groupLabel(code);
+  }
   async function sync(publish = true) {
     if (publish && !error) {
       try {
@@ -335,6 +343,11 @@ window.runFitness = async function ({
     );
   }
   const verifiedMedia = {
+    "ex-tirage-vertical-poitrine": {
+      image: "miniatures/G2C/03_lat_pulldown.jpg",
+      sheet: "fiches/GROUPE 2/A_DOS/C/G2C_EX03_Lat Pulldown.png",
+      variant: "Fiche originale · variante prise neutre",
+    },
     "ex-crunch-a-la-poulie-haute-a-genoux": {
       image: "miniatures/FM1/08_crunch_poulie_haute_a_genoux.jpg",
       sheet: "fiches/FM1/FM1_EX08_Crunch a la poulie haute a genoux.png",
@@ -423,78 +436,166 @@ window.runFitness = async function ({
     progressRows: observations,
     today,
   });
-  function exercise(e, i, active, code) {
+  function exerciseReference(e) {
     const common = FitnessReferences.common(observations(), e);
-    const ref = FitnessReferences.historical(
-      s.archive,
-      e,
-      engine.catalog[e.id],
-    );
-    const note = common
-      ? "Dernière réalisation (" +
+    if (common)
+      return (
+        "Dernière réalisation (" +
         label(common.code) +
         ") · " +
         series(common) +
         (common.suggestion
           ? " · Charge suggérée " + common.suggestion + " kg"
           : "")
-      : ref.level === "poids_du_corps"
-        ? "Poids du corps"
-        : ref.kg
-          ? (ref.level === "fiable"
-              ? "Charge historique"
-              : "Charge historique indicative") +
-            " · " +
-            ref.kg +
-            " kg" +
-            (ref.date ? " · " + ref.date : " · " + ref.source)
-          : "À calibrer";
-    const title = `<div class="session-row">${thumb(e.id, true, code)}<div class="session-copy"><div class="ex-name">${i + 1}. ${E(e.name)}</div><div class="program-prescription">${e.sets.length} × ${E(e.target)} ${e.perSide ? "/ côté" : ""} · ${e.restSeconds} s</div><div class="ex-sub">${E(e.note)} ${E(note)}</div></div></div>`;
-    if (!active) return title;
-    const performed = e.sets.filter((x) => x.reps !== null).length;
-    return `<article class="exercise-card ${exerciseOpen === i ? "current" : ""}">${title}
-      <div class="status-actions"><button class="status-btn ${performed === e.sets.length ? "sel" : ""}" data-do="exercise:${i}" aria-expanded="${exerciseOpen === i}">${icon("list")} ${performed ? performed + " / " + e.sets.length + " séries" : "Saisir les séries"}</button>
-      ${!performed ? btn("skipExercise:" + i, e.sets.every((x) => x.skipped) ? "Rétablir" : "Non réalisé") : ""}</div>${
-        exerciseOpen === i
-          ? `<div class="card exercise-settings">${
-              grid(
-                select("basis:" + i, bases, e.loadBasis) +
-                  field("Repos (s)", "rest:" + i, e.restSeconds),
-              ) +
-              field(
-                "Conditions / matériel",
-                "cond:" + i,
-                e.conditions,
-                "text",
-              ) +
-              e.sets
-                .map(
-                  (x, j) =>
-                    grid(
-                      field(
-                        "Série " + (j + 1) + " · reps",
-                        "rep:" + i + ":" + j,
-                        x.input?.rep ?? x.reps,
-                      ) +
-                        (e.loadBasis === "bodyweight"
-                          ? ""
-                          : field(
-                              bases[e.loadBasis],
-                              "kg:" + i + ":" + j,
-                              x.input?.kg ?? x.load,
-                            )),
-                    ) +
-                    btn(
-                      "set:" + i + ":" + j,
-                      x.reps ? "Modifier" : "Valider la série",
-                      !x.reps,
-                    ) +
-                    btn("clear:" + i + ":" + j, "Effacer"),
-                )
-                .join("")
-            }</div>`
-          : ""
-      }</article>`;
+      );
+    const ref = FitnessReferences.historical(
+      s.archive,
+      e,
+      engine.catalog[e.id],
+    );
+    if (ref.level === "poids_du_corps") return "Poids du corps";
+    if (!ref.kg) return "À calibrer";
+    return (
+      (ref.level === "fiable"
+        ? "Charge historique"
+        : "Charge historique indicative") +
+      " · " +
+      ref.kg +
+      " kg" +
+      (ref.date ? " · " + ref.date : " · " + ref.source)
+    );
+  }
+  function prescription(e) {
+    return `${e.sets.length} × ${E(e.target)} ${e.perSide ? "/ côté" : ""} · ${e.restSeconds} s`;
+  }
+  function exercise(e, i, code) {
+    return `<div class="session-row">${thumb(e.id, true, code)}<div class="session-copy">
+      <div class="ex-name">${i + 1}. ${E(e.name)}</div><div class="program-prescription">${prescription(e)}</div>
+      <div class="ex-sub">${E(e.note)} ${E(exerciseReference(e))}</div></div></div>`;
+  }
+  function exerciseStatus(e) {
+    if (e.sets.every((set) => set.skipped)) return "Non réalisé";
+    if (e.sets.some((set) => set.reps === null)) return "";
+    const minimum = Number(e.target.split(/[–-]/)[0]);
+    return e.sets.every((set) => set.reps >= minimum) ? "Réussi" : "Échoué";
+  }
+  // Same direct children as the original todayExerciseCard. The original
+  // grid arranges thumb, information, chevron and the three status buttons.
+  function activeExerciseCard(e, i, code, current) {
+    const { image, sheet } = media(e.id, code);
+    const status = exerciseStatus(e);
+    const performed = series(e);
+    const choices = [
+      ["Réussi", "check", "exercise:" + i],
+      ["Échoué", "x", "exercise:" + i],
+      ["Non réalisé", "ban", "skipExercise:" + i],
+    ];
+    return `<article class="exercise-card ${current === i ? "current" : ""}" data-workout-card="${i}">
+      <div class="thumb">${image ? `<img class="official-thumb" src="${E(pathUrl(image))}" loading="lazy" decoding="async" alt="">` : '<span class="workout-placeholder" aria-hidden="true">' + icon("dumbbell") + "</span>"}</div>
+      <div class="ex-info"><div class="ex-name"><span class="inline-no">${i + 1}.</span> ${E(e.name)}</div>
+        <div class="ex-sub">${E(FitnessInsights.groupOf(e))} · ${prescription(e)}</div>
+        <div class="ex-ref">${E(exerciseReference(e))}</div>
+        ${performed ? `<div class="tiny gold">Aujourd’hui : ${E(performed)}</div>` : ""}
+      </div>
+      ${sheet ? `<button class="backlink chev" data-do="sheet:${E(sheet)}" aria-label="Voir la fiche">${icon("chevron")}</button>` : ""}
+      <div class="status-actions">${choices
+        .map(([text, ic, action]) => {
+          const skip = text === "Non réalisé";
+          const selected = text === status;
+          const caption = skip && selected ? "Rétablir" : text;
+          const disabled = skip && e.sets.some((set) => set.reps !== null);
+          return `<button class="status-btn ${selected ? "sel" : ""}" data-status="${text}" data-do="${action}"
+          aria-label="${skip ? caption : text + " · saisir les séries"}"${skip ? ' aria-pressed="' + selected + '"' : ' aria-haspopup="dialog"'}${disabled ? " disabled" : ""}>
+          ${icon(ic)} ${caption}</button>`;
+        })
+        .join("")}</div></article>`;
+  }
+  function exerciseEditor(e, i) {
+    return `<dialog class="modal workout-editor" aria-labelledby="editor-heading" data-workout-editor="${i}">
+      <h3 id="editor-heading">Répétitions réellement réalisées</h3>
+      <p>${E(e.name)} · ${prescription(e)}</p>
+      <p class="tiny muted">${E(exerciseReference(e))}</p>
+      <div class="workout-rest"><b id="editor-timer"></b>${btn("pauseRest", "Pause / reprise du repos")}</div>
+      <details class="workout-parameters"><summary>Paramètres de l’exercice</summary>${
+        grid(
+          select("basis:" + i, bases, e.loadBasis) +
+            field("Repos (s)", "rest:" + i, e.restSeconds),
+        ) + field("Conditions / matériel", "cond:" + i, e.conditions, "text")
+      }</details>
+      ${e.sets
+        .map(
+          (set, j) => `<div class="workout-set">${grid(
+            field(
+              "Série " + (j + 1) + " · reps",
+              "rep:" + i + ":" + j,
+              set.input?.rep ?? set.reps,
+            ) +
+              (e.loadBasis === "bodyweight"
+                ? ""
+                : field(
+                    bases[e.loadBasis],
+                    "kg:" + i + ":" + j,
+                    set.input?.kg ?? set.load,
+                  )),
+          )}
+        <div class="row-between">${btn("set:" + i + ":" + j, set.reps !== null ? "Modifier" : "Valider la série", set.reps === null)}
+        ${btn("clear:" + i + ":" + j, "Effacer")}</div></div>`,
+        )
+        .join("")}
+      <div class="modal-actions">${btn("closeExercise", "Retour à la séance", true)}</div></dialog>`;
+  }
+  function activeWorkout(h) {
+    const current = h.exercises.findIndex((e) => !exerciseStatus(e));
+    const status = h.exercises.map(exerciseStatus);
+    const timeLabel = (value) => E(value || "--:--") + " " + icon("pencil");
+    return `<div class="today-meta today-meta-single workout-meta"><div><div class="meta-label">Heure de début</div>
+      <button class="time-edit" data-do="editTimes:start">${timeLabel(h.reportedStart || displayTime(h.startedAt))}</button></div>
+      ${
+        h.cardio
+          ? ""
+          : `<div class="workout-timer"><b id="timer" aria-live="polite"></b>
+      <button class="btn ghost" data-do="pauseRest" aria-label="Pause ou reprise du repos"${!h.restPaused && h.restUntil <= Date.now() ? " hidden" : ""}>${icon("clock")}</button>
+      ${btn("voice", voice ? "Voix activée" : "Activer la voix")}</div>`
+      }</div>
+      <div>${h.cardio ? athletic(h) : h.exercises.map((e, i) => activeExerciseCard(e, i, h.code, current)).join("")}</div>
+      ${h.code === "LIBRE" ? chooseFree(true) : ""}
+      <button class="btn session-cancel-bottom" data-do="cancel">${icon("x")} Annuler la séance</button>
+      <div class="card finish-card"><div class="finish-head"><div><div class="finish-title">${icon("flag")} Fin de séance</div>
+      <div class="tiny muted">Heure de fin</div><button class="time-edit" data-do="editTimes:end">${timeLabel(h.reportedEnd)}</button></div>
+      <div class="finish-stat"><span>Durée actuelle</span><b id="workout-duration"></b></div>
+      <div><div class="tiny serif gold">Bilan</div><div class="bilan">${[
+        ["Réussi", "Réussis"],
+        ["Échoué", "Échoués"],
+        ["Non réalisé", "Non réalisés"],
+      ]
+        .map(
+          ([key, title]) =>
+            `<div><b>${status.filter((x) => x === key).length}</b><span>${title}</span></div>`,
+        )
+        .join("")}</div></div></div>
+      <button class="btn gold block save-session-btn" data-do="finish">${icon("save")} Enregistrer la séance</button></div>`;
+  }
+  function annualBackupReminder() {
+    if (!s.archive.history.length && !s.logs.length && !s.freePlans?.length)
+      return "";
+    const now = Date.now();
+    const snooze = Number(
+      localStorage.getItem("fitness-2027-backup-snooze") || 0,
+    );
+    if (snooze > 0 && now - snooze < 7 * 86400000) return "";
+    const last =
+      verifiedBackupDate() ||
+      localStorage.getItem("fitness-last-verified-export-v2418");
+    if (last) {
+      const due = new Date(last);
+      due.setFullYear(due.getFullYear() + 1);
+      if (now < due.getTime()) return "";
+    }
+    return card(
+      "<h3>Sauvegarde annuelle</h3><p>Exportez vos données pour conserver une copie hors de ce téléphone.</p>" +
+        btn("export", "Exporter mes données", true) +
+        btn("snoozeBackup", "Me le rappeler plus tard"),
+    );
   }
   function home() {
     const date = new Date().toLocaleDateString("fr-FR", {
@@ -521,12 +622,13 @@ window.runFitness = async function ({
     const attendance = Fit.weeklyAttendance(s, today());
     return (
       `<div class="today-waiting-gym" aria-hidden="true"></div><div class="waiting-copy"><h1>Aujourd’hui</h1><div class="subtitle">${E(date)}</div>
-        ${current ? `<div class="session-code">${E(label(current))}</div><div class="session-groups">${E(groupLabel(current))}</div>` : ""}</div>
+        ${current ? `<div class="session-code">${E(label(current))}</div><div class="session-groups">${E(sessionGroups(current))}</div>` : ""}</div>
         <button class="cycle-chip waiting-cycle-chip" data-do="tabProgram"><b>Cycle G</b><span>${s.start ? "Semaine " + Math.max(0, Math.min(12, week())) : "À activer"}</span></button>` +
       card(
         `<h3>Assiduité · ${attendance.days}/7 jours</h3>${attendance.sessions} séances Fitness · ${attendance.visits} visites Basic-Fit`,
       ) +
       scheduleView() +
+      annualBackupReminder() +
       (status
         ? card(`<h3>Dernier badge</h3><p>${E(latest.name)} · ${E(status)}</p>`)
         : "") +
@@ -619,7 +721,7 @@ window.runFitness = async function ({
       btn("back", "Retour") +
       card(`<h2>${label(code)}</h2>${begin}`) +
       (draft
-        ? draft.exercises.map((e, i) => exercise(e, i, false, code)).join("")
+        ? draft.exercises.map((e, i) => exercise(e, i, code)).join("")
         : A.get(code.at(-1))
             .map((b, i) =>
               card(
@@ -866,17 +968,26 @@ window.runFitness = async function ({
         spokenRestEnd = h.restUntil;
         speak("Récupération terminée");
       }
-      t.textContent = h.restPaused
+      const restText = h.restPaused
         ? "Repos en pause · " + Math.ceil(h.restPaused / 1000) + " s"
         : remaining
           ? "Repos · " + remaining + " s"
           : "";
+      t.textContent = restText;
+      const pauseButton = $(".workout-timer [data-do='pauseRest']");
+      if (pauseButton) pauseButton.hidden = !restText;
+      const editorTimer = $("#editor-timer");
+      if (editorTimer) editorTimer.textContent = restText;
     } else if (d.runningSince === null && C.current(d))
       t.textContent = time(C.current(d).seconds - d.elapsed);
   }
   function render() {
     const h = s.draft;
     const active = tab === "today" && h;
+    const previousEditor = $("dialog[data-workout-editor]");
+    const editorScroll = previousEditor?.scrollTop || 0;
+    const activeEditor =
+      active && !guide && !detail && h.exercises[exerciseOpen];
     const waiting = tab === "today" && !h && !detail;
     const programHome =
       tab === "program" && !detail && programMode === "sessions";
@@ -896,7 +1007,12 @@ window.runFitness = async function ({
       : header(
           names[tab],
           active
-            ? label(h.code)
+            ? new Date().toLocaleDateString("fr-FR", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })
             : tab === "program"
               ? "Organisation des Séances"
               : tab === "history"
@@ -906,7 +1022,9 @@ window.runFitness = async function ({
                   : s.start && week() > 0
                     ? "Semaine " + Math.min(week(), 12) + " / 12"
                     : "Programme 2027",
-          "",
+          active
+            ? `<div class="session-code">${E(h.freeName || label(h.code))}</div><div class="session-groups">${E(sessionGroups(h.code))}</div>`
+            : "",
           active
             ? "tall " +
                 (h.code.startsWith("G1")
@@ -934,19 +1052,7 @@ window.runFitness = async function ({
               : active
                 ? guide
                   ? player(h.guides[guide])
-                  : `<div class="today-meta today-meta-single"><div class="meta-label">Début · ${E(h.reportedStart || displayTime(h.startedAt))} ${h.freeName ? " · " + E(h.freeName) : ""}</div>
-                  ${h.cardio ? "" : '<b id="timer" aria-live="polite"></b>' + btn("pauseRest", "Pause / reprise du repos") + btn("voice", voice ? "Voix activée" : "Activer la voix")}</div>` +
-                    (h.cardio
-                      ? athletic(h)
-                      : h.exercises
-                          .map((e, i) => exercise(e, i, true, h.code))
-                          .join("")) +
-                    `${h.code === "LIBRE" ? chooseFree(true) : ""}<details class="card"><summary>Horaires de séance</summary>${workoutTimes(h)}</details><button class="btn session-cancel-bottom" data-do="cancel">${icon("x")} Annuler la séance</button>
-                    <div class="card finish-card"><div class="finish-head"><div class="finish-title">${icon("flag")} Fin de séance</div>
-                    <div class="finish-stat"><span>Durée actuelle</span><b id="workout-duration"></b></div>
-                    <div class="bilan"><div><b>${h.exercises.filter((e) => e.sets.every((x) => x.reps !== null)).length}</b><span>Exercices complets</span></div>
-                    <div><b>${h.exercises.flatMap((e) => e.sets).filter((x) => x.reps !== null).length}</b><span>Séries</span></div></div></div>
-                    ${btn("finish", "Terminer la séance", true)}</div>`
+                  : activeWorkout(h)
                 : tab === "today"
                   ? home()
                   : tab === "program"
@@ -956,6 +1062,22 @@ window.runFitness = async function ({
                       : insights.history(controls, recap);
     document.body.classList.toggle("lock-program-home", programHome);
     app.innerHTML = `<main class="app ${programHome ? "app-program-home" : waiting ? "app-today-waiting" : ""}"><section class="screen ${screenClass}">${headerMarkup}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section></main>`;
+    if (activeEditor) {
+      app.insertAdjacentHTML(
+        "beforeend",
+        exerciseEditor(activeEditor, exerciseOpen),
+      );
+      const dialog = $("dialog[data-workout-editor]");
+      dialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        closeExercise();
+      });
+      dialog.showModal();
+      if (
+        previousEditor?.dataset.workoutEditor === dialog.dataset.workoutEditor
+      )
+        dialog.scrollTop = editorScroll;
+    }
     all("[data-tab]").forEach((b) =>
       b.classList.toggle("on", b.dataset.tab === tab),
     );
@@ -969,7 +1091,17 @@ window.runFitness = async function ({
     if ($("#import"))
       $("#import").onchange = (e) => restore(e.target.files[0]).catch(report);
   }
+  function closeExercise() {
+    const index = exerciseOpen;
+    exerciseOpen = -1;
+    render();
+    tick();
+    $(`[data-workout-card="${index}"] button[data-do^="exercise:"]`)?.focus({
+      preventScroll: true,
+    });
+  }
   function leave() {
+    exerciseOpen = -1;
     if (guide) {
       pause(s.draft.guides[guide]);
       guide = "";
@@ -1173,7 +1305,7 @@ window.runFitness = async function ({
       }
     }
     s.draft = { ...h, date: today(), week: week() };
-    exerciseOpen = 0;
+    exerciseOpen = -1;
     tab = "today";
     leave();
   }
@@ -1327,8 +1459,12 @@ window.runFitness = async function ({
           return;
         const dialog = document.createElement("dialog");
         dialog.className = "card fitness-sheet";
+        const variant = Object.values(verifiedMedia).find(
+          (m) => m.sheet === sheet,
+        )?.variant;
         dialog.innerHTML =
           btn("close", "Fermer") +
+          (variant ? `<p class="tiny muted">${E(variant)}</p>` : "") +
           '<div class="sheet-canvas"><img width="100%" alt="Fiche technique" src="' +
           E(pathUrl(sheet)) +
           '"></div>';
@@ -1351,6 +1487,10 @@ window.runFitness = async function ({
       case "detail":
         leave();
         detail = i;
+        render();
+        return;
+      case "snoozeBackup":
+        localStorage.setItem("fitness-2027-backup-snooze", String(Date.now()));
         render();
         return;
       case "export":
@@ -1390,13 +1530,39 @@ window.runFitness = async function ({
         navigate(a.slice(3).toLowerCase());
         return;
       case "exercise":
-        exerciseOpen = exerciseOpen === +i ? -1 : +i;
+        exerciseOpen = +i;
         render();
+        tick();
         return;
+      case "closeExercise":
+        return closeExercise();
+      case "editTimes": {
+        const dialog = document.createElement("dialog");
+        dialog.className = "modal workout-times";
+        dialog.innerHTML =
+          "<h3>Horaires de séance</h3>" +
+          workoutTimes(h) +
+          btn("close", "Retour à la séance", true);
+        app.append(dialog);
+        dialog.onclose = () => {
+          dialog.remove();
+          render();
+          tick();
+        };
+        dialog.querySelector(
+          `[data-field="reported${i === "start" ? "Start" : "End"}"]`,
+        ).autofocus = true;
+        dialog.showModal();
+        return;
+      }
       case "skipExercise": {
         const sets = h.exercises[i].sets;
         if (sets.some((x) => x.reps !== null)) return;
         const skipped = sets.every((x) => x.skipped);
+        if (!skipped && sets.some((x) => x.input))
+          throw Error(
+            "Validez les séries saisies ou effacez la saisie avant de les marquer non réalisées.",
+          );
         sets.forEach((x) => {
           delete x.input;
           if (skipped) delete x.skipped;
@@ -1651,6 +1817,47 @@ window.runFitness = async function ({
     tick();
     requestAnimationFrame(() => window.scrollTo(0, st.scroll || 0));
   });
+  let tabSwipe = null;
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.pointerType === "mouse" || detail || s.draft || $("dialog[open]"))
+        return;
+      if (
+        e.target.closest(
+          "input,select,textarea,.variant-row,.modal,.sheet,.chart,.training-calendar,.program-tabs,.filter-row",
+        )
+      )
+        return;
+      tabSwipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    },
+    { passive: true },
+  );
+  document.addEventListener(
+    "pointerup",
+    (e) => {
+      if (!tabSwipe || tabSwipe.id !== e.pointerId) return;
+      const dx = e.clientX - tabSwipe.x,
+        dy = e.clientY - tabSwipe.y;
+      tabSwipe = null;
+      if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.25) return;
+      const tabs = Object.keys(names),
+        next = tabs[tabs.indexOf(tab) + (dx < 0 ? 1 : -1)];
+      if (next) {
+        const before = navState();
+        navigate(next);
+        routeAfter(before);
+      }
+    },
+    { passive: true },
+  );
+  document.addEventListener(
+    "pointercancel",
+    () => {
+      tabSwipe = null;
+    },
+    { passive: true },
+  );
   document.addEventListener("click", (e) => {
     try {
       const month = e.target.closest("[data-calendar-month]");
@@ -1765,7 +1972,7 @@ window.runFitness = async function ({
   }
   if (s.draft?.exercises?.length) {
     exerciseOpen = s.draft.exercises.findIndex((e) =>
-      e.sets.some((x) => !x.skipped && x.reps === null),
+      e.sets.some((set) => set.input),
     );
   }
   if (s.draft?.guides)

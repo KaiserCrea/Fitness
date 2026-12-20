@@ -1,36 +1,163 @@
 """Recette sans données personnelles et captures des interfaces à 390 × 844."""
 from argparse import ArgumentParser
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
-from recette import serve, start_page, ready, f_tab, f_action, f_field, snapshot, go_day, log
+from datetime import date, datetime, timedelta, timezone
+from calendar import monthrange
+from recette import serve, start_page, ready, f_tab, f_action, f_field, snapshot, go_day, log, open_sets, close_sets
 from updates import failed_update, update
 from playwright.sync_api import sync_playwright
 
-SCREENS=("today","program","progress","history")
+def capture(page, directory, version, name, selector=None):
+    if not directory:
+        return
+    target=directory/f"{version}-{name}.png"
+    if selector:
+        page.locator(selector).screenshot(path=str(target),animations="disabled")
+    else:
+        page.screenshot(path=str(target),animations="disabled")
 
 
-def capture(page, directory, version, name):
-    if directory:
-        page.screenshot(path=str(directory/f"{version}-{name}.png"), animations="disabled")
+def calendar_geometry(page, year, months=range(1,13), annual=True):
+    grid=".annual-month-grid" if annual else ".training-calendar-grid"
+    grids=page.locator(grid)
+    assert grids.count()==len(months)
+    blanks="annual-blank" if annual else "calendar-blank"
+    days="annual-day" if annual else "training-day"
+    for index,month in enumerate(months):
+        offset,count=monthrange(year,month)
+        cells=grids.nth(index).evaluate("""grid => ({
+          columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+          text:[...grid.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).join(''),
+          cells:[...grid.children].map(c=>{
+            const r=c.getBoundingClientRect();
+            return {blank:c.classList.contains('annual-blank')||c.classList.contains('calendar-blank'),
+              kind:c.classList.value,text:c.querySelector('b')?.textContent,
+              x:r.left+r.width/2,y:r.top,w:r.width,h:r.height};
+          }),
+        })""")
+        assert cells["columns"]==7 and not cells["text"],(year,month,cells)
+        nodes=cells["cells"]
+        assert len(nodes)==7+offset+count,(year,month,len(nodes))
+        assert all(blanks in node["kind"] and node["blank"] for node in nodes[7:7+offset]),(year,month)
+        dated=nodes[7+offset:]
+        assert all(days in node["kind"] and not node["blank"] for node in dated),(year,month)
+        assert [int(node["text"]) for node in dated]==list(range(1,count+1)),(year,month)
+        assert all(node["w"]>0 and node["h"]>0 for node in nodes),(year,month)
+        for day,node in enumerate(dated):
+            cell=offset+day
+            heading=nodes[cell%7]
+            assert abs(node["x"]-heading["x"])<1.5,(year,month,day+1)
+            assert node["y"]>heading["y"],(year,month,day+1)
+            if day>=7:
+                previous=dated[day-7]
+                assert node["y"]>previous["y"] and abs(node["x"]-previous["x"])<1.5,(year,month,day+1)
+        for i in range(1,len(nodes)):
+            before,after=nodes[i-1:i+1]
+            if i%7:
+                assert after["x"]>before["x"] and abs(after["y"]-before["y"])<1,(year,month,i)
+            else:
+                assert after["y"]>before["y"],(year,month,i)
+
+
+def workout_geometry(page):
+    return page.locator(".exercise-card").first.evaluate("""card=>{
+      const box=node=>node.getBoundingClientRect().toJSON();
+      const buttons=[...card.querySelectorAll(':scope > .status-actions > button')];
+      const thumb=box(card.querySelector(':scope > .thumb')), info=box(card.querySelector(':scope > .ex-info'));
+      const row=box(card.querySelector(':scope > .status-actions'));
+      const bounds=box(card);
+      return {labels:buttons.map(b=>b.dataset.status), cardHeight:bounds.height,
+        positioned:thumb.right<=info.left+1&&row.top>=info.top&&Math.abs(row.left-info.left)<2&&row.right<=bounds.right,
+        order:buttons.every((b,i)=>!i||box(buttons[i-1]).right<=box(b).left+1)};
+    }""")
+
+
+def seed_comparable_week(page, version):
+    if version=="original":
+        page.evaluate("""()=>{
+          const key='fitness-reconstruit-v2', state=JSON.parse(localStorage.getItem(key));
+          state.today=null;
+          state.history=[4,5].map((n,i)=>({
+            id:crypto.randomUUID(),date:'2027-01-0'+n,session:'G1A',start:'09:00',end:'09:40',duration:40,
+            exercises:[{id:'ex-developpe-incline-avec-halteres',name:'Développé incliné haltères',
+              status:'Réussi',actual:'2 × 28 kg',reps:i?12:10,setReps:Array(4).fill(i?12:10),no:1}],
+          }));
+          localStorage.setItem(key,JSON.stringify(state));
+          localStorage.setItem('fitness-last-verified-export-v2418','2027-01-06T09:00:00Z');
+        }""")
+    else:
+        page.evaluate("""async()=>{
+          const store=await cycleStore(), state=await store.read(), motor=FITNESS_SESSION_2027;
+          state.draft=null;
+          state.logs=[4,5].map((n,i)=>{
+            const date='2027-01-0'+n, time=Date.parse(date+'T09:00:00Z');
+            const h=motor.start('G1A',time);
+            for(let j=0;j<4;j++)motor.record(h,0,j,i?12:10,28,time+(j+1)*60000);
+            h.exercises.slice(1).forEach((e,k)=>e.sets.forEach((_,j)=>motor.skip(h,k+1,j)));
+            return {...motor.finish(h,time+40*60000),date,week:1};
+          });
+          await store.save(state);
+          localStorage.setItem('fitness-last-verified-2027','2027-01-06');
+        }""")
+    go_day(page,"2027-01-06")
+    f_tab(page,"progress")
 
 
 def compare(browser, original, v74, candidate, sculptex, directory):
+    workout_heights={}
     for version, path in (("original",original),("v74",v74),("restauration",candidate)):
         with serve(path,sculptex) as (origin,_,_), browser.new_context(
             viewport={"width":390,"height":844}, is_mobile=True,has_touch=True,timezone_id="Europe/Paris"
         ) as ctx:
             errors=[]
-            p=start_page(ctx,"Fitness",origin,errors=errors)
+            p=start_page(ctx,"Fitness",origin,day="2027-01-04",errors=errors)
             if version=="original":
-                if p.locator("#install-go").count():
-                    p.locator("#install-go").click()
+                p.locator("#install-go").click()
+                assert p.evaluate("""()=>{
+                  const state=JSON.parse(localStorage.getItem('fitness-reconstruit-v2'));
+                  return state.installed&&state.cycle==='A'&&!state.today&&!state.history.length;
+                }""")
             else:
                 p.locator('[data-do="start"]').wait_for()
-            for tab in SCREENS:
+                f_action(p,"start")
+                assert snapshot(p)["start"]=="2027-01-04"
+                assert not snapshot(p)["draft"] and not snapshot(p)["logs"]
+            # In all three images the cycle is active, G1A is available, and
+            # no workout has been started or recorded.
+            for tab in ("today","program","progress"):
                 f_tab(p,tab)
                 assert p.locator(".screen").count()==1
                 capture(p,directory,version,tab)
-            if version == "restauration":
+            f_tab(p,"history")
+            if version=="original":
+                p.locator('[data-hperiod="year"]').click()
+            elif version=="restauration":
+                f_action(p,"insight:hp:year")
+            # V74 has annual totals only; it is not shown in the annual
+            # calendar comparison. All three top-level histories are annual.
+            capture(p,directory,version,"history")
+            if version!="v74":
+                if version=="original":
+                    p.locator("[data-calendar-open-year]").click()
+                else:
+                    f_action(p,"insight:cal:year")
+                calendar_geometry(p,2027)
+                capture(p,directory,version,"calendrier-annuel-vide",".training-calendar")
+            if version=="restauration":
+                for width in (320,390,430):
+                    p.set_viewport_size({"width":width,"height":844})
+                    calendar_geometry(p,2027)
+                    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+                f_action(p,"insight:cs:1")
+                calendar_geometry(p,2028)
+                f_action(p,"insight:cm:")
+                calendar_geometry(p,2027,[1],False)
+                f_action(p,"insight:cal:year")
+                f_action(p,"insight:cs:1")
+                p.locator('[data-calendar-month="2028-02-01"]').click()
+                calendar_geometry(p,2028,[2],False)
+                assert p.locator('[data-do="insight:day:2028-02-29"]').count()==1
+                p.set_viewport_size({"width":390,"height":844})
                 f_tab(p,"progress")
                 p.locator(".overview-donut").wait_for()
                 f_action(p,"insight:pview:performance")
@@ -40,21 +167,64 @@ def compare(browser, original, v74, candidate, sculptex, directory):
                 p.go_back()
                 p.locator(".progress-list").wait_for()
             f_tab(p,"today")
-            if version == "original":
+            if version=="original":
                 p.locator("#resume-session").click()
             else:
-                f_action(p,"start")
                 f_action(p,"detail:G1A")
                 f_action(p,"begin:G1A")
-            if version == "v74":
+            if version=="v74":
                 p.locator('[data-do="finish"]').wait_for()
             else:
                 p.locator(".today-screen").wait_for()
+                workout_heights[version]={}
+                for width in (320,390,430):
+                    p.set_viewport_size({"width":width,"height":844})
+                    layout=workout_geometry(p)
+                    assert layout["labels"]==["Réussi","Échoué","Non réalisé"] and layout["positioned"] and layout["order"],(version,width,layout)
+                    workout_heights[version][width]=layout["cardHeight"]
+                p.set_viewport_size({"width":390,"height":844})
             capture(p,directory,version,"seance-vide")
+            if version=="restauration":
+                assert not p.locator('[data-field="rep:0:0"]').count()
+                open_sets(p)
+                assert p.locator('[data-field="rep:0:0"]').is_visible()
+                capture(p,directory,version,"editeur-series")
+                p.keyboard.press("Escape")
+                assert not p.locator("dialog[open]").count()
+                f_action(p,"cancel")
+                f_tab(p,"program")
+                f_action(p,"detail:G2A")
+                p.locator('img[src*="03_lat_pulldown"]').first.wait_for()
+                p.locator('[data-do$="G2C_EX03_Lat Pulldown.png"]').click()
+                assert p.get_by_text("Fiche originale · variante prise neutre").is_visible()
+                p.locator("dialog img").evaluate("img=>img.decode()")
+                f_action(p,"close")
+            seed_comparable_week(p,version)
+            if version != "v74":
+                assert p.locator(".overview-metric").first.locator("b").inner_text()=="2"
+                p.locator(".overview-donut").wait_for()
+                assert p.locator(".overview-donut").evaluate("node=>getComputedStyle(node).backgroundImage.startsWith('conic-gradient')")
+            capture(p,directory,version,"progress-donnees")
+            f_tab(p,"history")
+            if version=="original":
+                p.locator('[data-hperiod="year"]').click()
+                p.locator("[data-calendar-open-year]").click()
+            elif version=="restauration":
+                f_action(p,"insight:hp:year")
+                f_action(p,"insight:cal:year")
+            if version!="v74":
+                calendar_geometry(p,2027)
+                assert p.locator(".annual-day.trained").count()==2
+                capture(p,directory,version,"calendrier-annuel-donnees",".training-calendar")
+            capture(p,directory,version,"history-donnees")
             assert not errors,errors
+    for width in (320,390,430):
+        assert workout_heights["restauration"][width]<=workout_heights["original"][width]+25,workout_heights
+    log("Comparaisons à états alignés : cycle actif, zéro séance, historique annuel et G1A ouverte. Grille 7 colonnes validée à 320/390/430 px, dont février 2028.")
 
 
 def enter_sets(page, indexes, reps):
+    open_sets(page)
     for i in indexes:
         f_field(page,f"rep:0:{i}",reps)
         f_field(page,f"kg:0:{i}",28)
@@ -103,11 +273,11 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         assert snapshot(p)==before
         del faults["/Fitness/fitness-insights.js"]
         update(p)
-        p.wait_for_function("async()=>await caches.has('fitness-2027-v75') && !(await caches.has('fitness-2027-v74'))",polling=100)
+        p.wait_for_function("async()=>await caches.has('fitness-2027-v76') && !(await caches.has('fitness-2027-v74'))",polling=100)
         p.wait_for_function("async()=>{const r=await navigator.serviceWorker.getRegistration();return !!r.active&&!r.installing&&!r.waiting}",polling=100)
         for _ in range(3):
             p.reload(wait_until="domcontentloaded")
-            if p.evaluate("[...document.scripts].some(s=>s.src.includes('fitness-insights.js?v=75'))"):
+            if p.evaluate("[...document.scripts].some(s=>s.src.includes('fitness-insights.js?v=76'))"):
                 break
             p.wait_for_timeout(500)
         try:
@@ -119,12 +289,14 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         started=datetime.fromtimestamp(before["draft"]["startedAt"]/1000,tz=timezone.utc)
         p.clock.set_system_time(started+timedelta(seconds=30))
         assert p.locator('[data-field="rep:0:1"]').input_value()=="12"
-        f_action(p,"pauseRest")
+        p.locator("dialog[data-workout-editor] [data-do='pauseRest']").click()
         p.wait_for_function("async()=>!!(await (await cycleStore()).read()).draft.restPaused",polling=100)
-        f_action(p,"pauseRest")
+        p.locator("dialog[data-workout-editor] [data-do='pauseRest']").click()
         p.wait_for_function("async()=>!(await (await cycleStore()).read()).draft.restPaused",polling=100)
+        close_sets(p)
         capture(p,directory,"restauration","seance-active")
         enter_sets(p,range(1,4),12)
+        close_sets(p)
         f_action(p,"finish")
         try:
             p.locator('[data-tab="history"].on').wait_for(timeout=9000)
@@ -136,6 +308,8 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         log("V74 → recette : reprise du brouillon et du minuteur, séances et archive identiques, même origine et mêmes bases.")
         f_tab(p,"progress")
         p.locator(".overview-donut").wait_for()
+        metric=p.locator(".overview-metric").filter(has_text="Progression globale")
+        assert metric.locator("b").inner_text()=="+17,5 %"
         f_action(p,"insight:pview:performance")
         exercise=after["logs"][0]["exercises"][0]["id"]
         f_action(p,"insight:pd:"+exercise)
@@ -147,14 +321,16 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         assert p.locator(".last-row").count()==2
         f_tab(p,"history")
         f_action(p,"insight:hp:week")
+        rate=p.locator(".history-grid .metric").filter(has=p.get_by_text("Assiduité",exact=True))
+        assert rate.locator("b").inner_text()=="100 %"
         p.locator('[data-do="insight:day:2027-01-05"]').click()
         session_id=after["logs"][-1]["sessionId"]
         p.locator(".calendar-day-details").locator('[data-do="insight:record:'+session_id+'"]').click()
         p.get_by_text("Durée non renseignée",exact=False).or_(p.get_by_text("G1.1",exact=True)).first.wait_for()
         f_action(p,"insight:record:")
         f_action(p,"insight:cal:year")
-        assert p.locator(".annual-month").count()==12
-        capture(p,directory,"restauration","calendrier-annuel")
+        calendar_geometry(p,2027)
+        capture(p,directory,"restauration","calendrier-annuel",".training-calendar")
         f_tab(p,"program")
         f_action(p,"programMode:groups")
         f_action(p,"library:Pectoraux")

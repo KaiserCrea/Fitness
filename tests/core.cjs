@@ -642,7 +642,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v75"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v76"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -808,7 +808,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v75"></script>'
+          ? '<script src="./app.js?v=2027-v76"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -849,7 +849,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v75"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v76"));
   },
 );
 
@@ -863,4 +863,116 @@ test("restauration : intervalles civils continus, y compris au changement d’an
   assert.equal(month.at(-1).end, "2027-02-01");
   assert(month.slice(1).every((item, i) => item.start === month[i].end));
   assert.equal(FitnessInsights.groupOf({ muscle: "quadriceps" }), "Jambes");
+});
+
+test("progression globale : contribution comparable par exercice et hausse hors cible exclue", () => {
+  const reading = (
+    exerciseId,
+    day,
+    sets,
+    conditions = "",
+    loadBasis = "machine",
+  ) => ({
+    exerciseId,
+    sessionId: String(day),
+    finishedAt: day,
+    programId: "2027",
+    loadBasis,
+    restSeconds: 90,
+    perSide: false,
+    target: "8–12",
+    conditions,
+    sets: sets.map(([load, reps]) => ({ load, reps })),
+  });
+  const a = reading("a", 1, [
+    [20, 10],
+    [20, 10],
+  ]);
+  const b = reading("a", 2, [
+    [20, 12],
+    [20, 12],
+  ]);
+  const c = reading(
+    "b",
+    1,
+    [
+      [0, 10],
+      [0, 10],
+    ],
+    "",
+    "bodyweight",
+  );
+  const d = reading(
+    "b",
+    2,
+    [
+      [0, 8],
+      [0, 8],
+    ],
+    "",
+    "bodyweight",
+  );
+  assert(Math.abs(FitnessInsights.progressionChange([a, b]) - 20) < 0.001);
+  assert(Math.abs(FitnessInsights.globalProgress([a, b, c, d])) < 0.001);
+  assert.equal(
+    FitnessInsights.progressionChange([
+      a,
+      reading("a", 2, [
+        [22, 7],
+        [22, 7],
+      ]),
+    ]),
+    null,
+  );
+  assert.equal(
+    FitnessInsights.progressionChange([
+      a,
+      reading(
+        "a",
+        3,
+        [
+          [20, 12],
+          [20, 12],
+        ],
+        "autre machine",
+      ),
+    ]),
+    null,
+  );
+  assert.equal(
+    FitnessInsights.progressionChange([
+      a,
+      reading("a", 3, [
+        [20, null],
+        [20, 12],
+      ]),
+    ]),
+    null,
+  );
+  assert(
+    Math.abs(
+      FitnessInsights.progressionChange([
+        a,
+        reading("a", 3, [
+          [22, 8],
+          [22, 8],
+        ]),
+      ]) - 10,
+    ) < 0.001,
+  );
+});
+
+test("assiduité : jours civils écoulés, double enregistrement et futur exclus", () => {
+  const week = FitnessInsights.ranges("week", "2027-01-01");
+  const days = [
+    "2026-12-29",
+    "2027-01-01",
+    "2027-01-01",
+    "2027-01-02",
+    "2027-01-04",
+  ];
+  assert.equal(FitnessInsights.attendancePercent(days, week, "2027-01-01"), 40);
+  assert.equal(FitnessInsights.attendancePercent(days, week, "2027-01-03"), 43);
+  assert.equal(FitnessInsights.attendancePercent([], week, "2026-12-27"), null);
+  assert.equal(FitnessInsights.attendancePercent([], week, "2027-01-01"), 0);
 });

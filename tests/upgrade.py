@@ -38,9 +38,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
   p.wait_for_function("""async () => {
     const keys = await caches.keys();
     if (keys.includes('fitness-2027-v63') || keys.includes('fitness-2027-v64') || keys.includes('fitness-2027-v65') || keys.includes('fitness-2027-v72') || keys.includes('fitness-2027-v73') || keys.includes('fitness-2027-v74')) return false;
-    const cache = await caches.open('fitness-2027-v75');
+    const cache = await caches.open('fitness-2027-v76');
     const page = await cache.match('./index.html');
-    return !!page && (await page.text()).includes('fitness.js?v=75');
+    return !!page && (await page.text()).includes('fitness.js?v=76');
   }""", timeout=45000)
   p.wait_for_function("navigator.serviceWorker.getRegistration().then(r=>!r.installing&&!r.waiting)")
   p.goto(url,wait_until="domcontentloaded")
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     return r.ok && r.headers.get('Content-Type').startsWith('image/png') && (await r.blob()).size > 0;
   }""")
   c.set_offline(False)
-  print('SW antérieur → restauration V75, image migrée hors ligne et cache Sculptex intact')
+  print('SW antérieur → restauration V76, image migrée hors ligne et cache Sculptex intact')
  p.goto(url);ready();p.wait_for_selector('[data-do=start]')
  p.evaluate("""async()=>{const a=await cycleStore(),b=await cycleStore(),x=await a.read();await b.read(); await a.save(x);
  try{await b.save(x)}catch{return true} throw Error('conflit ignoré')}""")

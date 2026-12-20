@@ -35,12 +35,13 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  click('start');tab('program');p.screenshot(path=tmp+'/program.png')
  click('detail:G1A');click('begin:G1A');click('finish')
  assert 'Aucun exercice enregistré' in dialogs
- enter('rep:0:0',10);enter('kg:0:0',20);click('set:0:0')
+ click('exercise:0');enter('rep:0:0',10);enter('kg:0:0',20);click('set:0:0')
  p.reload();p.wait_for_timeout(350)
+ click('exercise:0')
  assert p.locator('[data-field="rep:0:0"]').input_value()=='10'
  for j in range(1,4):
   enter('rep:0:'+str(j),12);enter('kg:0:'+str(j),20);click('set:0:'+str(j))
- click('finish')
+ click('closeExercise');click('finish')
  tab('progress');assert 'Référence initiale' in p.locator('body').inner_text()
  tab('history');before=export();assert len(before['logs'])==1
  tab('program');click('detail:ATHLÉTIQUE A');click('begin:ATHLÉTIQUE A')

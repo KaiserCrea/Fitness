@@ -117,6 +117,61 @@ const FitnessInsights = (() => {
     const last = sorted.find((x) => x.sessionId === selected) || sorted.at(-1);
     return last ? sorted.filter((o) => engine.comparable(o, last)) : [];
   }
+  // The original index follows the load when it changes and repetitions at
+  // equal load. The 2027 engine supplies the eligibility and direction.
+  function progressionChange(rows) {
+    const ordered = comparableSeries(rows);
+    const engine = FITNESS_PROGRESSION_2027;
+    let index = 1,
+      comparisons = 0;
+    for (let i = 1; i < ordered.length; i++) {
+      const current = ordered[i],
+        previous = ordered[i - 1];
+      const result = engine.compare(current, previous);
+      const sameLoads = current.sets.every(
+        (set, j) => set.load === previous.sets[j].load,
+      );
+      if (sameLoads) index *= reps(current) / reps(previous);
+      else if (result === "progression_charge" || result === "en_retrait") {
+        index *= mean(
+          current.sets.map((set, j) => set.load / previous.sets[j].load),
+        );
+      } else continue;
+      comparisons++;
+    }
+    return comparisons ? (index - 1) * 100 : null;
+  }
+
+  function globalProgress(rows) {
+    const exercises = new Map();
+    for (const row of rows) {
+      const key = row.exerciseId;
+      if (!exercises.has(key)) exercises.set(key, []);
+      exercises.get(key).push(row);
+    }
+    return mean(
+      [...exercises.values()].map(progressionChange).filter(Number.isFinite),
+    );
+  }
+
+  function attendancePercent(days, buckets, today) {
+    const tomorrow = shift(today, 1);
+    const periods = buckets.map(({ start, end }) => ({
+      start,
+      end: end < tomorrow ? end : tomorrow,
+    }));
+    const elapsed = Fit.sum(
+      periods.map(({ start, end }) =>
+        Math.max(0, (parse(end) - parse(start)) / 86400000),
+      ),
+    );
+    if (!elapsed) return null;
+    const active = new Set(
+      [...days].filter((day) => periods.some((r) => inRange(day, r))),
+    );
+    return Math.round((100 * active.size) / elapsed);
+  }
+
   function create({
     esc,
     icon,
@@ -144,10 +199,11 @@ const FitnessInsights = (() => {
       protocol: "",
       op: "week",
       oa: "",
-      hp: "year",
+      hp: "week",
       ha: "",
       ca: "",
       cal: "month",
+      returnMonth: "",
       day: "",
       record: "",
     };
@@ -179,7 +235,16 @@ const FitnessInsights = (() => {
       } else if (key === "cs") {
         ui.ca = move(ui.ca || today(), ui.cal, +value);
         ui.day = "";
+      } else if (key === "cm") {
+        ui.ca = ui.returnMonth;
+        ui.cal = "month";
+        ui.day = "";
+        ui.returnMonth = "";
       } else if (Object.hasOwn(ui, key)) {
+        if (key === "cal") {
+          ui.returnMonth = value === "year" ? ui.ca || ui.ha || today() : "";
+          ui.day = "";
+        }
         ui[key] = value;
         if (key === "pd") {
           ui.protocol = "";
@@ -267,9 +332,7 @@ const FitnessInsights = (() => {
         .sort((a, b) => a.finishedAt - b.finishedAt);
       const latest = chronological.at(-1);
       const latestResult = latest ? analyze(latest, chronological, food) : null;
-      const badges = comparisons
-        .filter(({ result }) => result.comparisons)
-        .map(({ result }) => result.badge);
+      const global = globalProgress(scoped);
       return (
         tabs(
           { week: "Semaine", month: "Mois", year: "Année" },
@@ -287,12 +350,12 @@ const FitnessInsights = (() => {
             "clock",
           ],
           [
-            badges.length
-              ? badges.filter((b) => b.startsWith("progression_")).length +
-                " / " +
-                badges.length
-              : "—",
-            "Exercices en progression",
+            global === null
+              ? "—"
+              : (round(global) > 0 ? "+" : "") +
+                round(global).toLocaleString("fr-FR") +
+                " %",
+            "Progression globale",
             "trend",
           ],
         ]
@@ -301,6 +364,7 @@ const FitnessInsights = (() => {
               `<div class="overview-metric"><span class="overview-metric-icon">${icon(ic)}</span><b>${esc(n)}</b><span>${l}</span></div>`,
           )
           .join("")}</div>` +
+        '<p class="tiny muted overview-progress-method">Moyenne des évolutions par exercice selon les séries 2027 comparables. Deux relevés exploitables au minimum.</p>' +
         '<div class="overview-section-head"><h2>Évolution du temps d’entraînement</h2></div>' +
         `<div class="overview-panel duration-panel">${historyVolumeBars(
           buckets.map((r) => ({
@@ -607,14 +671,16 @@ const FitnessInsights = (() => {
       ];
       let cursor = 0,
         stops = [];
+      const color = (i) => palette[i % palette.length];
       distribution.forEach((x, i) => {
+        if (!x.pct) return;
         const from = cursor,
           to = cursor + x.pct;
-        stops.push(`${palette[i]} ${from}% ${to}%`);
+        stops.push(`${color(i)} ${from}% ${to}%`);
         cursor = to;
       });
       if (cursor < 100) stops.push(`#2b2924 ${cursor}% 100%`);
-      return `<div class="overview-donut-wrap"><div class="overview-donut" style="background:conic-gradient(${stops.join(",")})"><div><b>${total}</b><span>exercices</span></div></div><div class="overview-legend">${distribution.map((x, i) => `<div><span><i style="background:${palette[i]}"></i>${x.name}</span><b>${round(x.pct)}%</b></div>`).join("")}</div></div>`;
+      return `<div class="overview-donut-wrap"><div class="overview-donut" style="background:conic-gradient(${stops.join(",")})"><div><b>${total}</b><span>exercices</span></div></div><div class="overview-legend">${distribution.map((x, i) => `<div><span><i style="background:${color(i)}"></i>${x.name}</span><b>${round(x.pct)}%</b></div>`).join("")}</div></div>`;
     }
 
     function performanceHeroProfile(id, e) {
@@ -766,10 +832,12 @@ const FitnessInsights = (() => {
       const cells = (month, annual) => {
         const first = monthStart(y, month),
           last = monthStart(y, month + 1);
+        const offset = (parse(first).getUTCDay() + 6) % 7;
+        const blankClass = annual ? "annual-blank" : "calendar-blank";
         let html =
-          '<span class="' +
-          (annual ? "annual-blank" : "calendar-blank") +
-          '"></span>'.repeat((parse(first).getUTCDay() + 6) % 7);
+          `<span class="${blankClass}" aria-hidden="true"></span>`.repeat(
+            offset,
+          );
         for (let day = first; day < last; day = shift(day, 1)) {
           const { n, v } = stats(day),
             number = +day.slice(-2);
@@ -812,7 +880,10 @@ const FitnessInsights = (() => {
         }</div>`;
       const prefix = annual ? String(y) : anchor.slice(0, 7);
       return `<section class="card training-calendar"><h2>Calendrier d’entraînement</h2><div class="calendar-stats"><div><span>${annual ? "Cette année" : "Ce mois-ci"}</span><b>${rows.filter((h) => h.date.startsWith(prefix)).length}</b><small>Séances Fitness</small></div><div><span>${annual ? "Cette année" : "Ce mois-ci"}</span><b>${visits.filter((day) => day.startsWith(prefix)).length}</b><small>Visites Basic-Fit</small></div></div>
-        <div class="calendar-month-bar"><button data-do="${set("cs", -1)}" aria-label="Période précédente du calendrier">‹</button><button class="calendar-month-title" data-do="${set("cal", annual ? "month" : "year")}">${annual ? y : d.toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" })}</button><button data-do="${set("cs", 1)}" aria-label="Période suivante du calendrier">›</button></div>${grid}</section>`;
+        ${annual ? '<button type="button" class="calendar-back-to-month" data-do="' + set("cm", "") + '">‹ Retour au mois</button>' : ""}
+        <div class="calendar-month-bar ${annual ? "calendar-year-bar" : ""}"><button data-do="${set("cs", -1)}" aria-label="Période précédente du calendrier">‹</button>
+        ${annual ? `<h3>${y}</h3>` : `<button type="button" class="calendar-month-title" data-do="${set("cal", "year")}" aria-label="Afficher le calendrier annuel ${y}">${d.toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" })}</button>`}
+        <button data-do="${set("cs", 1)}" aria-label="Période suivante du calendrier">›</button></div>${grid}</section>`;
     }
     function history(controls, recap) {
       const anchor = ui.ha || today(),
@@ -864,6 +935,12 @@ const FitnessInsights = (() => {
             (minutesByWeek.get(week) || 0) + duration(row),
           );
         }
+      const firstActivity = [...rows.map((h) => h.date), ...visits].sort()[0];
+      const attendanceBuckets =
+        ui.hp === "all" && firstActivity
+          ? [{ start: firstActivity, end: shift(today(), 1) }]
+          : buckets;
+      const attendance = attendancePercent(days, attendanceBuckets, today());
       const avg = mean(known);
       const totals = buckets.map((r) => {
         const sessions = selected.filter((h) => inRange(h.date, r));
@@ -897,6 +974,7 @@ const FitnessInsights = (() => {
             [selected.length, "Séances Fitness"],
             [selectedVisits.length, "Visites Basic-Fit"],
             [days.size, "Jours d’assiduité"],
+            [attendance === null ? "—" : attendance + " %", "Assiduité"],
             [formatMinutes(Fit.sum(known)), "Durée totale connue"],
             [avg === null ? "—" : formatMinutes(avg), "Durée moyenne / séance"],
             [
@@ -910,6 +988,7 @@ const FitnessInsights = (() => {
           ],
           "history-grid",
         ) +
+        '<p class="tiny muted">Assiduité : jours actifs distincts, rapportés aux jours civils écoulés de la période. Une séance et une visite le même jour comptent une seule fois.</p>' +
         calendar(rows, visits) +
         card(
           "<h2>Graphique d’activité</h2>" +
@@ -956,5 +1035,14 @@ const FitnessInsights = (() => {
       },
     };
   }
-  return { create, groupOf, ranges, comparableSeries, duration };
+  return {
+    create,
+    groupOf,
+    ranges,
+    comparableSeries,
+    duration,
+    progressionChange,
+    globalProgress,
+    attendancePercent,
+  };
 })();

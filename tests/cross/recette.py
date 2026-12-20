@@ -78,14 +78,32 @@ def f_field(p, name, val):
 def snapshot(p):
     return p.evaluate("async()=>await (await cycleStore()).read()")
 
+def open_sets(page, index=0):
+    page.locator('[data-do="finish"]').wait_for()
+    trigger=page.locator(f'[data-do="exercise:{index}"]').first
+    if trigger.count() and not page.locator("dialog[data-workout-editor][open]").count():
+        trigger.click()
+        page.locator("dialog[data-workout-editor][open]").wait_for()
+
+
+def close_sets(page):
+    dialog=page.locator("dialog[data-workout-editor][open]")
+    if dialog.count():
+        f_action(page,"closeExercise")
+        dialog.wait_for(state="hidden")
+
+
 def f_session(p, code, reps, load, n=4):
     f_tab(p,"today")
     f_action(p,"detail:"+code)
     f_action(p,"begin:"+code)
+    open_sets(p)
     for i in range(n):
         f_field(p,f"rep:0:{i}",reps)
         f_field(p,f"kg:0:{i}",load)
         f_action(p,f"set:0:{i}")
+        p.locator(f'[data-do="set:0:{i}"]').get_by_text("Modifier").wait_for()
+    close_sets(p)
     f_action(p,"finish")
     p.locator('[data-tab=history].on').wait_for()
 

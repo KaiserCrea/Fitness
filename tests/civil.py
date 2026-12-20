@@ -27,9 +27,11 @@ with sync_playwright() as pw:
         def save_partial(code):
             action("detail:" + code)
             action("begin:" + code)
+            action("exercise:0")
             input_field("rep:0:0", 10)
             input_field("kg:0:0", 20)
             action("set:0:0")
+            action("closeExercise")
             action("finish")
             page.locator("[data-tab=history].on").wait_for()
         def load():
@@ -58,9 +60,11 @@ with sync_playwright() as pw:
         action("free")
         action("begin:LIBRE")
         action("addFree")
+        action("exercise:0")
         input_field("rep:0:0", 9)
         input_field("kg:0:0", 18)
         action("set:0:0")
+        action("closeExercise")
         action("finish")
         page.get_by_text("Séance libre", exact=False).first.wait_for()
         tab("progress")
