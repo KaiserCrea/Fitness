@@ -7,7 +7,7 @@ const ATH_SHEETS = window.FITNESS_ATH_SHEETS || {};
 const THUMBNAILS = window.FITNESS_THUMBNAILS || {};
 const KEY = "fitness-reconstruit-v2";
 const RESET_KEY = "fitness-v23-clean-reset";
-const APP_REV = 47;
+const APP_REV = 74;
 const BACKUP_DATE_KEY="fitness-last-verified-export-v2418";
 const BACKUP_FILE_VERIFIED_KEY="fitness-file-verified-v24183";
 const BACKUP_PENDING_KEY="fitness-pending-export-v24183";
@@ -125,8 +125,29 @@ function inferRotations(s){
   const lastFm=[...hist].reverse().find(h=>String(h.session||"").startsWith("FULL MIX"));
   if(lastFm){ const n=Number(String(lastFm.session).match(/\d+/)?.[0]||1); s.nextFm=(n%4)+1; }
 }
+function prepareReconstruction(existing){
+  if(existing && existing.schema===1) return existing;
+  if(existing!=null) throw Error("Version de reconstruction inconnue");
+  return {schema:1, status:"pending", programId:"2027", startDate:null,
+    archive:null, strategy:{cycleWeeks:12, priorities:["epaules","haut-pectoraux"],
+    resetPerformance:true, preserveAttendance:true, syncProtocol:1}};
+}
+// Pure cutover preview: no mutation, no activation before the new programme.
+function prepare2027Cutover(source){
+  if(!source || !Array.isArray(source.history))throw Error("Historique invalide");
+  if(source.reconstruction2027?.status!=="pending")throw Error("Transition non disponible");
+  if(source.today)throw Error("Terminez la séance en cours avant la transition");
+  const archive=JSON.stringify(source);
+  const attendance=source.history.map(h=>({id:h.id,date:h.date,session:h.session,start:h.start,end:h.end,duration:h.duration,ephemeral:!!h.ephemeral}));
+  if(attendance.some(h=>!h.id||!/^\d{4}-\d{2}-\d{2}$/.test(h.date))||new Set(attendance.map(h=>h.id)).size!==attendance.length)throw Error("Assiduité à vérifier");
+  return {archive,attendance,oldWeeks:JSON.parse(JSON.stringify(source.oldWeeks||[])),
+    initialLoadReferences:JSON.parse(JSON.stringify(source.refs||{})),
+    emptyPerformance:{history:[],refs:{},sharedProgress:{},athPerformance:[],circuitPerformances:[]}};
+}
 function migrate(){
-  let raw=null; try{raw=JSON.parse(localStorage.getItem(KEY)||"null")}catch{}
+  let raw=null; const stored=localStorage.getItem(KEY);
+  try{raw=JSON.parse(stored||"null"); if(stored!==null&&(!raw||typeof raw!=="object"||Array.isArray(raw)))throw Error("Etat invalide");}catch(e){alert("Données Fitness illisibles : aucune écriture effectuée. Conservez votre sauvegarde JSON.");throw e;}
+  if(raw && Number(raw.appRev||0)>APP_REV)throw Error("Données issues d’une version plus récente");
   if(raw && (raw.appRev||0)<APP_REV){
     const oldText=localStorage.getItem(KEY);
     // Keep the original V24.17 recovery copy; never overwrite it on subsequent releases.
@@ -185,11 +206,49 @@ function migrate(){
   if((raw?.appRev||0)<5 && s.today?.startedAt && !s.today?.manualTimes){
     s.today.start="";s.today.end="";delete s.today.startedAt;
   }
+  s.reconstruction2027=prepareReconstruction(s.reconstruction2027);
   s.appRev=APP_REV;
   localStorage.setItem(KEY,JSON.stringify(s));
   return s;
 }
-let state=migrate();
+// Phase 1: verified immutable recovery snapshot. Active state remains authoritative
+// until the new programme and attendance separation are ready.
+async function archiveLegacySnapshot(rawText){
+  if(!rawText)return false;
+  const raw=JSON.parse(rawText);
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Archive invalide");
+  const db=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open("fitness-archives",1);
+    req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains("snapshots"))req.result.createObjectStore("snapshots");};
+    req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error("Archive bloquée"));
+  });
+  try{
+    const key="phase1:"+backupChecksum(rawText)+":"+rawText.length;
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction("snapshots","readwrite"), store=tx.objectStore("snapshots"), req=store.get(key);
+      req.onsuccess=()=>{if(req.result===undefined)store.add(rawText,key);else if(req.result!==rawText)tx.abort();};
+      tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error("Archive annulée"));
+    });
+    const copy=await new Promise((resolve,reject)=>{const req=db.transaction("snapshots","readonly").objectStore("snapshots").get(key);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+    if(copy!==rawText)throw Error("Archive non vérifiée");
+    return true;
+  }finally{db.close();}
+}
+const preMigrationSnapshot=localStorage.getItem(KEY);
+let state={cycle:"A"};
+const launch=()=>{localStorage.setItem("fitness-mode","2027");location.reload()};
+{
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v74",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
+  window.runFitness({app,esc,header,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
+    app.textContent="Ouverture interrompue. "+e.message;
+
+  });
+  return;
+}
+state=migrate();
+// No reset and no removal from localStorage in this preparatory release.
+var initialArchive = preMigrationSnapshot && JSON.parse(preMigrationSnapshot).appRev<APP_REV ? archiveLegacySnapshot(preMigrationSnapshot):Promise.resolve();
+initialArchive.catch(error=>console.warn("Fitness : archive IndexedDB non confirmée",error));
 
 function save(){ invalidateDerivedCaches(); localStorage.setItem(KEY,JSON.stringify(state)); }
 function ensureWeek(){
@@ -642,9 +701,9 @@ function renderInstall(){
       <div class="field"><label>Semaine</label><select id="install-cycle">${cycles.map(c=>`<option>${c}</option>`).join("")}</select></div>
       <div class="field"><label>Prochaine séance</label><select id="install-g"><option value="1">G1</option><option value="2">G2</option><option value="3">G3</option></select></div>
     </div>
-    <button class="btn gold block" id="install-go" style="margin-top:10px">Commencer</button></div>`;
+    <button class="btn gold block" id="new-mode">Fitness 2027 · Démarrer ou restaurer</button><button class="btn gold block" id="install-go" style="margin-top:10px">Commencer</button></div>`;
   document.body.appendChild(el);
-  $("#install-go",el).onclick=()=>{state.installed=true;state.cycle=$("#install-cycle",el).value;state.nextG=+$("#install-g",el).value;state.weekKey=currentWeekKey();save();el.remove();render();};
+  $("#new-mode",el).onclick=launch;$("#install-go",el).onclick=()=>{state.installed=true;state.cycle=$("#install-cycle",el).value;state.nextG=+$("#install-g",el).value;state.weekKey=currentWeekKey();save();el.remove();render();};
 }
 
 function waitingTodayHeader(date,session=""){
@@ -1144,7 +1203,7 @@ function renderProgram(){
 }
 function programSessions(){
   const cycleDone=state.completedG.length>=3;
-  return `<div class="program-home"><div class="row-between"><h2 class="section-title">Cycle principal G</h2><span class="tiny muted cycle-order">Ordre du cycle : A → B → C ${icon("rotate")}</span></div>
+  return `<div class="program-home"><button class="btn ghost" id="preview-2027">Fitness 2027</button><div class="row-between"><h2 class="section-title">Cycle principal G</h2><span class="tiny muted cycle-order">Ordre du cycle : A → B → C ${icon("rotate")}</span></div>
     <div class="program-grid">${[1,2,3].map(n=>programGCard(n)).join("")}</div>
     <h2 class="section-title">Séances complémentaires</h2>
     <div class="complement-grid">${programCompCard("ATHLÉTIQUE",["A","B","C","D"],state.nextAth)}${programCompCard("FULL MIX",["1","2","3","4"],String(state.nextFm))}</div>
@@ -1244,7 +1303,38 @@ function bindVariantScrub(){
     row.addEventListener("click",e=>{if(e.target.closest("button[data-open-g],button[data-open-comp]")){e.preventDefault();e.stopPropagation();}},true);
   });
 }
+function open2027Test(ov,code){
+  const B=window.FITNESS_BRIDGE_2027,S=window.FITNESS_SESSION_2027,host=$("#preview-days",ov);
+  function draw(){
+    const v=B.read(),d=v.draft;
+    if(!d){const last=v.history.at(-1);host.innerHTML=`<h3>Séance test terminée</h3>${last?last.session.exercises.map((e,i)=>`<div class="option-row"><b>${esc(e.name)}</b><span>${esc(({reference_initiale:'Référence initiale',progression_reps:'Progression en répétitions',progression_charge:'Progression en charge',maintien:'Maintien',en_retrait:'En retrait',mixte:'Mixte',incomplet:'Non réalisé / partiel'})[last.results[i].badge]||last.results[i].badge)}</span><div class="small muted">${esc(({aucune_recommandation:'Aucune recommandation',maintenir:'Maintenir',observer:'Observer',envisager_augmentation:'Envisager une augmentation',analyser_recuperation:'Analyser la récupération',analyser_stagnation:'Analyser la stagnation'})[last.results[i].advice]||last.results[i].advice)}</div></div>`).join(''):''}`;return;}
+    host.innerHTML=`<h3>${esc(d.code)} — séance test</h3><p class="small muted">Données isolées, hors historique officiel. Références historiques indicatives.</p><p id="test-rest" aria-live="off"></p>${d.exercises.map((e,i)=>`<div class="option-row"><div><b>${esc(e.name)}</b><p class="small muted">${esc(e.target)}${e.perSide?' / côté':''} · ${e.restSeconds} s · ${esc(e.reference||'À calibrer')}</p><label>Type de charge <select data-test-basis="${i}">${[['','Choisir'],['per_hand','Par haltère / côté'],['total','Totale'],['machine','Machine'],['bodyweight','Poids du corps']].map(([k,t])=>`<option value="${k}" ${e.loadBasis===k?'selected':''}>${t}</option>`).join('')}</select></label>${e.sets.map((set,j)=>`<div><label>Série ${j+1} <input type="number" min="1" max="999" step="1" placeholder="Rép." data-test-reps="${i}-${j}" value="${set.reps??''}"></label><label> kg <input type="number" min="0" step="any" placeholder="kg" data-test-load="${i}-${j}" value="${set.load??''}"></label><button class="btn ghost" data-test-save="${i}-${j}">${set.reps===null?'Valider':'Modifier'}</button>${set.reps===null?`<button class="btn ghost" data-test-skip="${i}-${j}" ${set.skipped?'disabled':''}>${set.skipped?'Non réalisée':'Passer la série'}</button>`:''}</div>`).join('')}</div></div>`).join('')}<button class="btn" id="test-finish">Terminer le test</button><button class="btn ghost" id="test-cancel">Annuler le test</button>`;
+    const timer=$("#test-rest",host);function tick(){if(!timer.isConnected)return;timer.textContent='Récupération : '+S.remaining(d)+' s';if(S.remaining(d)>0)setTimeout(tick,250);}tick();
+    $$('[data-test-save]',host).forEach(b=>b.onclick=()=>{try{const k=b.dataset.testSave,[i,j]=k.split('-').map(Number),r=$(`[data-test-reps="${k}"]`,host).value,l=$(`[data-test-load="${k}"]`,host).value;if(!r||!l)throw Error('Renseigner les répétitions et la charge');B.record(i,j,Number(r),Number(l),$(`[data-test-basis="${i}"]`,host).value);draw();}catch(e){alert(e.message);}});
+    $$('[data-test-skip]',host).forEach(b=>b.onclick=()=>{try{B.skip(...b.dataset.testSkip.split('-').map(Number));draw();}catch(e){alert(e.message);}});
+    $("#test-finish",host).onclick=()=>{try{B.finish();draw();}catch(e){alert(e.message);}};
+    $("#test-cancel",host).onclick=()=>{if(confirm('Annuler cette séance test ?')){try{B.cancel();draw();}catch(e){alert(e.message);}}};
+  }
+  try{if(!B.read().draft)B.start(code);draw();}catch(e){alert(e.message);}
+}
+function renderAthletic2027Preview(code){
+  const A=window.FITNESS_ATHLETIC_2027,letter=code.slice(-1),fmt=v=>Array.isArray(v)?v.join('–'):v===null?'À confirmer':String(v);
+  return `<p>${A.duration(letter)/60} min · Cardio</p>`+A.get(letter).map((block,i)=>`<div class="option-row"><div><b>Bloc ${i+1} · ${block.reduce((n,x)=>n+x.seconds,0)/60} min</b>${block.map(x=>`<div class="small muted">${esc(x.machine)} · ${x.seconds} s · ${esc(x.machine==='tapis'?fmt(x.speed)+' km/h · pente '+x.incline+' %':x.machine==='velo'?'résistance '+fmt(x.resistance):'niveau '+fmt(x.level))}</div>`).join('')}</div></div>`).join('')+(letter==='A'?'<p>Dernière minute des intervalles à confirmer.</p>':'');
+}
+function open2027Preview(){
+  const engine=window.FITNESS_ENGINE_2027;
+  if(!engine)return;
+  const cards=[...([1,2,3].map(n=>({title:'G'+n,cls:'program-card-g'+n,asset:['card-g1-maquette-finale-v24254.png','card-g2-maquette-finale-v24254.png','card-g3-portrait-valide-v24255.png'][n-1],groups:groupLabel('G'+n+'A'),codes:['G'+n+'A','G'+n+'B'],labels:['1','2']}))),{title:'ATHLÉTIQUE',cls:'comp-card',asset:'card-ath-official.jpg',groups:'Cardio / Endurance',codes:['A','B','C','D'].map(x=>'ATHLÉTIQUE '+x),labels:['A','B','C','D']},{title:'FULL MIX',cls:'comp-card',asset:'card-fm-official.jpg',groups:'Séances complètes',codes:['FULL MIX 1','FULL MIX 2'],labels:['1','2']}];
+  const card=c=>`<div class="program-card ${c.cls}" style="--card-image:url('./assets/${c.asset}');--card-position:right center"><span class="code">${esc(c.title)}</span><span class="groups">${esc(c.groups)}</span><span class="variant-row ${c.cls==='comp-card'?'fm-row':''}">${c.codes.map((code,i)=>`<button data-preview-code="${esc(code)}" aria-label="${esc(c.title+' '+c.labels[i])}">${c.labels[i]}</button>`).join('')}</span></div>`;
+  openModal(`<h3>Programme 2027 — aperçu</h3><p>Aperçu et séances test isolées. Aucun changement du cycle officiel.</p><div class="program-home"><div class="program-grid">${cards.slice(0,3).map(card).join('')}</div><div class="complement-grid">${cards.slice(3).map(card).join('')}</div></div><div id="preview-days" aria-live="polite"></div><div class="modal-actions"><button class="btn ghost" data-close-modal>Fermer</button></div>`,ov=>{
+    const days=$("#preview-days",ov);
+    try {const A=window.FITNESS_ATTENDANCE_2027, rows=A.project(state.history,window.FITNESS_BRIDGE_2027.read().history), old=A.annual(rows,2026,'legacy'), test=rows.filter(r=>r.source==='test').length;days.insertAdjacentHTML('beforebegin',`<p class="small muted">Assiduité historique 2026 : ${old.completedSessions} séances enregistrées dans Fitness (hors anciens relevés). Séances test isolées : ${test}.</p>`);}catch(e){days.insertAdjacentHTML('beforebegin','<p>Assiduité à vérifier avant activation.</p>');}
+    function draw(code){const draft=engine.createDraft(code);days.innerHTML=`<h3>${esc(code.replace(/^(G[123])([AB])$/,(_,g,c)=>g+'.'+(c==='A'?1:2)))}</h3>`+(draft?draft.exercises.map(e=>`<div class="option-row"><div><b>${esc(e.name)}</b><div class="small muted">${e.sets.length} × ${esc(e.target)}${e.perSide?' / côté':''} · ${e.restSeconds} s · ${esc(e.reference||'À calibrer')}</div></div></div>`).join('')+`<button class="btn ghost" id="start-test-2027">Démarrer / reprendre une séance test</button>`:renderAthletic2027Preview(code));const b=$("#start-test-2027",days);if(b)b.onclick=()=>open2027Test(ov,code);}
+    $$('[data-preview-code]',ov).forEach(btn=>btn.onclick=()=>draw(btn.dataset.previewCode));draw('G1A');
+  });
+}
 function bindProgramContent(){
+  if($("#preview-2027"))$("#preview-2027").onclick=launch;
   bindVariantScrub();
   $$('[data-session-card]').forEach(b=>b.onclick=e=>{if(e.target.closest('.variant-row'))return;pushNav({type:"programDetail",session:b.dataset.sessionCard});});
   $$('[data-open-ex]').forEach(b=>b.onclick=()=>openSheet(b.dataset.openEx,b.dataset.s,+b.dataset.n));
@@ -2873,9 +2963,21 @@ function lastBackupLabel(){
  return verified?new Date(verified).toLocaleDateString("fr-FR")+" (fichier relu)":legacy?new Date(legacy).toLocaleDateString("fr-FR")+" (ancienne confirmation)":"Aucun fichier vérifié";
 }
 function backupChecksum(value){const text=JSON.stringify(value);let hash=2166136261;for(let i=0;i<text.length;i++){hash^=text.charCodeAt(i);hash=Math.imul(hash,16777619);}return (hash>>>0).toString(16).padStart(8,'0');}
-function backupPayload(){const b={format:"fitness-backup",version:2,createdAt:new Date().toISOString(),state:clone(state),ui:localStorage.getItem(UI_KEY),scroll:sessionStorage.getItem(SCROLL_KEY)};b.checksum=backupChecksum({state:b.state,ui:b.ui,scroll:b.scroll});return b;}
+async function readArchiveSnapshots(){
+  await initialArchive;
+  const db=await new Promise((resolve,reject)=>{
+    const req=indexedDB.open("fitness-archives",1);
+    req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains("snapshots"))req.result.createObjectStore("snapshots");};
+    req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error("Archive bloquée"));
+  });
+  try{return await new Promise((resolve,reject)=>{
+    const tx=db.transaction("snapshots","readonly"),req=tx.objectStore("snapshots").getAll();
+    tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error("Lecture annulée"));
+  });}finally{db.close();}
+}
+async function backupPayload(){const archives=await readArchiveSnapshots();const b={format:"fitness-backup",version:3,createdAt:new Date().toISOString(),state:clone(state),ui:localStorage.getItem(UI_KEY),scroll:sessionStorage.getItem(SCROLL_KEY),archives};b.checksum=backupChecksum({state:b.state,ui:b.ui,scroll:b.scroll,archives:b.archives});return b;}
 function validateBackup(b){
-  if(!b||b.format!=="fitness-backup"||![1,2].includes(b.version)||!b.state||typeof b.state!=="object"||Array.isArray(b.state))throw Error("Format de sauvegarde invalide");
+  if(!b||b.format!=="fitness-backup"||![1,2,3].includes(b.version)||!b.state||typeof b.state!=="object"||Array.isArray(b.state))throw Error("Format de sauvegarde invalide");
   const required=["history","measurements","ephemeralSessions","completedG"];
   if(required.some(k=>!Array.isArray(b.state[k])))throw Error("Données de sauvegarde incomplètes");
   if(b.state.history.some(h=>!h||typeof h!=="object"||!Array.isArray(h.exercises)))throw Error("Historique invalide");
@@ -2884,13 +2986,17 @@ function validateBackup(b){
     const v=b.state[key];if(v!==undefined&&(!v||typeof v!=="object"||Array.isArray(v)))throw Error("Paramètres de sauvegarde invalides : "+key);
   }
   if(Object.prototype.hasOwnProperty.call(b.state,"__proto__")||Object.prototype.hasOwnProperty.call(b.state,"constructor"))throw Error("Clés interdites dans le fichier");
+  if(b.version===3){
+    if(!Array.isArray(b.archives)||b.archives.some(a=>{try{const v=JSON.parse(a);return typeof a!=="string"||!v||typeof v!=="object"||Array.isArray(v);}catch{return true;}}))throw Error("Archives invalides");
+    if(b.checksum!==backupChecksum({state:b.state,ui:b.ui,scroll:b.scroll,archives:b.archives}))throw Error("Sauvegarde ou archives endommagées");
+  }
   if(b.version===2&&b.checksum!==backupChecksum({state:b.state,ui:b.ui,scroll:b.scroll}))throw Error("Le fichier est endommagé ou a été modifié");
   if(b.ui!==null&&b.ui!==undefined){if(typeof b.ui!=="string")throw Error("Préférences invalides");const ui=JSON.parse(b.ui);if(!ui||typeof ui!=="object"||Array.isArray(ui))throw Error("Préférences invalides");}
   return b;
 }
-function backupJSON(){
+async function backupJSON(){
   try{
-    const payload=backupPayload(),text=JSON.stringify(payload),parsed=validateBackup(JSON.parse(text));
+    const payload=await backupPayload(),text=JSON.stringify(payload),parsed=validateBackup(JSON.parse(text));
     if(JSON.stringify(parsed.state)!==JSON.stringify(state))throw Error("Vérification impossible");
     // Do not advance the annual reminder until the DOWNLOADED file has been read back.
     localStorage.setItem(BACKUP_PENDING_KEY,JSON.stringify({checksum:payload.checksum,createdAt:payload.createdAt}));
@@ -2903,12 +3009,13 @@ function openBackupVerification(){
 }
 function verifyBackupFile(e){
  const f=e.target.files?.[0];e.target.value="";if(!f)return;
- const reader=new FileReader();reader.onload=()=>{
+ const reader=new FileReader();reader.onload=async()=>{
   try{
    const b=validateBackup(JSON.parse(reader.result));
    const pending=JSON.parse(localStorage.getItem(BACKUP_PENDING_KEY)||"null");
-   if(!pending||b.version!==2||pending.checksum!==b.checksum||pending.createdAt!==b.createdAt)throw Error("Ce fichier n’est pas celui du dernier export. Relancez un export et sélectionnez son fichier JSON.");
+   if(!pending||b.version!==3||pending.checksum!==b.checksum||pending.createdAt!==b.createdAt)throw Error("Ce fichier n’est pas celui du dernier export. Relancez un export et sélectionnez son fichier JSON.");
    if(JSON.stringify(b.state)!==JSON.stringify(state))throw Error("Les données ont changé depuis cet export. Réexportez vos données pour sauvegarder l’état actuel.");
+   if(JSON.stringify(b.archives)!==JSON.stringify(await readArchiveSnapshots()))throw Error("Les archives ont changé : réexportez la sauvegarde.");
    const now=new Date().toISOString();localStorage.setItem(BACKUP_FILE_VERIFIED_KEY,now);localStorage.setItem(BACKUP_DATE_KEY,now);
    localStorage.removeItem(BACKUP_PENDING_KEY);localStorage.removeItem(BACKUP_SNOOZE_KEY);
    if(overlayRoot.firstElementChild)closeOverlay(true);
@@ -2923,14 +3030,20 @@ function exportCSV(){
 }
 function download(name,content,type){const a=document.createElement("a"),url=URL.createObjectURL(new Blob([content],{type}));a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 function restoreJSON(e){
-  const f=e.target.files?.[0];if(!f)return;e.target.value="";const r=new FileReader();r.onload=()=>{
+  const f=e.target.files?.[0];if(!f)return;e.target.value="";const r=new FileReader();r.onload=async()=>{
     try{const incoming=validateBackup(JSON.parse(r.result));if(!confirm("Restaurer cette sauvegarde du "+new Date(incoming.createdAt).toLocaleDateString("fr-FR")+" ? Les données actuelles seront remplacées. Une copie locale sera conservée sur cet appareil."))return;
+      if(Number(incoming.state.appRev||0)>APP_REV)throw Error("Sauvegarde issue d’une version plus récente");
+      await initialArchive;
+      for(const snapshot of incoming.archives||[])await archiveLegacySnapshot(snapshot);
       const previous=localStorage.getItem(KEY),previousUI=localStorage.getItem(UI_KEY);
+      await archiveLegacySnapshot(previous);
+      if(localStorage.getItem(KEY)!==previous)throw Error("Données modifiées pendant la restauration : réessayez");
       if(previous===null)throw Error("Aucune donnée actuelle à protéger : restauration interrompue");
       // Fail closed if the device cannot store the recovery copy (e.g. storage quota).
       localStorage.setItem("fitness-before-restore-v2418",previous);
       if(localStorage.getItem("fitness-before-restore-v2418")!==previous)throw Error("Copie de sécurité non vérifiée");
-      const next=Object.assign(defaultState(),incoming.state,{appRev:APP_REV});if(!Array.isArray(next.history)||!Array.isArray(next.measurements))throw Error("Données restaurées invalides");
+      if(Number(incoming.state.appRev||0)>APP_REV)throw Error("Sauvegarde issue d’une version plus récente");
+      const next=Object.assign(defaultState(),incoming.state,{appRev:incoming.state.appRev||0});if(!Array.isArray(next.history)||!Array.isArray(next.measurements))throw Error("Données restaurées invalides");
       const serialized=JSON.stringify(next);
       try{
         localStorage.setItem(KEY,serialized);
@@ -3001,5 +3114,5 @@ render();
 if(isPageReload)requestAnimationFrame(()=>window.scrollTo({top:reloadScrollY,left:0,behavior:"auto"}));
 else if(view.type==="root")restoreTabScroll(tab);
 showBackupReminder();
-if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=242524",{updateViaCache:"none"}).catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v74",{updateViaCache:"none"}).catch(()=>{});
 })();

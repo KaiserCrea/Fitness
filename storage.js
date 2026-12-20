@@ -1,0 +1,313 @@
+"use strict";
+async function cycleStore() {
+  const db = await new Promise((ok, no) => {
+    const r = indexedDB.open("fitness-cycle-2027", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("versions");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error);
+    r.onblocked = () =>
+      no(Error("Fermez les autres onglets Fitness puis réessayez."));
+  });
+  let rev = 0,
+    queue = Promise.resolve();
+  async function read(key = "current", adopt = true) {
+    return new Promise((ok, no) => {
+      const r = db.transaction("versions").objectStore("versions").get(key);
+      r.onsuccess = () => {
+        if (adopt && key === "current") rev = r.result?.rev || 0;
+        ok(r.result?.value);
+      };
+      r.onerror = () => no(r.error);
+    });
+  }
+  function save(value, protect = false) {
+    const copy = structuredClone(value);
+    queue = queue.then(
+      () =>
+        new Promise((ok, no) => {
+          const tx = db.transaction("versions", "readwrite"),
+            os = tx.objectStore("versions"),
+            r = os.get("current");
+          r.onsuccess = () => {
+            if ((r.result?.rev || 0) !== rev) return tx.abort();
+            if (protect && r.result) os.put(r.result, "previous");
+            os.put({ value: copy, rev: rev + 1 }, "current");
+            const check = os.get("current");
+            check.onsuccess = () => {
+              if (JSON.stringify(check.result.value) !== JSON.stringify(copy))
+                tx.abort();
+            };
+          };
+          tx.oncomplete = () => {
+            rev++;
+            ok();
+          };
+          tx.onabort = () =>
+            no(tx.error || Error("Conflit de version. Rechargez la page."));
+        }),
+    );
+    return queue;
+  }
+  return { read, peek: () => read("current", false), save };
+}
+function verifyCycle(s) {
+  const fail = () => {
+    throw Error("Données du cycle invalides");
+  };
+  if (
+    !s ||
+    s.schema !== 1 ||
+    (s.calendar !== undefined &&
+      (!["civil-2027", "civil-monday"].includes(s.calendar) ||
+        (s.start !== null &&
+          (s.calendar === "civil-2027"
+            ? s.start !== Fit.opening
+            : !Fit.isMonday(s.start))))) ||
+    !Array.isArray(s.archive?.history) ||
+    !Array.isArray(s.visits) ||
+    !Array.isArray(s.logs) ||
+    !Array.isArray(s.checks) ||
+    !Array.isArray(s.archives) ||
+    (s.start !== null && !Fit.date(s.start))
+  )
+    fail();
+  if (
+    s.visits.some(
+      (x) => !Fit.date(x) || x < "2026-01-01" || x > "2026-09-13",
+    ) ||
+    new Set(s.visits).size !== s.visits.length
+  )
+    fail();
+  if (
+    !s.settings ||
+    typeof s.settings !== "object" ||
+    Array.isArray(s.settings) ||
+    !s.strategy ||
+    s.archives.some(
+      (t) => typeof t !== "string" || !Array.isArray(JSON.parse(t)?.history),
+    )
+  )
+    fail();
+  for (const [key, v] of Object.entries(s.settings)) {
+    const [code, id] = key.split(":");
+    if (
+      !(code === "LIBRE"
+        ? FITNESS_ENGINE_2027.catalog[id]
+        : FITNESS_ENGINE_2027.occurrence(code, id)) ||
+      !["bodyweight", "per_hand", "machine", "total"].includes(v.loadBasis) ||
+      !Number.isInteger(v.restSeconds) ||
+      v.restSeconds < 1 ||
+      v.restSeconds > 120 ||
+      typeof v.conditions !== "string"
+    )
+      fail();
+  }
+  for (const h of s.archive.history)
+    if (
+      !Array.isArray(h?.exercises) ||
+      h.exercises.some((e) => !e || typeof e !== "object")
+    )
+      fail();
+  const seen = new Set();
+  for (const h of s.archive.history.concat(s.logs, s.draft ? [s.draft] : [])) {
+    const id = h.sessionId || h.id;
+    if (!id || seen.has(id) || !Fit.date(h.date) || !Array.isArray(h.exercises))
+      fail();
+    seen.add(id);
+  }
+  for (const h of [...s.logs, ...(s.draft ? [s.draft] : [])]) {
+    if (
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+        h.sessionId,
+      ) ||
+      !Number.isFinite(h.startedAt) ||
+      !s.start ||
+      h.date < s.start ||
+      (s.calendar && Fit.week(s.start, h.date, s.calendar) !== h.week) ||
+      (!FITNESS_ENGINE_2027.plan(h.week).includes(h.code) &&
+        h.code !== "LIBRE") ||
+      !h.code
+    )
+      fail();
+    if (!h.cardio && h.status !== (h === s.draft ? "active" : "finished"))
+      fail();
+    if (
+      h !== s.draft &&
+      (!Number.isFinite(h.finishedAt) || h.finishedAt < h.startedAt)
+    )
+      fail();
+    if (h.cardio) {
+      if (
+        !h.code.startsWith("ATHLÉTIQUE ") ||
+        h.exercises.length ||
+        !h.guides?.M ||
+        !h.guides?.[h.code.at(-1)]
+      )
+        fail();
+      const blocks = FITNESS_ATHLETIC_2027.get(h.code.at(-1)),
+        d = h.cardio;
+      if (
+        typeof d.finished !== "boolean" ||
+        d.finished !== (d.block === blocks.length) ||
+        (d.runningSince !== null && !Number.isFinite(d.runningSince)) ||
+        !Number.isFinite(d.elapsed) ||
+        d.elapsed < 0 ||
+        !Array.isArray(d.blocks) ||
+        !Array.isArray(d.results) ||
+        d.blocks.length !== blocks.length ||
+        d.results.length !== d.block ||
+        !Number.isInteger(d.block) ||
+        d.block < 0 ||
+        d.block > blocks.length ||
+        !Number.isInteger(d.step) ||
+        d.step < 0 ||
+        (!d.finished && !d.blocks[d.block]?.[d.step])
+      )
+        fail();
+      for (const [i, b] of d.blocks.entries()) {
+        if (
+          !Array.isArray(b) ||
+          b.length !== blocks[i].length ||
+          b.some(
+            (x, j) =>
+              !x ||
+              x.machine !== blocks[i][j].machine ||
+              Object.keys(blocks[i][j]).some((key) => !Object.hasOwn(x, key)) ||
+              Object.entries(x).some(
+                ([k, v]) =>
+                  !Object.hasOwn(blocks[i][j], k) ||
+                  (k !== "machine" &&
+                    JSON.stringify(v) !== JSON.stringify(blocks[i][j][k]) &&
+                    !(
+                      h.code === "ATHLÉTIQUE A" &&
+                      i === 2 &&
+                      j === 14 &&
+                      k === "speed" &&
+                      v === null
+                    ) &&
+                    (!Number.isFinite(v) || v < 0)),
+              ) ||
+              !Number.isInteger(x.seconds) ||
+              x.seconds <= 0,
+          )
+        )
+          fail();
+      }
+      if (
+        d.results.some(
+          (x, i) =>
+            x.block !== i ||
+            typeof x.skipped !== "boolean" ||
+            (!x.skipped &&
+              !FITNESS_ATHLETIC_2027.difficulty.includes(x.difficulty)),
+        )
+      )
+        fail();
+      if (
+        h.cardio.code !== h.code.at(-1) ||
+        !Array.isArray(h.cardio.results) ||
+        !h.guides ||
+        !Array.isArray(h.cardio.blocks)
+      )
+        fail();
+      const expected = new Set(["M", h.code.at(-1)]);
+      if (Object.keys(h.guides).some((key) => !expected.has(key))) fail();
+      for (const [key, g] of Object.entries(h.guides))
+        if (
+          !g ||
+          (g.since != null && !Number.isFinite(g.since)) ||
+          !Number.isInteger(g.index) ||
+          g.index < 0 ||
+          !Number.isFinite(g.elapsed) ||
+          g.elapsed < 0 ||
+          !Number.isFinite(g.mark) ||
+          !Number.isInteger(g.rest) ||
+          g.rest < 0 ||
+          g.rest > 120 ||
+          !Array.isArray(g.steps) ||
+          g.steps.length !== Fit.guide(key).steps.length ||
+          g.steps.some(
+            (x) =>
+              !x ||
+              typeof x.name !== "string" ||
+              typeof x.seconds !== "boolean" ||
+              !Number.isInteger(x.n) ||
+              x.n < 1,
+          ) ||
+          (key === "M" && g.index > g.steps.length)
+        )
+          fail();
+    } else {
+      const plan =
+        h.code === "LIBRE"
+          ? h.exercises.map((e) => FITNESS_ENGINE_2027.catalog[e.id])
+          : FITNESS_ENGINE_2027.sessions[h.code];
+      if (
+        h.code === "LIBRE" &&
+        (!plan.length ||
+          plan.some((e) => !e) ||
+          new Set(plan.map((e) => e.id)).size !== plan.length)
+      )
+        fail();
+      if (!plan || plan.length !== h.exercises.length) fail();
+      h.exercises.forEach((e, i) => {
+        if (
+          !e ||
+          e.name !== plan[i].name ||
+          e.target !== plan[i].minReps + "–" + plan[i].maxReps ||
+          e.perSide !== plan[i].perSide ||
+          e.muscle !== plan[i].muscle ||
+          e.id !== plan[i].id ||
+          !Array.isArray(e.sets) ||
+          e.sets.length !== plan[i].sets ||
+          !["machine", "total", "per_hand", "bodyweight"].includes(
+            e.loadBasis,
+          ) ||
+          !Number.isInteger(e.restSeconds) ||
+          e.restSeconds < 1 ||
+          e.restSeconds > 120
+        )
+          fail();
+        for (const x of e.sets)
+          if (
+            !x ||
+            (x.reps !== null &&
+              (!Number.isInteger(x.reps) ||
+                x.reps < 1 ||
+                !Number.isFinite(x.load) ||
+                (e.loadBasis === "bodyweight" ? x.load !== 0 : x.load <= 0)))
+          )
+            fail();
+      });
+    }
+    if (h !== s.draft && !hasWork(h)) fail();
+  }
+  for (const x of s.checks)
+    if (
+      !Fit.date(x.date) ||
+      !x.measures ||
+      !x.recovery ||
+      Object.values({ ...x.measures, ...x.recovery }).some(
+        (n) => !Number.isFinite(n) || n < 0,
+      ) ||
+      Object.keys(x.measures).some(
+        (k) =>
+          !/^(chest|shoulders|hips|(arm|thigh|calf)_(left|right))$/.test(k),
+      ) ||
+      Object.keys(x.recovery).some(
+        (k) =>
+          !["fatigue_1_5", "sleep_h", "soreness_1_5", "readiness_1_5"].includes(
+            k,
+          ),
+      )
+    )
+      fail();
+  return s;
+}
+function hasWork(h) {
+  return (
+    h.exercises.some((e) => e.sets.some((x) => x.reps !== null)) ||
+    h.cardio?.results.some((x) => !x.skipped) ||
+    Object.values(h.guides || {}).some((g) => g.index > 0)
+  );
+}
