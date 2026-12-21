@@ -190,6 +190,8 @@ def live(browser, candidate, published, sculptex, directory):
             page.set_viewport_size({"width":width,"height":844})
             assert_width(page)
             capture(page, directory, "candidate", f"analyse-{width}")
+            assert page.locator(".analysis-badge svg").count() == len(keys)
+            capture(page, directory, "candidate", f"badges-{width}", ".analysis-badges")
             f_action(page,"insight:pview:performance")
             assert_width(page)
             capture(page, directory, "candidate", f"performances-{width}")

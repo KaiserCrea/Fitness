@@ -127,6 +127,7 @@ dialog.fitness-overlay::backdrop {
   border-radius: 50%;
   box-shadow: inset 0 0 10px #d8a63b18;
 }
+.analysis-badge > span .icon { width: 17px; height: 17px; }
 .analysis-badge small { color: #d1ccc3; }
 .sleep-step {
   display: grid;

@@ -460,12 +460,12 @@ function overviewDurationBars(series,selectedAnchor=''){
 }
     function trendBadge(result, count) {
       const [key, symbol, title] = ({
-        progression_charge: ["up-net", "↗", "Progression nette"],
-        progression_reps: ["up-light", "↗", "Progression"],
-        maintien: ["flat", "→", "Stable"],
-        en_retrait: ["down-light", "↘", "En retrait"],
-      })[result?.badge] || ["none", "–", count ? "Référence" : "À calibrer"];
-      return `<div class="trend ${key}"><span class="trend-icon" aria-hidden="true">${symbol}</span><span class="trend-label">${title}</span></div>`;
+        progression_charge: ["up-net", "chart", "Progression nette"],
+        progression_reps: ["up-light", "plus", "Progression"],
+        maintien: ["flat", "grip", "Stable"],
+        en_retrait: ["down-light", "arrowleft", "En retrait"],
+      })[result?.badge] || ["none", null, count ? "Référence" : "À calibrer"];
+      return `<div class="trend ${key}"><span class="trend-icon" aria-hidden="true">${symbol ? icon(symbol) : "–"}</span><span class="trend-label">${title}</span></div>`;
     }
     function performanceList() {
       const rows = dataForProgress();
@@ -757,13 +757,13 @@ function overviewDurationBars(series,selectedAnchor=''){
           <p class="tiny muted">Écart restant · ${esc(model.awaitingLoad ? "À mesurer après choix du palier" : remaining)}</p>
           ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, [], nutrition())))}</p></details>` : ""}`);
       })() : card("<h3>Dernière performance</h3><p>Aucun relevé sur cette période.</p>");
-      const symbols = {"Record personnel":"★","Nouveau palier de charge":"↗","Objectif atteint":"✓",
-        "Progression en répétitions":"+","Stabilité":"=","Assiduité":"✓"};
+      const symbols = {"Record personnel":"star","Nouveau palier de charge":"chart","Objectif atteint":"check",
+        "Progression en répétitions":"plus","Stabilité":"grip","Assiduité":"calendar"};
       return tabs({week:"Semaine", month:"Mois", year:"Année"}, "ap", "tabs overview-period-tabs") +
         `<div class="history-year"><button data-do="${set("as",-1)}" aria-label="Période précédente">‹</button>
           <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail +
         card(`<h3>Badges</h3>${badges.size ? `<div class="analysis-badges">${[...badges].sort((a, b) => b[1].date.localeCompare(a[1].date))
-          .map(([id, badge]) => `<div class="analysis-badge" data-badge="${esc(id)}"><span aria-hidden="true">${symbols[badge.name]}</span>
+          .map(([id, badge]) => `<div class="analysis-badge" data-badge="${esc(id)}"><span aria-hidden="true">${icon(symbols[badge.name])}</span>
             <b>${esc(badge.name)}</b><small>${esc(badge.text)} · ${formatDate(badge.date)}</small></div>`).join("")}</div>` :
           '<p>Aucun badge acquis sur cette période.</p>'}`) +
         card(`<h3>Tendances sportives</h3>${["Progression", "Stabilité", "Stagnation", "Régression", "Calibration", "Données insuffisantes"]
