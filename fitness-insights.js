@@ -106,6 +106,11 @@ const FitnessInsights = (() => {
       ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0")
       : m + " min";
   };
+  const detailedDuration = (milliseconds) => {
+    const seconds = Math.floor(milliseconds / 1000);
+    const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+    return parts.map((value) => String(value).padStart(2, "0")).join(":");
+  };
   const formatDate = (d) =>
     parse(d).toLocaleDateString("fr-FR", { timeZone: "UTC" });
   const maxLoad = (o) => Math.max(...o.sets.map((set) => set.load));
@@ -130,9 +135,7 @@ const FitnessInsights = (() => {
         const previous=ordered[i-1];
         const result=engine.compare(current,previous);
         const sameLoads=current.sets.every((set,j)=>set.load===previous.sets[j].load);
-        if(sameLoads && reps(current)>0 && reps(previous)>0)index*=reps(current)/reps(previous);
-        else if(sameLoads && reps(current)===reps(previous)){}
-        else if(sameLoads)gap=true;
+        if(sameLoads)index*=reps(current)/reps(previous);
         else if(result==="progression_charge"||result==="en_retrait"){
           index*=mean(current.sets.map((set,j)=>set.load/previous.sets[j].load));
         }else gap=true;
@@ -717,8 +720,13 @@ function overviewDurationBars(series,selectedAnchor=''){
       }
       const end = limits.at(-1).end < shift(today(), 1) ? limits.at(-1).end : shift(today(), 1);
       const start = ui.ap === "week" ? shift(end, -28) : limits[0].start;
+      const hasContext = start < end;
       const validDay = (date) => date >= start && date < end;
-      const sleep = Object.entries(data().sleep || {}).filter(([date]) => validDay(date));
+      const olderNights = new Map(data().checks.filter((entry) => Number.isFinite(entry.recovery.sleep_h))
+        .map((entry) => [entry.date, {minutes: Math.round(entry.recovery.sleep_h * 60)}]));
+      for (const [date, night] of Object.entries(data().sleep || {}))
+        olderNights.set(date, {...olderNights.get(date), ...night});
+      const sleep = [...olderNights].filter(([date]) => validDay(date));
       const food = nutrition().filter((r) => r.type === "nutrition" && !r.deleted &&
         r.data?.logged === true && validDay(r.date));
       const trackedNutrition = [...new Map(food.map((r) => [r.date, r.data])).values()];
@@ -740,7 +748,7 @@ function overviewDurationBars(series,selectedAnchor=''){
           <p>Prochain objectif · ${model.awaitingLoad ? "Palier à déterminer" :
             esc(from.sets.length + " × " + goal.reps + " · " + loadLabel(goal.load, from))}</p>
           <p class="tiny muted">Écart restant · ${esc(model.awaitingLoad ? "À mesurer après choix du palier" : remaining)}</p>
-          ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, data().checks, food)))}</p></details>` : ""}`);
+          ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, [], nutrition())))}</p></details>` : ""}`);
       })() : card("<h3>Dernière performance</h3><p>Aucun relevé sur cette période.</p>");
       const symbols = {"Record personnel":"★","Nouveau palier de charge":"↗","Objectif atteint":"✓",
         "Progression en répétitions":"+","Stabilité":"=","Assiduité":"✓"};
@@ -757,7 +765,7 @@ function overviewDurationBars(series,selectedAnchor=''){
             return `<details><summary>${trend} · ${items.length}</summary>${items.length ? items.map(({row}) =>
               `<p>${esc(row.name)}${row.code ? " · " + esc(label(row.code)) : ""}${row.target ? " · " + esc(row.target) : ""}</p>`).join("") : "<p>—</p>"}</details>`;
           }).join("")}`) +
-        card(`<h3>Sommeil et nutrition</h3><p>${sleep.length} nuit(s) renseignée(s) · ${formatDate(start)} au ${formatDate(shift(end,-1))}</p>
+        card(`<h3>Sommeil et nutrition</h3><p>${sleep.length} nuit(s) renseignée(s)${hasContext ? " · " + formatDate(start) + " au " + formatDate(shift(end,-1)) : ""}</p>
           ${sleepMinutes.length >= 2 ? `<p>Durée moyenne · ${formatMinutes(mean(sleepMinutes))} (${sleepMinutes.length} nuits)</p>` : ""}
           ${qualities.length >= 2 ? `<p>${FitnessUsage.qualities.map((q) => q + " " + qualities.filter(([,row]) => row.quality === q).length).join(" · ")}</p>` : ""}
           <p>${trackedNutrition.length} jour(s) de nutrition enregistrés dans Sculptex.</p>
@@ -1022,7 +1030,7 @@ function overviewDurationBars(series,selectedAnchor=''){
             `<h2>${esc(record.freeName || label(record.code))}</h2><p>${formatDate(record.date)} · ${duration(record) ? formatMinutes(duration(record)) : "Durée non renseignée"}</p>` +
               (record.durations ? `<div class="metrics">${[["total", "Durée totale"],
                 ["waiting", "Attente supplémentaire"], ["effective", "Durée effective"]]
-                .map(([key, caption]) => `<div class="metric"><b>${formatMinutes(record.durations[key] / 60000)}</b><span>${caption}</span></div>`).join("")}</div>` : "") +
+                .map(([key, caption]) => `<div class="metric"><b>${detailedDuration(record.durations[key])}</b><span>${caption}</span></div>`).join("")}</div>` : "") +
               record.exercises.map((e, i) => {
                 const state = exerciseStatus(e);
                 const skipped = state === "Non réalisé";

@@ -137,13 +137,13 @@ window.runFitness = async function ({
   window.addEventListener("storage", (e) => {
     if (e.key !== Sync.incoming) return;
     void sync(false);
-    if (tab === "progress" && !detail && !s.draft) render();
+    if (tab === "progress" && !detail && !s.draft && !$("dialog[open]")) render();
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       void sync();
       tick();
-      if (!s.draft && !detail) render();
+      if (!s.draft && !detail && !$("dialog[open]")) render();
     }
   });
   function report(e) {
@@ -296,9 +296,9 @@ window.runFitness = async function ({
     if (duration !== null && (!Number.isInteger(duration) || duration % 15 || duration < 0 || duration > 1440))
       throw Error("Indiquez une durée par tranches de 15 minutes, entre 0 et 24 h.");
     if (quality && !FitnessUsage.qualities.includes(quality)) throw Error("Qualité du sommeil invalide.");
-    if (duration === null && !quality && !s.sleep?.[date]) return;
-    if (duration === null && !quality) delete s.sleep[date];
-    else (s.sleep ??= {})[date] = { ...(duration === null ? {} : {minutes: duration}), ...(quality ? {quality} : {}) };
+    if (duration === null && !quality) return;
+    (s.sleep ??= {})[date] = { ...s.sleep?.[date],
+      ...(duration === null ? {} : {minutes: duration}), ...(quality ? {quality} : {}) };
     // Preserve independent historical assessments and the existing V1 sleep projection.
     if (duration !== null) {
       let check = s.checks.find((row) => row.date === date);
@@ -461,9 +461,9 @@ window.runFitness = async function ({
   });
   const proposals = (e, code, rows = observations()) => FitnessUsage.seed(e, rows, FitnessReferences.historical(
     s.archive, e, code === "LIBRE" ? engine.catalog[e.id] : engine.occurrence(code, e.id),
-  ));
-  const loadLabel = (load, e) => load === null ? "À calibrer" :
-    load === 0 ? "Poids du corps" : load + " " + bases[e.loadBasis];
+  ), s.loadSteps?.[FitnessUsage.profile(e)]);
+  const loadLabel = (load, e) => e.loadBasis === "bodyweight" ? "Poids du corps" :
+    load === null ? "À calibrer" : load + " " + bases[e.loadBasis];
   function exerciseReference(e, code) {
     const model = proposals(e, code);
     return loadLabel(model.proposal.load, e) +
@@ -591,18 +591,21 @@ window.runFitness = async function ({
     const active = FitnessUsage.pending(h);
     if (!active || active.abandoned || active.to !== i) return "";
     return `<div class="card transition-card" id="exercise-transition">
-      <div><b id="transition-label">Récupération</b><div class="tiny muted">Exercice suivant · ${E(h.exercises[i].name)}</div></div>
+      <div><b id="transition-label" role="status">Récupération</b><div class="tiny muted">Exercice suivant · ${E(h.exercises[i].name)}</div></div>
       <b id="transition-clock"></b>
       <button class="btn gold" data-do="resumeTransition" disabled>Reprendre</button>
     </div>`;
   }
   function showTransition() {
     const panel = $("#exercise-transition");
-    if (panel && window.innerHeight - panel.getBoundingClientRect().bottom < 92)
+    const bounds = panel?.getBoundingClientRect();
+    if (bounds && (bounds.top < 0 || window.innerHeight - bounds.bottom < 92))
       panel.scrollIntoView({ block: "center" });
   }
   function activeWorkout(h) {
-    const current = h.exercises.findIndex((e) => !exerciseStatus(e));
+    const transition = FitnessUsage.pending(h);
+    const current = transition && !transition.abandoned ? transition.to :
+      h.exercises.findIndex((e) => !exerciseStatus(e));
     const status = h.exercises.map(exerciseStatus);
     const timeLabel = (value) => E(value || "--:--") + " " + icon("pencil");
     return `<div class="today-meta today-meta-single workout-meta"><div><div class="meta-label">Heure de début</div>
@@ -711,12 +714,7 @@ window.runFitness = async function ({
   }
   function homeExtras() {
     const latest=prior().at(-1);
-    let status="";
-    if(latest) {
-      let food=[];
-      try {food=Sync.decode(localStorage.getItem(Sync.cache),"sculptex");} catch (_) {}
-      status=badgeText(FITNESS_PROGRESSION_2027.analyze(latest,prior(),s.checks,food));
-    }
+    const status = latest ? words[FITNESS_PROGRESSION_2027.analyze(latest, prior()).badge] : "";
     const attendance=Fit.weeklyAttendance(s,today());
     return `<aside aria-label="Suivi du programme">
       ${card(`<h3>Assiduité · ${attendance.days}/7 jours</h3>${attendance.sessions} séances Fitness · ${attendance.visits} visites Basic-Fit`)}
@@ -752,6 +750,8 @@ window.runFitness = async function ({
       .join(" · ");
   function preview(code) {
     const draft = engine.createDraft(code);
+    if (draft) for (const e of draft.exercises)
+      Object.assign(e, s.settings[code + ":" + e.id]);
     const begin = canStart(code) ? btn("begin:" + code, "Commencer", true) : "";
     const cover = code.startsWith("G1") ? "card-g1-maquette-finale-v24254.png" :
       code.startsWith("G2") ? "card-g2-maquette-finale-v24254.png" :
@@ -963,7 +963,7 @@ window.runFitness = async function ({
     if (dayShown !== today()) {
       dayShown = today();
       void sync();
-      if (!s.draft && !detail) render();
+      if (!s.draft && !detail && !$("dialog[open]")) render();
     }
     const h = s.draft,
       d = h?.cardio,
@@ -978,7 +978,9 @@ window.runFitness = async function ({
         Math.ceil(-remaining.milliseconds / 1000);
       panel.classList.toggle("is-waiting", remaining.ready);
       $("#transition-clock").textContent = (remaining.ready ? "+" : "") + guideClock(seconds);
-      $("#transition-label").textContent = remaining.ready ? "Attente supplémentaire" : "Récupération";
+      const label = $("#transition-label");
+      const phase = remaining.ready ? "Attente supplémentaire" : "Récupération";
+      if (label.textContent !== phase) label.textContent = phase;
       panel.querySelector("button").disabled = !remaining.ready;
     }
     const counters = all("[data-duration]");
@@ -1126,18 +1128,18 @@ window.runFitness = async function ({
         : detail === "free"
           ? chooseFree()
           : detail
-              ? preview(detail)
-              : active
-                ? guide
-                  ? player(h.guides[guide])
-                  : activeWorkout(h)
-                : tab === "today"
-                  ? home()
-                  : tab === "program"
-                    ? program()
-                    : tab === "progress"
-                      ? insights.progress()
-                      : insights.history(controls, recap);
+            ? preview(detail)
+            : active
+              ? guide
+                ? player(h.guides[guide])
+                : activeWorkout(h)
+              : tab === "today"
+                ? home()
+                : tab === "program"
+                  ? program()
+                  : tab === "progress"
+                    ? insights.progress()
+                    : insights.history(controls, recap);
     document.body.classList.toggle("lock-program-home", programHome);
     app.innerHTML = `<main class="app ${programHome ? "app-program-home" : waiting ? "app-today-waiting" : ""}"><section class="screen ${screenClass}">${headerMarkup}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section>${waiting?homeExtras():""}</main>`;
     const guideCard = $(".v2418-guide-card");

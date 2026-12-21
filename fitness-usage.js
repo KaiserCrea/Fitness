@@ -13,30 +13,35 @@ const FitnessUsage = (() => {
   const protocol = (e) => JSON.stringify([profile(e), e.target, e.restSeconds, e.perSide, e.sets.length]);
   const allRecorded = (e) => e.sets.every((set) => !set.skipped && repsPresent(set.reps));
 
-  function seed(e, rows, historical) {
-    const matches = rows.filter((row) => protocol(row) === protocol(e) &&
+  function seed(e, rows, historical, increment) {
+    const occurred = rows.filter((row) => row.id === e.id && row.loadBasis === e.loadBasis &&
+      row.perSide === e.perSide && row.conditions === e.conditions &&
       row.sets.some((set) => !set.skipped && repsPresent(set.reps)))
       .sort((a, b) => a.finishedAt - b.finishedAt);
-    const latest = matches.at(-1);
-    const planned = [...matches].reverse().find((row) => row.attempt?.next)?.attempt.next;
-    const source = latest ? "séance" : historical?.date ? "archive" : historical?.kg ? "repère" : "";
+    const matches = occurred.filter((row) => protocol(row) === protocol(e));
+    const latest = matches.at(-1), lastActual = occurred.at(-1);
+    const established = matches.findLast((row) => row.attempt?.next);
+    let planned = established?.attempt.next;
+    if (planned?.awaitingLoad && increment > 0)
+      planned = assess(established, established.attempt.objective, increment).next;
+    const source = lastActual ? "séance" : historical?.date ? "archive" : historical?.kg ? "repère" : "";
+    const measuredLoad = (row) => uniformLoad(row.sets.filter((set) => repsPresent(set.reps)));
     const load = e.loadBasis === "bodyweight" ? 0 :
-      (latest ? uniformLoad(latest.sets.filter((set) => repsPresent(set.reps))) : historical?.kg) ?? null;
+      (latest ? measuredLoad(latest) : historical?.kg) ?? null;
     const archivedReps = historical?.reps;
     const actual = latest?.sets.map((set) => set.reps) || archivedReps || [];
     const objective = planned?.objective || {
-      load,
+      load: e.loadBasis === "bodyweight" && !actual.length ? null : load,
       reps: actual.length === e.sets.length && actual.every(repsPresent)
         ? Math.max(minimum(e), Math.min(maximum(e), Math.min(...actual))) : minimum(e),
     };
     const suggested = planned && !planned.awaitingLoad;
     return {
       source,
-      date: latest?.date || historical?.date,
-      code: latest?.code,
-      last: actual,
-      load,
-      latestSets: latest?.sets,
+      date: lastActual?.date || historical?.date,
+      code: lastActual?.code,
+      last: lastActual?.sets.map((set) => set.reps) || actual,
+      load: lastActual ? measuredLoad(lastActual) : load,
       objective,
       proposal: {
         load: suggested ? planned.load : load,
@@ -89,7 +94,7 @@ const FitnessUsage = (() => {
         const previous = seriesByProtocol.get(key) || [];
         const badges = [];
         let trend = "Calibration";
-        if (!allRecorded(row) || uniformLoad(row.sets) === null)
+        if (!engine.comparable(row, row) || uniformLoad(row.sets) === null)
           return { row, badges, trend: "Données insuffisantes" };
         const atLeastMinimum = row.sets.every((set) => set.reps >= minimum(row));
         if (row.attempt?.status === "atteint") badges.push("Objectif atteint");
@@ -204,19 +209,21 @@ const FitnessUsage = (() => {
 
   function validTransitions(h) {
     if (!Array.isArray(h.transitions) || h.cardio) return false;
+    if (!Array.isArray(h.exercises)) return false;
     const origins = new Set();
     let previousEnd = h.startedAt;
     return h.transitions.every((t, i) => {
       if (!t || !Number.isInteger(t.from) || !Number.isInteger(t.to) ||
           t.from === t.to || !h.exercises[t.from] || !h.exercises[t.to] ||
           origins.has(t.from) || t.seconds !== transitionSeconds(h.exercises[t.from], h.exercises[t.to]) ||
-          !Number.isFinite(t.startedAt) || t.startedAt < previousEnd || typeof t.abandoned !== "boolean")
+          !Number.isFinite(t.startedAt) || t.startedAt < previousEnd || (h.finishedAt !== undefined && t.startedAt > h.finishedAt) || typeof t.abandoned !== "boolean")
         return false;
       origins.add(t.from);
       if (t.completedAt === null) return i === h.transitions.length - 1;
       previousEnd = t.completedAt;
       return !t.abandoned && Number.isFinite(t.completedAt) &&
-        t.completedAt >= t.startedAt + t.seconds * 1000;
+        t.completedAt >= t.startedAt + t.seconds * 1000 &&
+        (h.finishedAt === undefined || t.completedAt <= h.finishedAt);
     });
   }
 
