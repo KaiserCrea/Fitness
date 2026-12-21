@@ -642,7 +642,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v76"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v77"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -808,7 +808,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v76"></script>'
+          ? '<script src="./app.js?v=2027-v77"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -849,7 +849,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v76"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v77"));
   },
 );
 
@@ -975,4 +975,65 @@ test("assiduité : jours civils écoulés, double enregistrement et futur exclus
   assert.equal(FitnessInsights.attendancePercent(days, week, "2027-01-03"), 43);
   assert.equal(FitnessInsights.attendancePercent([], week, "2026-12-27"), null);
   assert.equal(FitnessInsights.attendancePercent([], week, "2027-01-01"), 0);
+});
+
+test("objectif hebdomadaire : cinq jours en 2026 et six à partir du lundi 2027", () => {
+  const objective = (anchor, days, today) =>
+    FitnessInsights.weeklyObjective(days, FitnessInsights.ranges("week", anchor), today);
+  const oldDays = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"];
+  const newDays = ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"];
+  assert.equal(objective("2027-01-01", [...oldDays, oldDays[4]], "2027-01-03").percent, 100);
+  assert.equal(objective("2027-01-04", newDays, "2027-01-10").percent, 83);
+  const partial = objective("2027-01-04", newDays, "2027-01-06");
+  assert.equal(partial.percent, 100);
+  assert.deepEqual(Array.from(partial.weeks, (w) => [w.goal,w.target,w.achieved]), [[6,3,3]]);
+  assert.equal(objective("2027-01-04", newDays, "2027-01-03").percent, null);
+  const civilYear = FitnessInsights.ranges("year", "2027-01-01");
+  const crossing = FitnessInsights.weeklyObjective(oldDays, civilYear, "2027-01-03");
+  assert.equal(crossing.percent, 33);
+  assert.deepEqual(Array.from(crossing.weeks,(w)=>[w.monday,w.goal,w.target,w.achieved]),[
+    ["2026-12-28",5,3,1],
+  ]);
+});
+
+test("l’excédent d'une semaine ne compense pas une autre et les bilans attribuent la semaine à son lundi", () => {
+  const days = [
+    "2026-12-28","2026-12-29","2026-12-30","2026-12-31",
+    "2027-01-01","2027-01-02","2027-01-03","2027-01-04",
+  ];
+  const bounds = [{start:"2026-12-28",end:"2027-01-11"}];
+  assert.equal(FitnessInsights.weeklyObjective(days,bounds,"2027-01-10").percent,55);
+  assert.equal(FitnessInsights.annualWeeklyResults(2026,"2027-01-02",days).counts[7],0);
+  assert.equal(FitnessInsights.annualWeeklyResults(2026,"2027-01-03",days).counts[7],1);
+  assert.equal(FitnessInsights.annualWeeklyResults(2027,"2027-01-10",days).counts[7],0);
+  assert.equal(FitnessInsights.annualWeeklyResults(2027,"2027-01-10",days).counts[1],1);
+});
+
+test("courbe combinée : indice commun, annotation des séries et interruption hors cible", () => {
+  const reading = (day, load, a, b) => ({
+    exerciseId: "a",
+    sessionId: String(day),
+    date: `2027-01-0${day}`,
+    finishedAt: day,
+    programId: "2027",
+    loadBasis: "machine",
+    restSeconds: 90,
+    perSide: false,
+    target: "8–12",
+    conditions: "",
+    sets: [{load,reps:a},{load,reps:b}],
+  });
+  const result = FitnessInsights.progressionCurve([
+    reading(1,20,10,10),
+    reading(2,20,12,10),
+    reading(3,22,6,6),
+    reading(4,22,8,7),
+  ]);
+  assert.equal(result.comparisons,2);
+  assert.deepEqual(Array.from(result.points, (p)=>[Math.round(p.y),p.labelText,p.r,p.gap]),[
+    [100,"20 kg","10/10",false],
+    [110,"20 kg","12/10",false],
+    [110,"22 kg","6/6",true],
+    [138,"22 kg","8/7",false],
+  ]);
 });

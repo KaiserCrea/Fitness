@@ -117,29 +117,34 @@ const FitnessInsights = (() => {
     const last = sorted.find((x) => x.sessionId === selected) || sorted.at(-1);
     return last ? sorted.filter((o) => engine.comparable(o, last)) : [];
   }
-  // The original index follows the load when it changes and repetitions at
-  // equal load. The 2027 engine supplies the eligibility and direction.
+  // L’indice original suit les répétitions à charge égale, ou la charge
+  // lorsqu’elle varie. Les transitions écartées par le moteur restent visibles
+  // comme relevés, avec une interruption de la courbe et sans gain calculé.
+  function progressionCurve(ordered) {
+    const engine=FITNESS_PROGRESSION_2027;
+    let index=100, comparisons=0;
+    const points=ordered.map((current,i)=>{
+      let gap=false;
+      if(i){
+        const previous=ordered[i-1];
+        const result=engine.compare(current,previous);
+        const sameLoads=current.sets.every((set,j)=>set.load===previous.sets[j].load);
+        if(sameLoads)index*=reps(current)/reps(previous);
+        else if(result==="progression_charge"||result==="en_retrait"){
+          index*=mean(current.sets.map((set,j)=>set.load/previous.sets[j].load));
+        }else gap=true;
+        if(!gap)comparisons++;
+      }
+      const loads=current.sets.map((set)=>round(set.load));
+      const load = current.loadBasis==="bodyweight" ? "PDC" :
+        (new Set(loads).size===1?String(loads[0]):Math.min(...loads)+"–"+Math.max(...loads))+" kg";
+      return {x:current.date,y:index,labelText:load,r:current.sets.map((set)=>set.reps).join("/"),gap};
+    });
+    return {points,comparisons};
+  }
   function progressionChange(rows) {
-    const ordered = comparableSeries(rows);
-    const engine = FITNESS_PROGRESSION_2027;
-    let index = 1,
-      comparisons = 0;
-    for (let i = 1; i < ordered.length; i++) {
-      const current = ordered[i],
-        previous = ordered[i - 1];
-      const result = engine.compare(current, previous);
-      const sameLoads = current.sets.every(
-        (set, j) => set.load === previous.sets[j].load,
-      );
-      if (sameLoads) index *= reps(current) / reps(previous);
-      else if (result === "progression_charge" || result === "en_retrait") {
-        index *= mean(
-          current.sets.map((set, j) => set.load / previous.sets[j].load),
-        );
-      } else continue;
-      comparisons++;
-    }
-    return comparisons ? (index - 1) * 100 : null;
+    const {points,comparisons}=progressionCurve(comparableSeries(rows));
+    return comparisons?points.at(-1).y-100:null;
   }
 
   function globalProgress(rows) {
@@ -170,6 +175,46 @@ const FitnessInsights = (() => {
       [...days].filter((day) => periods.some((r) => inRange(day, r))),
     );
     return Math.round((100 * active.size) / elapsed);
+  }
+
+  const weeklyGoal = (monday) => monday < "2027-01-01" ? 5 : 6;
+
+  function weeklyObjective(days, bounds, today) {
+    const active=new Set(days);
+    const covered=new Map();
+    const endToday=shift(today,1);
+    for(const period of bounds) {
+      const end=period.end<endToday?period.end:endToday;
+      for(let day=period.start;day<end;day=shift(day,1)) {
+        const monday=Fit.monday(day);
+        if(!covered.has(monday))covered.set(monday,new Set());
+        covered.get(monday).add(day);
+      }
+    }
+    const weeks=[...covered].map(([monday,dates])=>{
+      const goal=weeklyGoal(monday);
+      const elapsed=dates.size;
+      const target=Math.ceil(goal*elapsed/7);
+      const achieved=[...dates].filter((day)=>active.has(day)).length;
+      return {monday,goal,target,elapsed,achieved};
+    });
+    const target=Fit.sum(weeks.map((w)=>w.target));
+    const credited=Fit.sum(weeks.map((w)=>Math.min(w.target,w.achieved)));
+    return {percent:target?Math.round(100*credited/target):null, weeks};
+  }
+
+  function annualWeeklyResults(year,today,days) {
+    const goal=year<2027?5:6;
+    const active=new Set(days);
+    const counts=Array(8).fill(0);
+    const first=monthStart(year,1), stop=monthStart(year+1,1);
+    let monday=Fit.monday(first);
+    if(monday<first)monday=shift(monday,7);
+    for(;monday<stop&&shift(monday,6)<=today;monday=shift(monday,7)){
+      const n=Array.from({length:7},(_,i)=>shift(monday,i)).filter((day)=>active.has(day)).length;
+      if(n)counts[n]++;
+    }
+    return {counts,goal};
   }
 
   function create({
@@ -254,24 +299,43 @@ const FitnessInsights = (() => {
         if (key === "day") ui.record = "";
       }
     }
-    function periodNav(kind, key, period, anchor) {
-      if (period === "all") return "";
-      const d = parse(anchor),
-        range = ranges(period, anchor);
-      const title =
-        period === "year"
-          ? String(d.getUTCFullYear())
-          : period === "month"
-            ? d.toLocaleDateString("fr-FR", {
-                month: "long",
-                year: "numeric",
-                timeZone: "UTC",
-              })
-            : formatDate(range[0].start) +
-              " – " +
-              formatDate(shift(range.at(-1).end, -1));
-      return `<div class="history-year"><button data-do="${set(kind, -1)}" aria-label="Période précédente">‹</button><b class="history-period-title">${title}</b><button data-do="${set(kind, 1)}" aria-label="Période suivante">›</button></div>
-        <div class="field"><label>Choisir une date<input type="date" data-insight-date="${key}" value="${anchor}"></label></div>`;
+    const periodTitle = (period, anchor) => period==="all"?"Toutes les périodes":
+      period==="year"?anchor.slice(0,4):period==="month"?parse(anchor).toLocaleDateString("fr-FR",{month:"long",year:"numeric",timeZone:"UTC"}):
+      "Semaine du "+formatDate(Fit.monday(anchor));
+    function periodNav(key,period,anchor) {
+      const target=key==="ha"?"history":"overview";
+      const current=periodTitle(period,anchor)===periodTitle(period,today());
+      const choice=`<button type="button" class="${target==="history"?"history-period-title":"period-picker-button"}" id="${target}-period-picker" data-do="period:${target}">
+        ${esc(periodTitle(period,anchor))}</button>`;
+      return (target==="history"?`<div class="history-year"><button id="prev-year" data-do="${set("hs",-1)}" aria-label="Période précédente" ${period==="all"?"disabled":""}>‹</button>${choice}
+        <button id="next-year" data-do="${set("hs",1)}" aria-label="Période suivante" ${period==="all"?"disabled":""}>›</button></div>`:choice)+
+        (current||period==="all"?"":`<button class="today-period-btn" id="${target}-today" data-do="${set(key,today())}">Aujourd’hui</button>`);
+    }
+    function periodPicker(target,browseYear) {
+      const history=target==="history";
+      const period=history?ui.hp:ui.op, anchor=(history?ui.ha:ui.oa)||today();
+      if(history&&period==="all"){
+        change("hp","year");
+        change("ha",today());
+        return "";
+      }
+      const cancel='<button class="btn ghost" data-do="close">Annuler</button>';
+      if(!history&&period==="month"){
+        const year=browseYear||+anchor.slice(0,4);
+        const months=Array.from({length:12},(_,i)=>monthStart(year,i+1));
+        return `<h3>Choisir un mois</h3><div id="overview-month-picker-body">
+          <div class="overview-month-year"><button type="button" data-do="periodYear:${year-1}" aria-label="Année précédente">‹</button><b>${year}</b><button type="button" data-do="periodYear:${year+1}" aria-label="Année suivante">›</button></div>
+          <div class="overview-month-grid">${months.map((date)=>{
+            const key=date.slice(0,7), count=data().logs.filter((log)=>log.date.startsWith(key)).length;
+            const name=parse(date).toLocaleDateString("fr-FR",{month:"long",timeZone:"UTC"});
+            return `<button type="button" data-do="periodMonth:${date}" class="overview-month-tile ${anchor.startsWith(key)?"selected":""}" aria-label="Afficher ${esc(name)} ${year}"><b>${esc(name)}</b><span>${count?count+" séance"+(count>1?"s":""):"Aucune séance"}</span></button>`;
+          }).join("")}</div></div><div class="modal-actions">${cancel}</div>`;
+      }
+      const type=period==="month"?"month":period==="year"?"number":"date";
+      const value=type==="month"?anchor.slice(0,7):type==="number"?anchor.slice(0,4):anchor;
+      return `<h3>Choisir ${period==="week"?"une semaine":period==="month"?"un mois":"une année"}</h3>
+        <div class="field"><label for="period-choice">Période</label><input id="period-choice" type="${type}" ${type==="number"?'min="2000" max="2100"':""} value="${esc(value)}"></div>
+        <div class="modal-actions">${cancel}<button class="btn gold" id="period-confirm" data-do="periodApply:${target}">Afficher</button></div>`;
     }
     function compactStats(entries, cls = "metrics") {
       return `<div class="${cls}">${entries.map(([value, caption]) => `<div class="metric"><b>${esc(value)}</b><span>${esc(caption)}</span></div>`).join("")}</div>`;
@@ -300,14 +364,10 @@ const FitnessInsights = (() => {
       const exercises = current.flatMap((h) =>
         h.exercises.filter((e) => e.sets.some((x) => x.reps !== null)),
       );
-      const labels = [...groups, "Autres"];
-      const distr = labels.map((name) => ({
-        name,
-        pct: exercises.length
-          ? (100 * exercises.filter((e) => groupOf(e) === name).length) /
-            exercises.length
-          : 0,
-      }));
+      const legacyGroup=(e)=>["Biceps","Triceps"].includes(groupOf(e))?"Bras":groupOf(e);
+      const labels=["Pectoraux","Dos","Épaules","Bras","Jambes","Abdos"];
+      if(exercises.some((e)=>legacyGroup(e)==="Autres")) labels.push("Autres");
+      const distr=labels.map((name)=>({name,pct:exercises.length?100*exercises.filter((e)=>legacyGroup(e)===name).length/exercises.length:0}));
       const perExercise = new Map(),
         food = nutrition();
       const scoped = progressRows()
@@ -332,6 +392,9 @@ const FitnessInsights = (() => {
         .sort((a, b) => a.finishedAt - b.finishedAt);
       const latest = chronological.at(-1);
       const latestResult = latest ? analyze(latest, chronological, food) : null;
+      const stage=Fit.week(data().start,today(),data().calendar);
+      const cycle=stage<0?"En attente d’activation":stage>12?"Cycle terminé":"Cycle G - Semaine "+stage;
+      const minutes=Math.round(Fit.sum(current.map((h)=>duration(h)||0)));
       const global = globalProgress(scoped);
       return (
         tabs(
@@ -339,13 +402,13 @@ const FitnessInsights = (() => {
           "op",
           "tabs overview-period-tabs",
         ) +
-        periodNav("os", "oa", ui.op, anchor) +
-        '<div class="overview-title-row"><h2>Résumé global</h2></div>' +
+        periodNav("oa", ui.op, anchor) +
+        `<div class="overview-title-row"><h2>Résumé global</h2><div><span>Cycle actuel</span><b>${esc(cycle)}</b></div></div>` +
         `<div class="overview-metrics">${[
-          [current.length, "Séances réalisées", "dumbbell"],
-          [exercises.length, "Exercices effectués", "chart"],
+          [current.length, "Séances<br>réalisées", "dumbbell"],
+          [exercises.length, "Exercices<br>effectués", "chart"],
           [
-            formatMinutes(Fit.sum(current.map((h) => duration(h) || 0))),
+            Math.floor(minutes/60)+"h "+String(minutes%60).padStart(2,"0"),
             "Temps total",
             "clock",
           ],
@@ -355,7 +418,7 @@ const FitnessInsights = (() => {
               : (round(global) > 0 ? "+" : "") +
                 round(global).toLocaleString("fr-FR") +
                 " %",
-            "Progression globale",
+            "Progression<br>globale*",
             "trend",
           ],
         ]
@@ -365,18 +428,8 @@ const FitnessInsights = (() => {
           )
           .join("")}</div>` +
         '<p class="tiny muted overview-progress-method">Moyenne des évolutions par exercice selon les séries 2027 comparables. Deux relevés exploitables au minimum.</p>' +
-        '<div class="overview-section-head"><h2>Évolution du temps d’entraînement</h2></div>' +
-        `<div class="overview-panel duration-panel">${historyVolumeBars(
-          buckets.map((r) => ({
-            ...r,
-            duration: Fit.sum(
-              current
-                .filter((h) => inRange(h.date, r))
-                .map((h) => duration(h) || 0),
-            ),
-          })),
-          "duration",
-        )}</div>` +
+        `<div class="overview-section-head duration-heading"><h2>Évolution du temps d’entraînement</h2><span>${ui.op==="week"?"Semaine "+isoWeekInfo(anchor).week+" / "+isoWeekInfo(isoWeekInfo(anchor).year+"-12-28").week:ui.op==="month"?"Par semaine · mois sélectionné":"Par mois · année sélectionnée"}</span></div>`+
+        `<div class="overview-panel duration-panel">${overviewDurationBars(trainingDurationSeries(ui.op,anchor),ui.op==="week"?anchor:"")}</div>`+
         '<div class="overview-section-head"><h2>Répartition par groupe musculaire</h2></div>' +
         `<div class="overview-panel">${overviewDonut(distr, exercises.length)}</div>` +
         (latestResult
@@ -398,6 +451,34 @@ const FitnessInsights = (() => {
           : "")
       );
     }
+    function isoWeekInfo(value) {
+      const d=parse(value);
+      d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));
+      const year=d.getUTCFullYear(), first=new Date(Date.UTC(year,0,1,12));
+      const week=Math.ceil((((d-first)/86400000)+1)/7);
+      return {year,week};
+    }
+    function trainingDurationSeries(period,anchor) {
+      const entries=data().logs;
+      const sampled=period==="week"?Array.from({length:6},(_,i)=>{
+        const start=shift(Fit.monday(today()),-(5-i)*7);
+        return {start,end:shift(start,7),anchor:start,label:"S"+isoWeekInfo(start).week};
+      }):ranges(period,anchor);
+      const months=["Jan","Fév","Mar","Avr","Mai","Juin","Juil","Aoû","Sep","Oct","Nov","Déc"];
+      return sampled.map((range,i)=>{
+        const rows=entries.filter((h)=>inRange(h.date,range));
+        return {...range,label:period==="year"?months[i]:range.label,
+          value:Fit.sum(rows.map((h)=>duration(h)||0)),missing:rows.filter((h)=>duration(h)===null).length};
+      });
+    }
+function overviewDurationBars(series,selectedAnchor=''){
+  const max=Math.max(60,...series.map(x=>x.value)),ceil=Math.ceil(max/60)*60;
+  const show=mins=>{const m=Math.round(mins);return m>=60?Math.floor(m/60)+' h '+String(m%60).padStart(2,'0'):m+' min';};
+  const compact=mins=>{const m=Math.round(mins);return m>=60?Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'):m+'m';};
+  const compactAnnual=series.length===12;
+  const selectedWeek=selectedAnchor?Fit.monday(selectedAnchor):'';
+  return `<div class="duration-bars${compactAnnual?' is-year':''}" role="${selectedAnchor?'group':'img'}" aria-label="Durées d’entraînement : ${esc(series.map(x=>x.label+', '+show(x.value)).join(' ; '))}">${series.map(x=>{const pct=x.value>0?Math.max(3,Math.round(x.value/ceil*100)):0;const valueLabel=x.value?(compactAnnual?compact(x.value):show(x.value)):"";const title=x.label+' : '+show(x.value)+(x.missing?' · '+x.missing+' séance(s) sans durée renseignée':'');const isSelected=!!x.anchor&&Fit.monday(x.anchor)===selectedWeek;const weekAttrs=x.anchor?` data-do="${set("oa",x.anchor)}" role="button" tabindex="0" aria-pressed="${isSelected?'true':'false'}"`:"";return `<div class="duration-bar-col${x.anchor?' is-clickable':''}${isSelected?' is-selected':''}"${weekAttrs} title="${esc(title)}" aria-label="${esc(title)}"><b>${esc(valueLabel)}${x.missing?'<sup title="Séances sans durée renseignée">*</sup>':''}</b><div class="duration-bar-space"><i class="${x.value?'':'duration-zero'}" style="${x.value?'height:'+pct+'%':'height:4px'}"></i></div><span>${esc(x.label)}</span></div>`;}).join('')}</div>${series.some(x=>x.missing)?'<p class="duration-data-hint">* Certaines séances sans durée ne sont pas comptées comme zéro minute.</p>':''}`;
+}
     function performanceList() {
       const rows = dataForProgress(),
         food = nutrition();
@@ -473,6 +554,19 @@ const FitnessInsights = (() => {
       const nonBody = last?.loadBasis !== "bodyweight";
       const changeLabel = (value) =>
         value > 0 ? "+" + round(value) : String(round(value));
+      const verdict=last?analyze(last,rows,nutrition()):null;
+      const combined=progressionCurve(selected);
+      const evolution=`<div class="chart performance-chart" tabindex="0" role="region" aria-label="Graphique de performance, défilement horizontal si nécessaire">
+        ${performanceLineChart(combined.points,"Évolution de performance, charges et séries réalisées")}</div>
+        <div class="tiny muted">L’indice part de 100. Les charges et les répétitions apparaissent ensemble. Une rupture indique une transition écartée par le moteur.</div>`+
+        compactStats([
+          [nonBody&&selected.length>1?changeLabel(maxLoad(last)-maxLoad(first))+" kg":"—","Évolution charge"],
+          [selected.length>1&&last.sets.every((set,i)=>set.load===first.sets[i].load)?changeLabel(reps(last)-reps(first))+" rép.":"—","Évolution répétitions"],
+          [verdict?badgeText(verdict):"—","Tendance"],
+        ])+
+        `<details class="card"><summary>Courbes séparées</summary>${chart("Évolution des charges",
+          nonBody?selected.map((o)=>({x:o.date,y:maxLoad(o),labelText:maxLoad(o)+" kg"})):[])}
+          ${chart("Évolution des répétitions",selected.map((o)=>({x:o.date,y:reps(o),r:o.sets.map((x)=>x.reps).join("/")})))}</details>`;
       const body =
         ui.ps === "history"
           ? card(
@@ -505,29 +599,7 @@ const FitnessInsights = (() => {
                   "Écart de répétitions",
                 ],
               ])
-            : card(
-                chart(
-                  "Évolution des charges",
-                  nonBody
-                    ? selected.map((o) => ({
-                        x: o.date,
-                        y: maxLoad(o),
-                        labelText: maxLoad(o) + " kg",
-                      }))
-                    : [],
-                ) +
-                  chart(
-                    "Évolution des répétitions",
-                    selected.map((o) => ({
-                      x: o.date,
-                      y: reps(o),
-                      r: o.sets.map((x) => x.reps).join("/"),
-                    })),
-                  ),
-              ) +
-              (last
-                ? card(esc(badgeText(analyze(last, rows, nutrition()))))
-                : "");
+            : evolution;
       const codes = [...new Set(rows.map((o) => o.code))];
       const bySession = codes.length
         ? `<details class="card"><summary>Dernières performances par séance</summary>
@@ -544,13 +616,14 @@ const FitnessInsights = (() => {
         : "";
       return (
         `<div class="detail-hero detail-performance-hero perf-family-${h.family} ${h.titleClass}" style="--detail-image:url('${esc(pathUrl(src))}');--perf-position:${h.position}">
-        ${button(set("pd", ""), "Retour aux performances")}<h2>${esc(e.name)}</h2></div>` +
+        <button type="button" class="backlink" data-do="${set("pd", "")}">${icon("arrowleft")} Progression</button>
+        <h1>${esc(e.name)}</h1><div class="small">${esc(groupForId(e.id))}</div></div>` +
+        tabs(subNames, "ps") +
         tabs(
-          { 1: "1 mois", 3: "3 mois", 6: "6 mois", 12: "1 an", all: "Toutes" },
+          { 1: "1 mois", 3: "3 mois", 6: "6 mois", 12: "1 an", all: "Tous" },
           "pp",
           "filter-row",
         ) +
-        tabs(subNames, "ps", "progress-home-tabs") +
         (samples.length > 1
           ? `<div class="field"><label>Protocole<select data-insight-date="protocol"><option value="">Dernier protocole</option>${samples
               .map(
@@ -782,7 +855,12 @@ const FitnessInsights = (() => {
         y: bottom - ((n.y - low) / span) * (bottom - top),
         lines: repLines[i],
       }));
-      return `<svg class="performance-chart-svg" style="min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}"><g class="chart-grid">${[0, 1, 2, 3].map((i) => `<line x1="${left}" y1="${top + (i * (bottom - top)) / 3}" x2="${right}" y2="${top + (i * (bottom - top)) / 3}"/>`).join("")}</g><polyline class="chart-line" points="${pts.map((p) => `${p.x},${p.y}`).join(" ")}"/>${pts.map((p) => `<g><title>${esc(formatDate(p.n.x))} : ${esc(p.n.labelText ?? p.n.label ?? p.n.y)}${p.n.r ? ", " + esc(p.n.r) : ""}</title><circle class="chart-point" cx="${p.x}" cy="${p.y}" r="4"/><text class="chart-label" x="${p.x}" y="${p.y - 12}" text-anchor="middle">${esc(p.n.labelText ?? p.n.label ?? p.n.y)}</text>${p.lines.map((line, i) => (line ? `<text class="chart-rep-label" x="${p.x}" y="${p.y + 19 + i * 12}" text-anchor="middle">${esc(line)}</text>` : "")).join("")}<text class="chart-date-label" x="${p.x}" y="${H - 10}" text-anchor="middle">${esc(formatDate(p.n.x).slice(0, 5))}</text></g>`).join("")}</svg>`;
+      const segments=[];
+      for(const point of pts){
+        if(!segments.length||point.n.gap)segments.push([]);
+        segments.at(-1).push(point);
+      }
+      return `<svg class="performance-chart-svg" style="min-width:${W}px" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}"><g class="chart-grid">${[0, 1, 2, 3].map((i) => `<line x1="${left}" y1="${top + (i * (bottom - top)) / 3}" x2="${right}" y2="${top + (i * (bottom - top)) / 3}"/>`).join("")}</g>${segments.filter((seg)=>seg.length>1).map((seg)=>`<polyline class="chart-line" points="${seg.map((p)=>`${p.x},${p.y}`).join(" ")}"/>`).join("")}${pts.map((p) => `<g><title>${esc(formatDate(p.n.x))} : ${esc(p.n.labelText ?? p.n.label ?? p.n.y)}${p.n.r ? ", " + esc(p.n.r) : ""}${p.n.gap?" · Transition écartée":""}</title><circle class="chart-point" cx="${p.x}" cy="${p.y}" r="4"/><text class="chart-label" x="${p.x}" y="${p.y - 12}" text-anchor="middle">${esc(p.n.labelText ?? p.n.label ?? p.n.y)}</text>${p.lines.map((line, i) => (line ? `<text class="chart-rep-label" x="${p.x}" y="${p.y + 19 + i * 12}" text-anchor="middle">${esc(line)}</text>` : "")).join("")}<text class="chart-date-label" x="${p.x}" y="${H - 10}" text-anchor="middle">${esc(formatDate(p.n.x).slice(0, 5))}</text></g>`).join("")}</svg>`;
     }
 
     function historyVolumeBars(items, mode) {
@@ -921,11 +999,6 @@ const FitnessInsights = (() => {
       );
       const days = new Set([...selected.map((h) => h.date), ...selectedVisits]);
       const known = selected.map(duration).filter((n) => n !== null);
-      const weeks = new Map();
-      for (const dt of days) {
-        const week = Fit.monday(dt);
-        weeks.set(week, (weeks.get(week) || 0) + 1);
-      }
       const minutesByWeek = new Map();
       for (const row of selected)
         if (duration(row) !== null) {
@@ -935,12 +1008,12 @@ const FitnessInsights = (() => {
             (minutesByWeek.get(week) || 0) + duration(row),
           );
         }
-      const firstActivity = [...rows.map((h) => h.date), ...visits].sort()[0];
-      const attendanceBuckets =
-        ui.hp === "all" && firstActivity
-          ? [{ start: firstActivity, end: shift(today(), 1) }]
-          : buckets;
-      const attendance = attendancePercent(days, attendanceBuckets, today());
+      const activity=[...new Set([...rows.map((h)=>h.date),...visits])].sort();
+      const attendanceBuckets=ui.hp==="all" && activity.length
+        ? [{start:activity[0],end:shift(today(),1)}] : buckets;
+      const civilAttendance=attendancePercent(days,attendanceBuckets,today());
+      const objective=weeklyObjective(days,attendanceBuckets,today());
+      const completedGoals=objective.weeks.filter((w)=>w.elapsed===7&&w.achieved>=w.goal).length;
       const avg = mean(known);
       const totals = buckets.map((r) => {
         const sessions = selected.filter((h) => inRange(h.date, r));
@@ -951,44 +1024,22 @@ const FitnessInsights = (() => {
           visits: selectedVisits.filter((d) => inRange(d, r)).length,
         };
       });
-      const y = anchor.slice(0, 4),
-        yearDays = new Set(
-          [...rows.map((h) => h.date), ...visits].filter((d) =>
-            d.startsWith(y),
-          ),
-        );
-      const annualWeeks = new Map();
-      for (const day of yearDays) {
-        const monday = Fit.monday(day);
-        annualWeeks.set(monday, (annualWeeks.get(monday) || 0) + 1);
-      }
-      const distribution = Array.from(
-        { length: 7 },
-        (_, i) => [...annualWeeks.values()].filter((n) => n === i + 1).length,
-      );
-      return (
-        tabs(names, "hp", "progress-home-tabs history-home-tabs") +
-        periodNav("hs", "ha", ui.hp, anchor) +
-        compactStats(
-          [
-            [selected.length, "Séances Fitness"],
-            [selectedVisits.length, "Visites Basic-Fit"],
-            [days.size, "Jours d’assiduité"],
-            [attendance === null ? "—" : attendance + " %", "Assiduité"],
-            [formatMinutes(Fit.sum(known)), "Durée totale connue"],
-            [avg === null ? "—" : formatMinutes(avg), "Durée moyenne / séance"],
-            [
-              formatMinutes(Math.max(0, ...minutesByWeek.values())),
-              "Meilleure semaine",
-            ],
-            [
-              [...weeks.values()].filter((n) => n >= 5).length,
-              "Semaines avec ≥ 5 jours actifs",
-            ],
-          ],
-          "history-grid",
-        ) +
-        '<p class="tiny muted">Assiduité : jours actifs distincts, rapportés aux jours civils écoulés de la période. Une séance et une visite le même jour comptent une seule fois.</p>' +
+      const year=+(ui.hp==="all"?today():anchor).slice(0,4);
+      const {counts,goal}=annualWeeklyResults(year,today(),activity);
+      const verdict=(n)=>n===goal?"Objectif atteint":n>goal?"Objectif dépassé !":"";
+      const outcome=(n)=>[verdict(n),n===7?"Exceptionnel !":""].filter(Boolean).join(" · ");
+      const weeklyResults=`<div class="tiny muted" style="margin:0 0 12px">Bilan annuel ${year} · Objectif : ${goal} jours par semaine</div>
+        <div class="weekly-results">${counts.map((n,i)=>`<div class="weekly-result ${i>goal?"over-goal":""}"><b>${i}/${goal}</b><span>${n} semaine${n>1?"s":""}</span>${outcome(i)?`<em>${outcome(i)}</em>`:""}</div>`).join("")}</div>`;
+      return tabs(names,"hp","progress-home-tabs history-home-tabs")+
+        periodNav("ha",ui.hp,anchor)+
+        `<div class="history-grid">
+          <div><b>${selected.length}</b><span>Séances Fitness</span></div>
+          <div><b>${formatMinutes(Fit.sum(known))}</b><span>Durée totale connue</span></div>
+          <div><b>${avg===null?"—":formatMinutes(avg)}</b><span>Durée moyenne / séance</span></div>
+          <div data-weekly-objective><b>${objective.percent===null?"—":objective.percent+" %"}</b><span>Atteinte de l’objectif hebdomadaire</span></div>
+          <div><b>${completedGoals}</b><span>Semaines avec objectif atteint</span></div>
+          <div><b>${formatMinutes(Math.max(0,...minutesByWeek.values()))}</b><span>Meilleure semaine</span></div></div>`+
+        `<p class="tiny muted">${selectedVisits.length} visites Basic-Fit · ${days.size} jours d’assiduité.${civilAttendance===null?"":" Jours civils actifs : "+civilAttendance+" %."}</p>`+
         calendar(rows, visits) +
         card(
           "<h2>Graphique d’activité</h2>" +
@@ -1000,7 +1051,7 @@ const FitnessInsights = (() => {
             historyVolumeBars(totals, ui.hm),
         ) +
         card(
-          `<h2>Résultats hebdomadaires · ${y}</h2><div class="weekly-results">${distribution.map((n, i) => `<div class="weekly-result"><b>${i + 1}/7</b><span>${n} semaine${n !== 1 ? "s" : ""}</span></div>`).join("")}</div>`,
+          '<div class="section-title" style="margin:0 0 4px">Résultats hebdomadaires</div>'+weeklyResults
         ) +
         card(
           "<h2>Séances de la période</h2>" +
@@ -1020,13 +1071,13 @@ const FitnessInsights = (() => {
             );
           })
           .join("")}</div>` +
-        controls()
-      );
+        controls();
     }
     return {
       change,
       progress,
       history,
+      periodPicker,
       groups,
       saveUI: () => ({ ...ui }),
       restoreUI: (state) => Object.assign(ui, state),
@@ -1041,8 +1092,12 @@ const FitnessInsights = (() => {
     ranges,
     comparableSeries,
     duration,
+    progressionCurve,
     progressionChange,
     globalProgress,
     attendancePercent,
+    weeklyObjective,
+    annualWeeklyResults,
+    weeklyGoal,
   };
 })();

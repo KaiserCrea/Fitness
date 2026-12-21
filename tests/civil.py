@@ -81,7 +81,7 @@ with sync_playwright() as pw:
         assert len(state["logs"][2]["exercises"]) == 2
         assert state["checks"][0]["recovery"]["sleep_h"] == 7.5
         set_day("2027-03-22")
-        page.get_by_text("Cycle terminé",exact=False).wait_for()
+        page.get_by_role("heading",name="Cycle terminé",exact=True).wait_for()
         page.get_by_text("Assiduité · 0/7 jours").wait_for()
         assert not errors, errors
         print("Démarrage lundi, passage d’année, assiduité hors cycle, séance libre et bilan OK")

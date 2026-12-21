@@ -79,7 +79,8 @@ window.runFitness = async function ({
     programMode = "sessions",
     libraryGroup = "",
     exerciseOpen = -1,
-    freePlanEdit = "";
+    freePlanEdit = "",
+    dismissed = null;
   const week = () => Fit.week(s.start, today(), s.calendar);
   const plan = () =>
     engine.plan(Math.max(0, Math.min(12, s.start ? week() : 1)));
@@ -343,10 +344,8 @@ window.runFitness = async function ({
     );
   }
   const verifiedMedia = {
-    "ex-tirage-vertical-poitrine": {
-      image: "miniatures/G2C/03_lat_pulldown.jpg",
-      sheet: "fiches/GROUPE 2/A_DOS/C/G2C_EX03_Lat Pulldown.png",
-      variant: "Fiche originale · variante prise neutre",
+    "ex-releve-jambes-suspendu": {
+      sheet: "fiches/ABDOS/A/G2A_EX08_Releve de jambes.png",
     },
     "ex-crunch-a-la-poulie-haute-a-genoux": {
       image: "miniatures/FM1/08_crunch_poulie_haute_a_genoux.jpg",
@@ -377,8 +376,10 @@ window.runFitness = async function ({
   }
   function thumb(id, clickable = true, code) {
     const { image, sheet } = media(id, code);
-    if (!image) return "";
-    const img = `<img class="official-thumb" src="${E(pathUrl(image))}" loading="lazy" decoding="async" alt="">`;
+    if (!image && (!clickable || !sheet)) return "";
+    const img = image
+      ? `<img class="official-thumb" src="${E(pathUrl(image))}" loading="lazy" decoding="async" alt="">`
+      : `<span class="workout-placeholder" aria-hidden="true">${icon("list")}</span>`;
     return clickable && sheet
       ? `<button class="thumb" data-do="sheet:${E(sheet)}" aria-label="Voir la fiche technique">${img}</button>`
       : `<span class="thumb">${img}</span>`;
@@ -597,104 +598,82 @@ window.runFitness = async function ({
         btn("snoozeBackup", "Me le rappeler plus tard"),
     );
   }
+  function waitingTodayHeader(date,session="", status=""){
+    return `<div class="today-waiting-gym" aria-hidden="true"></div>
+      <div class="waiting-copy"><h1>Aujourd’hui</h1><div class="subtitle">${E(date)}</div>
+      ${session?`<div class="session-code">${E(label(session))}</div><div class="session-groups">${E(sessionGroups(session))}</div>`:""}</div>
+      <button class="cycle-chip waiting-cycle-chip" data-do="tabProgram" aria-label="Réglages du cycle G"><b>Cycle G</b><span>${E(status)}</span></button>`;
+  }
+  const complementCategories = {
+    ath: {name:"Athlétique", matches:(code)=>code?.startsWith("ATHLÉTIQUE")},
+    fm: {name:"Full Mix", matches:(code)=>code?.startsWith("FULL MIX")},
+  };
+  function complementarySelector() {
+    return `<section class="today-complement-picker"><h2 class="section-title">Séances complémentaires</h2><div class="today-complement-compact">
+      ${Object.entries(complementCategories).map(([key,group])=>{
+        const count=plan().filter(group.matches).length;
+        return count?`<button type="button" class="today-complement-card" data-do="complement:${key}"><b>${E(group.name)}</b><span>${count} séance${count===1?"":"s"} · Choisir</span>${icon("chevron")}</button>`:"";
+      }).join("")}</div></section>`;
+  }
   function home() {
-    const date = new Date().toLocaleDateString("fr-FR", {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
-    const current =
-      s.start && week() >= 0 && week() <= 12
-        ? plan()[(new Date().getDay() + 6) % 7]
-        : null;
-    const latest = prior().at(-1);
-    let status = "";
-    if (latest) {
-      let food = [];
-      try {
-        food = Sync.decode(localStorage.getItem(Sync.cache), "sculptex");
-      } catch (_) {}
-      status = badgeText(
-        FITNESS_PROGRESSION_2027.analyze(latest, prior(), s.checks, food),
-      );
+    const rawDate=new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+    const date=rawDate.charAt(0).toUpperCase()+rawDate.slice(1);
+    const currentWeek=week();
+    const available=s.start&&currentWeek>=0&&currentWeek<=12;
+    const planned=available?plan():[];
+    const code=planned[(new Date().getDay()+6)%7];
+    const main=planned.filter((item)=>item?.startsWith("G"));
+    const completed=new Set(s.logs.filter((log)=>log.week===currentWeek).map((log)=>log.code));
+    const showComplements=!!code&&main.length>0&&main.every((item)=>completed.has(item));
+    const title=s.start?(currentWeek>12?"Cycle terminé":"Semaine "+Math.max(0,currentWeek)):"À activer";
+    const hero=waitingTodayHeader(date,showComplements?"":code,title);
+    if(showComplements)return hero+complementarySelector();
+    let action="", heading="", instructions="";
+    if(!s.start) {
+      heading="Fitness 2027";
+      instructions="Le cycle de 12 semaines commence le lundi de votre choix. Importez votre sauvegarde et vos visites avant d’activer le programme.";
+      action=Fit.isMonday(today())?btn("start","Activer le programme 2027",true):"<p>Activation possible le lundi.</p>";
+    } else if(currentWeek<0) {
+      heading="Cycle à venir";
+      instructions="Vérifiez la date du téléphone.";
+    } else if(currentWeek>12) {
+      heading="Cycle terminé";
+      action=btn("check","Bilan final",true);
+    } else if(code) {
+      const canceled=dismissed?.date===today()&&dismissed.code===code;
+      heading=canceled?"Séance annulée":"Prêt à s’entraîner";
+      instructions=canceled?label(code)+" reste la prochaine séance prévue. Le cycle n’a pas avancé.":"Ouvrez votre prochaine séance pour commencer.";
+      action=btn("detail:"+code,"Ouvrir "+label(code),true);
+    } else {
+      heading="Repos";
+      instructions="Récupération";
     }
-    const attendance = Fit.weeklyAttendance(s, today());
-    return (
-      `<div class="today-waiting-gym" aria-hidden="true"></div><div class="waiting-copy"><h1>Aujourd’hui</h1><div class="subtitle">${E(date)}</div>
-        ${current ? `<div class="session-code">${E(label(current))}</div><div class="session-groups">${E(sessionGroups(current))}</div>` : ""}</div>
-        <button class="cycle-chip waiting-cycle-chip" data-do="tabProgram"><b>Cycle G</b><span>${s.start ? "Semaine " + Math.max(0, Math.min(12, week())) : "À activer"}</span></button>` +
-      card(
-        `<h3>Assiduité · ${attendance.days}/7 jours</h3>${attendance.sessions} séances Fitness · ${attendance.visits} visites Basic-Fit`,
-      ) +
-      scheduleView() +
-      annualBackupReminder() +
-      (status
-        ? card(`<h3>Dernier badge</h3><p>${E(latest.name)} · ${E(status)}</p>`)
-        : "") +
-      `<div class="today-complement-compact">${[
-        ["tabProgram", "Programme"],
-        ["tabProgress", "Progression"],
-        ["tabHistory", "Historique"],
-      ]
-        .map(
-          ([a, t]) =>
-            `<button class="today-complement-card" data-do="${a}"><b>${t}</b>${icon("chevron")}</button>`,
-        )
-        .join("")}</div>`
-    );
+    return hero+`<div class="card cancelled-session-card"><div><h2 class="section-title" style="margin:0">${E(heading)}</h2>
+      ${instructions?`<div class="small muted">${E(instructions)}</div>`:""}</div>${action}</div>`;
+  }
+  function homeExtras() {
+    const latest=prior().at(-1);
+    let status="";
+    if(latest) {
+      let food=[];
+      try {food=Sync.decode(localStorage.getItem(Sync.cache),"sculptex");} catch (_) {}
+      status=badgeText(FITNESS_PROGRESSION_2027.analyze(latest,prior(),s.checks,food));
+    }
+    const attendance=Fit.weeklyAttendance(s,today());
+    return `<aside aria-label="Suivi du programme">
+      ${card(`<h3>Assiduité · ${attendance.days}/7 jours</h3>${attendance.sessions} séances Fitness · ${attendance.visits} visites Basic-Fit`)}
+      ${scheduleView()}${annualBackupReminder()}
+      ${status?card(`<h3>Dernier badge</h3><p>${E(latest.name)} · ${E(status)}</p>`):""}
+      <div class="today-complement-compact">${[["tabProgram","Programme"],["tabProgress","Progression"],["tabHistory","Historique"]]
+        .map(([a,t])=>`<button class="today-complement-card" data-do="${a}"><b>${t}</b>${icon("chevron")}</button>`).join("")}</div></aside>`;
   }
   function scheduleView() {
-    if (!s.start)
-      return (
-        card(
-          "<h2>Fitness 2027</h2><p>" +
-            s.archive.history.length +
-            " séances archivées · " +
-            s.visits.length +
-            " visites importées</p><p>Le cycle de 12 semaines commence le lundi de votre choix. Importez votre sauvegarde et vos visites avant d’activer le programme.</p>" +
-            (Fit.isMonday(today())
-              ? btn("start", "Activer le programme 2027", true)
-              : "<p>Activation possible le lundi.</p>"),
-        ) + controls()
-      );
-    if (week() < 0) return card("Vérifiez la date du téléphone.");
-    if (week() > 12)
-      return card("Cycle terminé · " + btn("check", "Bilan final"));
-    const day = (new Date().getDay() + 6) % 7,
-      code = plan()[day];
-    return (
-      ([0, 1, 5, 9].includes(week())
-        ? card(
-            btn(
-              "check",
-              week() <= 1
-                ? "Bilan initial"
-                : "Bilan à " + (week() - 1) + " semaines",
-            ),
-          )
-        : "") +
-      `<div class="card cancelled-session-card"><h2 class="section-title">${code ? "Prêt à s’entraîner" : "Repos"}</h2>
-      ${code ? btn("detail:" + code, "Voir la séance", true) : ""}</div>` +
-      `<section class="today-complement-picker"><h2 class="section-title">Séances complémentaires</h2>
-      <div class="today-complement-compact">${plan()
-        .filter((c) => c?.startsWith("ATHLÉTIQUE") || c?.startsWith("FULL MIX"))
-        .map(
-          (c) =>
-            `<button class="today-complement-card" data-do="detail:${E(c)}"><b>${E(label(c))}</b><span>${s.logs.some((h) => h.code === c && h.week === week()) ? "Réalisée cette semaine" : "Voir la séance"}</span>${icon("chevron")}</button>`,
-        )
-        .join("")}</div></section>` +
-      card(
-        plan()
-          .map(
-            (c, i) =>
-              `<p>${["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"][i]} · ${c ? btn("detail:" + c, label(c) + (s.logs.some((h) => h.week === week() && h.code === c) ? " ✓" : "")) : "Repos"}</p>`,
-          )
-          .join(""),
-      ) +
-      btn("check", "Bilan sportif") +
-      btn("free", "Séance libre")
-    );
+    if(!s.start)return card(`<p>${s.archive.history.length} séances archivées · ${s.visits.length} visites importées</p>`)+controls();
+    if(week()<0||week()>12)return "";
+    return ([0,1,5,9].includes(week())?card(btn("check",week()<=1?"Bilan initial":"Bilan à "+(week()-1)+" semaines")):"")+
+      complementarySelector()+
+      card(plan().map((c,i)=>`<p>${["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"][i]} · ${c?btn("detail:"+c,label(c)+(s.logs.some((h)=>h.week===week()&&h.code===c)?" ✓":"")):"Repos"}</p>`).join(""))+
+      btn("check","Bilan sportif")+btn("free","Séance libre");
   }
 
   const levels = Object.fromEntries(A.difficulty.map((x) => [x, x]));
@@ -991,6 +970,7 @@ window.runFitness = async function ({
     const waiting = tab === "today" && !h && !detail;
     const programHome =
       tab === "program" && !detail && programMode === "sessions";
+    const performanceDetail = tab === "progress" && Boolean(insights.saveUI().pd);
     const screenClass = waiting
       ? "today-waiting-screen"
       : active
@@ -1001,8 +981,10 @@ window.runFitness = async function ({
             ? "program-scroll-screen"
             : tab === "history"
               ? "history-screen"
-              : "progress-screen";
-    let headerMarkup = waiting
+              : performanceDetail
+                ? "progress-detail-screen"
+                : "progress-screen";
+    let headerMarkup = waiting || performanceDetail
       ? ""
       : header(
           names[tab],
@@ -1061,7 +1043,7 @@ window.runFitness = async function ({
                       ? insights.progress()
                       : insights.history(controls, recap);
     document.body.classList.toggle("lock-program-home", programHome);
-    app.innerHTML = `<main class="app ${programHome ? "app-program-home" : waiting ? "app-today-waiting" : ""}"><section class="screen ${screenClass}">${headerMarkup}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section></main>`;
+    app.innerHTML = `<main class="app ${programHome ? "app-program-home" : waiting ? "app-today-waiting" : ""}"><section class="screen ${screenClass}">${headerMarkup}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section>${waiting?homeExtras():""}</main>`;
     if (activeEditor) {
       app.insertAdjacentHTML(
         "beforeend",
@@ -1443,6 +1425,25 @@ window.runFitness = async function ({
     download("fitness-2027-" + today() + ".json", text, "application/json");
   }
   let committing = false;
+  function openPeriodPicker(target, year) {
+    const markup = insights.periodPicker(target, year);
+    if (!markup) {
+      render();
+      return;
+    }
+    const current = $("dialog[data-period-dialog]");
+    const dialog = current || document.createElement("dialog");
+    dialog.innerHTML = markup;
+    if (current) {
+      dialog.querySelector("[autofocus], button")?.focus();
+      return;
+    }
+    dialog.dataset.periodDialog = "";
+    dialog.className = "modal workout-times";
+    dialog.onclose = () => dialog.remove();
+    app.append(dialog);
+    dialog.showModal();
+  }
   async function action(raw) {
     if (committing) return;
     const [a, i, j] = raw.split(":"),
@@ -1459,12 +1460,8 @@ window.runFitness = async function ({
           return;
         const dialog = document.createElement("dialog");
         dialog.className = "card fitness-sheet";
-        const variant = Object.values(verifiedMedia).find(
-          (m) => m.sheet === sheet,
-        )?.variant;
         dialog.innerHTML =
           btn("close", "Fermer") +
-          (variant ? `<p class="tiny muted">${E(variant)}</p>` : "") +
           '<div class="sheet-canvas"><img width="100%" alt="Fiche technique" src="' +
           E(pathUrl(sheet)) +
           '"></div>';
@@ -1484,6 +1481,22 @@ window.runFitness = async function ({
         leave();
         render();
         return;
+      case "complement": {
+        const group=complementCategories[i];
+        if(!group)return;
+        const dialog=document.createElement("dialog");
+        dialog.className="modal workout-times";
+        dialog.innerHTML=`<h3>Choisir une séance ${E(group.name)}</h3><div class="today-complement-modal-options">
+          ${plan().filter(group.matches).map((code)=>{
+            const record=s.logs.filter((h)=>h.code===code).at(-1);
+            return `<button type="button" class="today-complement-option" data-do="detail:${E(code)}"><b>${E(label(code))}</b>
+            <span>${record?"Dernière réalisation : "+E(record.date):"Jamais réalisée"}</span>${icon("chevron")}</button>`;
+          }).join("")}</div><div class="modal-actions">${btn("close","Retour")}</div>`;
+        dialog.onclose=()=>dialog.remove();
+        app.append(dialog);
+        dialog.showModal();
+        return;
+      }
       case "detail":
         leave();
         detail = i;
@@ -1503,6 +1516,30 @@ window.runFitness = async function ({
             return replace(x);
           })
           .catch(report);
+      case "period":
+        openPeriodPicker(i);
+        return;
+      case "periodYear":
+        if (+i >= 2000 && +i <= 2100) openPeriodPicker("overview", +i);
+        return;
+      case "periodMonth":
+        if (!Fit.date(i)) return;
+        $("dialog[data-period-dialog]")?.close();
+        insights.change("oa", i);
+        render();
+        return;
+      case "periodApply": {
+        const input = $("#period-choice");
+        if (!input || !input.reportValidity() || !input.value) return;
+        const raw = input.value;
+        const date = input.type === "number" ? raw + "-01-01" :
+          input.type === "month" ? raw + "-01" : raw;
+        if (!Fit.date(date)) return;
+        $("dialog[data-period-dialog]")?.close();
+        insights.change(i === "history" ? "ha" : "oa", date);
+        render();
+        return;
+      }
       case "insight":
         insights.change(i, j || "");
         render();
@@ -1646,6 +1683,7 @@ window.runFitness = async function ({
         break;
       case "cancel":
         if (confirm("Abandonner ce brouillon ?")) {
+          dismissed = {date:today(),code:s.draft.code};
           guide = "";
           s.draft = null;
           leave();
@@ -1858,6 +1896,13 @@ window.runFitness = async function ({
     },
     { passive: true },
   );
+  app.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const bar = event.target.closest(".duration-bar-col[role=button]");
+    if (!bar) return;
+    event.preventDefault();
+    bar.click();
+  });
   document.addEventListener("click", (e) => {
     try {
       const month = e.target.closest("[data-calendar-month]");
@@ -1885,6 +1930,9 @@ window.runFitness = async function ({
           "programMode",
           "library",
           "insight",
+          "period",
+          "periodApply",
+          "periodMonth",
           "tabToday",
           "tabProgram",
           "tabProgress",

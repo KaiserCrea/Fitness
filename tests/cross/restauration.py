@@ -14,6 +14,7 @@ def capture(page, directory, version, name, selector=None):
     if selector:
         page.locator(selector).screenshot(path=str(target),animations="disabled")
     else:
+        page.evaluate("window.scrollTo(0,0)")
         page.screenshot(path=str(target),animations="disabled")
 
 
@@ -57,6 +58,17 @@ def calendar_geometry(page, year, months=range(1,13), annual=True):
                 assert after["x"]>before["x"] and abs(after["y"]-before["y"])<1,(year,month,i)
             else:
                 assert after["y"]>before["y"],(year,month,i)
+
+
+def home_geometry(page):
+    return page.locator(".today-waiting-screen").evaluate("""screen=>{
+        const gym=screen.querySelector(".today-waiting-gym");
+        const style=getComputedStyle(gym);
+        const box=(item)=>[item.offsetLeft,item.offsetTop,item.offsetWidth,item.offsetHeight];
+        return {size:style.backgroundSize,position:style.backgroundPosition,
+            gym:box(gym), cards:box(screen.querySelector(".cancelled-session-card")),
+            chip:box(screen.querySelector(".waiting-cycle-chip"))};
+    }""")
 
 
 def workout_geometry(page):
@@ -103,9 +115,10 @@ def seed_comparable_week(page, version):
     f_tab(page,"progress")
 
 
-def compare(browser, original, v74, candidate, sculptex, directory):
+def compare(browser, original, v74, v76, candidate, sculptex, directory):
     workout_heights={}
-    for version, path in (("original",original),("v74",v74),("restauration",candidate)):
+    home_layouts={}
+    for version, path in (("original",original),("v74",v74),("v76",v76),("restauration",candidate)):
         with serve(path,sculptex) as (origin,_,_), browser.new_context(
             viewport={"width":390,"height":844}, is_mobile=True,has_touch=True,timezone_id="Europe/Paris"
         ) as ctx:
@@ -122,20 +135,42 @@ def compare(browser, original, v74, candidate, sculptex, directory):
                 f_action(p,"start")
                 assert snapshot(p)["start"]=="2027-01-04"
                 assert not snapshot(p)["draft"] and not snapshot(p)["logs"]
-            # In all three images the cycle is active, G1A is available, and
+            # In every version the cycle is active, G1A is available, and
             # no workout has been started or recorded.
             for tab in ("today","program","progress"):
                 f_tab(p,tab)
                 assert p.locator(".screen").count()==1
                 capture(p,directory,version,tab)
+                if tab=="today" and version in ("original","restauration"):
+                    home_layouts[version]=home_geometry(p)
+            if version!="v74":
+                f_tab(p,"program")
+                mode="data-pmode" if version=="original" else "data-do"
+                prefix="" if version=="original" else "programMode:"
+                p.locator(f'[{mode}="{prefix}groups"]').click()
+                assert p.locator(".group-card").count()>=7
+                capture(p,directory,version,"groupes")
+                p.locator(f'[{mode}="{prefix}manage"]').click()
+                assert p.locator("#backup" if version=="original" else '[data-do="export"]').first.is_visible()
+                capture(p,directory,version,"parametres")
+                p.locator(f'[{mode}="{prefix}sessions"]').click()
             f_tab(p,"history")
             if version=="original":
                 p.locator('[data-hperiod="year"]').click()
-            elif version=="restauration":
+            elif version!="v74":
                 f_action(p,"insight:hp:year")
             # V74 has annual totals only; it is not shown in the annual
             # calendar comparison. All three top-level histories are annual.
             capture(p,directory,version,"history")
+            if version in ("original","restauration"):
+                p.locator("#history-period-picker").click()
+                assert p.locator("#period-choice").input_value()=="2027"
+                capture(p,directory,version,"selecteur-annee")
+                p.locator("#period-choice").fill("2026")
+                p.locator("#period-confirm").click()
+                assert p.locator("#history-period-picker").inner_text()=="2026"
+                p.locator("#history-today").click()
+                assert p.locator("#history-period-picker").inner_text()=="2027"
             if version!="v74":
                 if version=="original":
                     p.locator("[data-calendar-open-year]").click()
@@ -162,10 +197,32 @@ def compare(browser, original, v74, candidate, sculptex, directory):
                 p.locator(".overview-donut").wait_for()
                 f_action(p,"insight:pview:performance")
                 p.locator('[data-do^="insight:pd:"]').first.click()
-                assert p.locator(".performance-chart-svg").count()==2
+                assert p.locator(".performance-chart-svg:visible").count()==1
+                assert p.locator(".performance-chart-svg").count()==3
+                capture(p,directory,version,"courbe-sans-donnees")
                 assert p.locator(".chart-point").count()==0
                 p.go_back()
                 p.locator(".progress-list").wait_for()
+            if version=="restauration":
+                f_tab(p,"progress")
+                f_action(p,"insight:pview:overview")
+                f_action(p,"insight:op:month")
+                p.locator("#overview-period-picker").click()
+                assert p.locator(".overview-month-tile").count()==12
+                p.get_by_role("button",name="Année précédente",exact=True).click()
+                p.get_by_role("button",name="Afficher décembre 2026",exact=True).click()
+                assert not p.locator("dialog[open]").count()
+                assert p.locator("#overview-period-picker").inner_text()=="décembre 2026"
+                p.locator("#overview-today").click()
+                f_action(p,"insight:op:week")
+                p.locator(".duration-bar-col[role=button]").nth(4).press("Enter")
+                assert p.locator("#overview-today").is_visible()
+                p.locator("#overview-today").click()
+                p.locator(".header").first.dispatch_event("pointerdown",{"pointerId":2,"pointerType":"touch","clientX":250,"clientY":80})
+                p.locator(".header").first.dispatch_event("pointerup",{"pointerId":2,"pointerType":"touch","clientX":95,"clientY":80})
+                p.locator('[data-tab="history"].on').wait_for()
+                p.go_back()
+                p.locator('[data-tab="progress"].on').wait_for()
             f_tab(p,"today")
             if version=="original":
                 p.locator("#resume-session").click()
@@ -194,10 +251,20 @@ def compare(browser, original, v74, candidate, sculptex, directory):
                 f_action(p,"cancel")
                 f_tab(p,"program")
                 f_action(p,"detail:G2A")
-                p.locator('img[src*="03_lat_pulldown"]').first.wait_for()
-                p.locator('[data-do$="G2C_EX03_Lat Pulldown.png"]').click()
-                assert p.get_by_text("Fiche originale · variante prise neutre").is_visible()
+                assert not p.locator('[data-do$="G2C_EX03_Lat Pulldown.png"]').count()
+                assert not p.locator('img[src*="03_lat_pulldown"]').count()
+                f_action(p,"back")
+                f_action(p,"detail:G2B")
+                recovered=p.locator('[data-do$="G2A_EX08_Releve de jambes.png"]')
+                assert recovered.count()==1
+                recovered.click()
                 p.locator("dialog img").evaluate("img=>img.decode()")
+                f_action(p,"close")
+                f_tab(p,"program")
+                f_action(p,"detail:G1A")
+                p.locator('[data-do^="sheet:"]').first.click()
+                p.locator("dialog img").evaluate("img=>img.decode()")
+                capture(p,directory,version,"fiche-originale")
                 f_action(p,"close")
             seed_comparable_week(p,version)
             if version != "v74":
@@ -205,11 +272,26 @@ def compare(browser, original, v74, candidate, sculptex, directory):
                 p.locator(".overview-donut").wait_for()
                 assert p.locator(".overview-donut").evaluate("node=>getComputedStyle(node).backgroundImage.startsWith('conic-gradient')")
             capture(p,directory,version,"progress-donnees")
+            if version!="v74":
+                exercise="ex-developpe-incline-avec-halteres"
+                if version=="original":
+                    p.locator('[data-prog-view="performance"]').click()
+                    p.locator(f'[data-progress-id="{exercise}"]').click()
+                    p.locator('[data-detail-period="all"]').click()
+                else:
+                    f_action(p,"insight:pview:performance")
+                    f_action(p,"insight:pd:"+exercise)
+                assert p.locator(".chart-point:visible").count() in (2,4)
+                if version=="restauration":
+                    assert not p.locator(".progress-detail-screen > .header").count()
+                    assert p.locator(".detail-performance-hero h1").is_visible()
+                capture(p,directory,version,"meme-courbe")
+                p.go_back()
             f_tab(p,"history")
             if version=="original":
                 p.locator('[data-hperiod="year"]').click()
                 p.locator("[data-calendar-open-year]").click()
-            elif version=="restauration":
+            elif version!="v74":
                 f_action(p,"insight:hp:year")
                 f_action(p,"insight:cal:year")
             if version!="v74":
@@ -217,10 +299,17 @@ def compare(browser, original, v74, candidate, sculptex, directory):
                 assert p.locator(".annual-day.trained").count()==2
                 capture(p,directory,version,"calendrier-annuel-donnees",".training-calendar")
             capture(p,directory,version,"history-donnees")
+            if version!="v74":
+                capture(p,directory,version,"bilan-hebdomadaire",".weekly-results")
             assert not errors,errors
+    original_home,candidate_home=(home_layouts[v] for v in ("original","restauration"))
+    for name in ("position","size","gym"):
+        assert original_home[name]==candidate_home[name],home_layouts
+    for name in ("cards","chip"):
+        assert all(abs(a-b)<=3 for a,b in zip(original_home[name],candidate_home[name])),home_layouts
     for width in (320,390,430):
         assert workout_heights["restauration"][width]<=workout_heights["original"][width]+25,workout_heights
-    log("Comparaisons à états alignés : cycle actif, zéro séance, historique annuel et G1A ouverte. Grille 7 colonnes validée à 320/390/430 px, dont février 2028.")
+    log("Comparaisons à états alignés : page active, cadrage et cartes mesurés, zéro séance, historique annuel et G1A ouverte. Grille 7 colonnes validée à 320/390/430 px, dont février 2028.")
 
 
 def enter_sets(page, indexes, reps):
@@ -273,11 +362,14 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         assert snapshot(p)==before
         del faults["/Fitness/fitness-insights.js"]
         update(p)
-        p.wait_for_function("async()=>await caches.has('fitness-2027-v76') && !(await caches.has('fitness-2027-v74'))",polling=100)
+        p.wait_for_function("async()=>await caches.has('fitness-2027-v77') && !(await caches.has('fitness-2027-v74'))",polling=100)
         p.wait_for_function("async()=>{const r=await navigator.serviceWorker.getRegistration();return !!r.active&&!r.installing&&!r.waiting}",polling=100)
+        # Inspect the saved draft within its rest window, including on reload.
+        resume_at=datetime.fromtimestamp(before["draft"]["restUntil"]/1000,tz=timezone.utc)
+        p.clock.set_system_time(resume_at-timedelta(seconds=30))
         for _ in range(3):
             p.reload(wait_until="domcontentloaded")
-            if p.evaluate("[...document.scripts].some(s=>s.src.includes('fitness-insights.js?v=76'))"):
+            if p.evaluate("[...document.scripts].some(s=>s.src.includes('fitness-insights.js?v=77'))"):
                 break
             p.wait_for_timeout(500)
         try:
@@ -285,9 +377,7 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         except Exception as exc:
             raise AssertionError((p.locator("body").inner_text()[:750],errors)) from exc
         assert snapshot(p)==before
-        # The installed clock is document-scoped after navigation during an update.
-        started=datetime.fromtimestamp(before["draft"]["startedAt"]/1000,tz=timezone.utc)
-        p.clock.set_system_time(started+timedelta(seconds=30))
+        open_sets(p)
         assert p.locator('[data-field="rep:0:1"]').input_value()=="12"
         p.locator("dialog[data-workout-editor] [data-do='pauseRest']").click()
         p.wait_for_function("async()=>!!(await (await cycleStore()).read()).draft.restPaused",polling=100)
@@ -308,12 +398,12 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         log("V74 → recette : reprise du brouillon et du minuteur, séances et archive identiques, même origine et mêmes bases.")
         f_tab(p,"progress")
         p.locator(".overview-donut").wait_for()
-        metric=p.locator(".overview-metric").filter(has_text="Progression globale")
+        metric=p.locator(".overview-metric").last
         assert metric.locator("b").inner_text()=="+17,5 %"
         f_action(p,"insight:pview:performance")
         exercise=after["logs"][0]["exercises"][0]["id"]
         f_action(p,"insight:pd:"+exercise)
-        assert p.locator(".chart-point").count()==4
+        assert p.locator(".chart-point:visible").count()==2
         capture(p,directory,"restauration","courbes-charge-repetitions")
         f_action(p,"insight:ps:stats")
         p.get_by_text("Séances comparables",exact=True).wait_for()
@@ -321,7 +411,7 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         assert p.locator(".last-row").count()==2
         f_tab(p,"history")
         f_action(p,"insight:hp:week")
-        rate=p.locator(".history-grid .metric").filter(has=p.get_by_text("Assiduité",exact=True))
+        rate=p.locator("[data-weekly-objective]")
         assert rate.locator("b").inner_text()=="100 %"
         p.locator('[data-do="insight:day:2027-01-05"]').click()
         session_id=after["logs"][-1]["sessionId"]
@@ -366,12 +456,12 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
 
 if __name__=="__main__":
     cli=ArgumentParser()
-    for arg in ("original","v74","candidate","sculptex"):
+    for arg in ("original","v74","v76","candidate","sculptex"):
         cli.add_argument("--"+arg,type=Path,required=True)
     cli.add_argument("--captures",type=Path)
     args=cli.parse_args()
     if args.captures: args.captures.mkdir(parents=True,exist_ok=True)
     with sync_playwright() as pw:
         with pw.chromium.launch(executable_path="/usr/bin/chromium",args=["--no-sandbox"]) as browser:
-            compare(browser,args.original.resolve(),args.v74.resolve(),args.candidate.resolve(),args.sculptex.resolve(),args.captures)
+            compare(browser,args.original.resolve(),args.v74.resolve(),args.v76.resolve(),args.candidate.resolve(),args.sculptex.resolve(),args.captures)
             upgrade_recipe(browser,args.v74.resolve(),args.candidate.resolve(),args.sculptex.resolve(),args.captures)
