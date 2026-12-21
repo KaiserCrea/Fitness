@@ -32,8 +32,10 @@ def run(browser,fitness,sculptex):
         ctx.set_offline(False)
         close_sets(p)
         f_action(p,"finish")
+        p.locator('[data-tab="history"].on').wait_for()
 
         go_day(p,"2027-01-11")
+        f_tab(p,"today")
         f_action(p,"detail:ATHLÉTIQUE B")
         f_action(p,"begin:ATHLÉTIQUE B")
         f_action(p,"guide:B")
