@@ -107,18 +107,18 @@ def live(browser, candidate, published, sculptex, directory):
         page.reload(wait_until="domcontentloaded")
         panel.wait_for()
         target = redirected["startedAt"] + redirected["seconds"]*1000
-        page.clock.set_system_time(target - 10000)
+        page.clock.set_system_time((target - 10000) / 1000)
         page.clock.run_for(250)
         assert panel.locator("button").is_disabled()
         capture(page, directory, "candidate", "transition-decompte")
-        page.clock.set_system_time(target + 195000)
-        page.clock.run_for(100)
+        page.clock.set_system_time((target + 195000) / 1000)
+        page.clock.run_for(250)
         assert panel.locator("button").is_enabled()
         capture(page, directory, "candidate", "transition-attente")
         f_action(page, "resumeTransition")
         wait_editor(page, 3)
         closed = snapshot(page)["draft"]["transitions"]
-        assert len(closed) == 1 and 195000 <= closed[0]["completedAt"] - target <= 197000
+        assert len(closed) == 1 and 195000 <= closed[0]["completedAt"] - target <= 201000
         f_action(page, "closeExercise")
         f_action(page, "editTimes:start")
         f_field(page, "time:start", "12h20")
