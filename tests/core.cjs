@@ -17,6 +17,7 @@ for (const name of [
   "cardio-session-2027",
   "cycle",
   "sync",
+  "fitness-usage",
   "storage",
   "references-2027",
 ])
@@ -642,7 +643,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v78"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v79"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -808,7 +809,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v78"></script>'
+          ? '<script src="./app.js?v=2027-v79"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -849,7 +850,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v78"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v79"));
   },
 );
 

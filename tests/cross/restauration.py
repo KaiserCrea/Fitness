@@ -362,14 +362,14 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         assert snapshot(p)==before
         del faults["/Fitness/fitness-insights.js"]
         update(p)
-        p.wait_for_function("async()=>await caches.has('fitness-2027-v78') && !(await caches.has('fitness-2027-v74'))",polling=100)
+        p.wait_for_function("async()=>await caches.has('fitness-2027-v79') && !(await caches.has('fitness-2027-v74'))",polling=100)
         p.wait_for_function("async()=>{const r=await navigator.serviceWorker.getRegistration();return !!r.active&&!r.installing&&!r.waiting}",polling=100)
         # Inspect the saved draft within its rest window, including on reload.
         resume_at=datetime.fromtimestamp(before["draft"]["restUntil"]/1000,tz=timezone.utc)
         p.clock.set_system_time(resume_at-timedelta(seconds=30))
         for _ in range(3):
             p.reload(wait_until="domcontentloaded")
-            if p.evaluate("[...document.scripts].some(s=>s.src.includes('fitness-insights.js?v=78'))"):
+            if p.evaluate("[...document.scripts].some(s=>s.src.includes('fitness-insights.js?v=79'))"):
                 break
             p.wait_for_timeout(500)
         try:

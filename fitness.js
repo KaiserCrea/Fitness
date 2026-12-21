@@ -259,44 +259,55 @@ window.runFitness = async function ({
     attendre_recuperation:
       "Hausse possible : attendre une meilleure récupération",
   };
-  const metrics = {
-    fatigue_1_5: "Fatigue /5",
-    sleep_h: "Sommeil (h)",
-    soreness_1_5: "Courbatures /5",
-    readiness_1_5: "Disponibilité /5",
-  };
-  function check() {
-    const x = s.checks.find((c) => c.date === today());
-    return (
-      btn("back", "Retour") +
-      card(
-        "<h3>Bilan du jour</h3>Récupération sportive." +
-          grid(
-            Object.entries(metrics)
-              .map(([k, t]) => field(t, k, x?.recovery[k]))
-              .join(""),
-          ) +
-          field("Sensations et objectifs", "notes", x?.notes, "text") +
-          btn("saveCheck", "Enregistrer", true),
-      ) +
-      s.checks
-        .slice()
-        .reverse()
-        .map((c) =>
-          card(
-            E(
-              c.date +
-                " · " +
-                Object.entries(c.recovery)
-                  .map(([k, v]) => metrics[k] + " " + v)
-                  .join(" · ") +
-                " " +
-                c.notes,
-            ),
-          ),
-        )
-        .join("")
-    );
+  let sleepStart = null;
+  function sleepForm(date, starting) {
+    const night = s.sleep?.[date];
+    const previous = s.checks.find((row) => row.date === date)?.recovery?.sleep_h;
+    const duration = night?.minutes ?? (Number.isFinite(previous) && Number.isInteger(previous * 4) ?
+      previous * 60 : null);
+    return `<div class="modal"><h3>Sommeil</h3>${starting ? "<p>Saisie facultative de la nuit précédente.</p>" : ""}
+      <label class="field">Date du réveil<input type="date" data-field="sleepDate" max="${E(today())}"
+        value="${E(date)}" ${starting ? "readonly" : ""}></label>
+      <label class="field" for="sleep-minutes">Durée (minutes)</label>
+      <div class="sleep-step">
+        <button type="button" class="btn ghost" data-do="sleepStep:-15" aria-label="Retirer 15 minutes">−15</button>
+        <input id="sleep-minutes" type="number" inputmode="numeric" min="0" max="1440" step="15"
+          data-field="sleepMinutes" value="${E(duration)}" aria-label="Durée du sommeil en minutes">
+        <button type="button" class="btn ghost" data-do="sleepStep:15" aria-label="Ajouter 15 minutes">+15</button>
+      </div>
+      <div class="tiny muted" id="sleep-label">${duration === null ? "" : sleepLength(duration)}</div>
+      <label class="field">Qualité<select data-field="sleepQuality">
+        <option value="">Non renseignée</option>${FitnessUsage.qualities.map((quality) =>
+          `<option value="${quality}" ${quality === night?.quality ? "selected" : ""}>${quality}</option>`).join("")}</select></label>
+      <div class="modal-actions">${starting ? btn("skipSleep", "Passer") : btn("close", "Annuler")}
+        ${btn("saveSleep", starting ? "Enregistrer et commencer" : "Enregistrer", true)}</div></div>`;
+  }
+  const sleepLength = (minutes) =>
+    Math.floor(minutes / 60) + " h " + String(minutes % 60).padStart(2, "0");
+  function openSleep(plan = null) {
+    sleepStart = plan;
+    openOverlay("sleep", sleepForm(today(), Boolean(plan)));
+  }
+  function applySleep() {
+    const date = value("sleepDate");
+    const duration = number("sleepMinutes");
+    const quality = value("sleepQuality");
+    if (!Fit.date(date) || date > today()) throw Error("Choisissez une date de réveil valide.");
+    if (duration !== null && (!Number.isInteger(duration) || duration % 15 || duration < 0 || duration > 1440))
+      throw Error("Indiquez une durée par tranches de 15 minutes, entre 0 et 24 h.");
+    if (quality && !FitnessUsage.qualities.includes(quality)) throw Error("Qualité du sommeil invalide.");
+    if (duration === null && !quality && !s.sleep?.[date]) return;
+    if (duration === null && !quality) delete s.sleep[date];
+    else (s.sleep ??= {})[date] = { ...(duration === null ? {} : {minutes: duration}), ...(quality ? {quality} : {}) };
+    // Preserve independent historical assessments and the existing V1 sleep projection.
+    if (duration !== null) {
+      let check = s.checks.find((row) => row.date === date);
+      if (!check) {
+        check = { date, measures: {}, recovery: {}, notes: "" };
+        s.checks.push(check);
+      }
+      check.recovery.sleep_h = duration / 60;
+    }
   }
   function program() {
     const p = plan();
@@ -322,7 +333,7 @@ window.runFitness = async function ({
             (s.start
               ? `<p>Départ le ${E(s.start)}.</p>`
               : btn("tabToday", "Choisir le lundi de départ")) +
-            btn("check", "Bilan sportif") +
+            btn("check", "Sommeil") +
             (s.start ? btn("free", "Séance libre") : "") +
             btn(
               "voice",
@@ -681,7 +692,7 @@ window.runFitness = async function ({
       instructions="Vérifiez la date du téléphone.";
     } else if(currentWeek>12) {
       heading="Cycle terminé";
-      action=btn("check","Bilan final",true);
+      action=btn("check","Sommeil",true);
     } else if(finished) {
       heading="Séance terminée";
       instructions=label(code)+" · Enregistrée dans l’historique";
@@ -717,10 +728,9 @@ window.runFitness = async function ({
   function scheduleView() {
     if(!s.start)return card(`<p>${s.archive.history.length} séances archivées · ${s.visits.length} visites importées</p>`)+controls();
     if(week()<0||week()>12)return "";
-    return ([0,1,5,9].includes(week())?card(btn("check",week()<=1?"Bilan initial":"Bilan à "+(week()-1)+" semaines")):"")+
-      complementarySelector()+
+    return complementarySelector()+
       card(plan().map((c,i)=>`<p>${["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"][i]} · ${c?btn("detail:"+c,label(c)+(s.logs.some((h)=>h.week===week()&&h.code===c)?" ✓":"")):"Repos"}</p>`).join(""))+
-      btn("check","Bilan sportif")+btn("free","Séance libre");
+      btn("check","Sommeil")+btn("free","Séance libre");
   }
 
   const levels = Object.fromEntries(A.difficulty.map((x) => [x, x]));
@@ -1071,7 +1081,7 @@ window.runFitness = async function ({
               : performanceDetail
                 ? "progress-detail-screen"
                 : "progress-screen";
-    const sessionPreview = detail && detail !== "freePlan" && detail !== "free" && detail !== "check";
+    const sessionPreview = detail && detail !== "freePlan" && detail !== "free";
     let headerMarkup = waiting || performanceDetail || sessionPreview || (active && guide)
       ? ""
       : header(
@@ -1115,9 +1125,7 @@ window.runFitness = async function ({
         ? freePlanEditor()
         : detail === "free"
           ? chooseFree()
-          : detail === "check"
-            ? check()
-            : detail
+          : detail
               ? preview(detail)
               : active
                 ? guide
@@ -1359,12 +1367,12 @@ window.runFitness = async function ({
       "text/csv;charset=utf-8",
     );
   }
-  function start(code, preset) {
+  function start(code, preset, freeId) {
     if (!canStart(code)) throw Error("Séance indisponible");
     const k = code.at(-1);
     const h =
       code === "LIBRE"
-        ? S.start(code, Date.now(), preset?.ids[0] || value("freeExercise"))
+        ? S.start(code, Date.now(), preset?.ids[0] || freeId)
         : engine.createDraft(code)
           ? S.start(code)
           : {
@@ -1438,26 +1446,6 @@ window.runFitness = async function ({
     leave();
     tab = "history";
   }
-  function saveCheck() {
-    const x = {
-      date: today(),
-      measures: s.checks.find((c) => c.date === today())?.measures || {},
-      recovery: {},
-      notes: value("notes"),
-    };
-    for (const k in metrics) {
-      const v = number(k);
-      if (v === null) continue;
-      if (k.endsWith("_5")) integer(v, 5);
-      if (v < 0 || v > (k === "sleep_h" ? 24 : 400))
-        throw Error("Mesure invalide");
-      x.recovery[k] = v;
-    }
-    s.checks = s.checks.filter((c) => c.date !== x.date).concat(x);
-    leave();
-    tab = "progress";
-  }
-
   async function replace(next) {
     if (!next.start && next.calendar !== "civil-monday")
       next = { ...next, calendar: "civil-monday" };
@@ -1890,8 +1878,8 @@ window.runFitness = async function ({
       case "openPlan": {
         const preset = (s.freePlans || []).find((x) => x.id === i);
         if (!preset) throw Error("Séance éphémère inconnue.");
-        start("LIBRE", preset);
-        break;
+        openSleep({ code: "LIBRE", preset });
+        return;
       }
       case "savePlan": {
         const ids = all("[data-plan-exercise]:checked").map((el) => el.value);
@@ -1932,12 +1920,27 @@ window.runFitness = async function ({
         break;
       }
       case "check":
-        detail = "check";
-        render();
+        openSleep();
         return;
-      case "saveCheck":
-        saveCheck();
+      case "sleepStep": {
+        const input = $("#sleep-minutes");
+        const initial = Math.round((number("sleepMinutes") ?? 0) / 15) * 15;
+        input.value = Math.max(0, Math.min(1440, initial + +i));
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
+      case "saveSleep":
+      case "skipSleep": {
+        const plan = sleepStart;
+        const dialog = $('dialog[data-overlay="sleep"]');
+        if (!dialog?.open || (plan && !canStart(plan.code))) return;
+        if (a === "saveSleep") applySleep();
+        if (plan) start(plan.code, plan.preset, plan.freeId);
+        sleepStart = null;
+        rememberNavigation();
+        dialog.close();
         break;
+      }
       case "addFree": {
         const id = value("freeExercise");
         if (h.code !== "LIBRE" || h.exercises.some((e) => e.id === id)) return;
@@ -1945,8 +1948,8 @@ window.runFitness = async function ({
         break;
       }
       case "begin":
-        start(i);
-        break;
+        if (canStart(i)) openSleep({ code: i, freeId: i === "LIBRE" ? value("freeExercise") : undefined });
+        return;
       case "cancel":
         if (hasWork(h) || h.reportedStart || h.reportedEnd ||
             h.exercises.some((e) => e.sets.some((set) => set.input))) {
@@ -2053,10 +2056,9 @@ window.runFitness = async function ({
         }
         return;
     }
-    const publish = ["finish", "finishConfirmed", "start", "saveCheck"].includes(a);
+    const publish = ["finish", "finishConfirmed", "start", "saveSleep"].includes(a);
     const checkpoint = [
-      "begin",
-      "openPlan",
+      "skipSleep",
       "savePlan",
       "deletePlan",
       "recordExercise",
@@ -2252,6 +2254,11 @@ window.runFitness = async function ({
     if (committing) return;
     const el = ev.target,
       k = el.dataset.field;
+    if (k === "sleepDate") {
+      const dialog = $('dialog[data-overlay="sleep"]');
+      if (!sleepStart && Fit.date(el.value) && el.value <= today()) dialog.innerHTML = sleepForm(el.value, false);
+      return;
+    }
     if (el.dataset.insightDate) {
       const before = navState();
       if (el.type !== "date" || Fit.date(el.value))
@@ -2279,8 +2286,12 @@ window.runFitness = async function ({
   });
   app.addEventListener("input", (ev) => {
     if (committing) return;
-    const el = ev.target,
-      [kind, i, j] = (el.dataset.field || "").split(":");
+    const el = ev.target;
+    if (el.dataset.field === "sleepMinutes") {
+      $("#sleep-label").textContent = el.value === "" ? "" : sleepLength(Number(el.value));
+      return;
+    }
+    const [kind, i, j] = (el.dataset.field || "").split(":");
     if (!s.draft?.exercises[i]) return;
     if (kind === "load") {
       for (const set of s.draft.exercises[i].sets) (set.input ??= {}).kg = el.value;
