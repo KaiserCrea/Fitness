@@ -283,6 +283,14 @@ function verifyCycle(s) {
       )
         fail();
       if (!plan || plan.length !== h.exercises.length) fail();
+      if (h.transitions !== undefined && !FitnessUsage.validTransitions(h)) fail();
+      if (h.durations !== undefined) {
+        try {
+          const expected = FitnessUsage.durations(h);
+          if (h === s.draft || !h.transitions || Object.keys(expected).some((k) =>
+            h.durations?.[k] !== expected[k])) fail();
+        } catch (_) { fail(); }
+      }
       h.exercises.forEach((e, i) => {
         if (
           !e ||
@@ -302,6 +310,7 @@ function verifyCycle(s) {
           (e.result !== undefined && !["Réussi", "Échoué"].includes(e.result))
         )
           fail();
+        if (e.attempt !== undefined && !FitnessUsage.validAttempt(e.attempt, e)) fail();
         for (const x of e.sets)
           if (
             !x ||
@@ -317,6 +326,16 @@ function verifyCycle(s) {
     }
     if (h !== s.draft && !hasWork(h)) fail();
   }
+  if (s.loadSteps !== undefined && (!s.loadSteps || typeof s.loadSteps !== "object" ||
+    Array.isArray(s.loadSteps) || Object.values(s.loadSteps).some((v) =>
+      !Number.isFinite(v) || v <= 0))) fail();
+  if (s.sleep !== undefined && (!s.sleep || typeof s.sleep !== "object" ||
+    Array.isArray(s.sleep) || Object.entries(s.sleep).some(([date, night]) =>
+      !Fit.date(date) || !night ||
+      (night.minutes !== undefined && (!Number.isInteger(night.minutes) || night.minutes < 0 ||
+        night.minutes > 1440 || night.minutes % 15)) ||
+      (night.quality !== undefined && !FitnessUsage.qualities.includes(night.quality)) ||
+      (night.minutes === undefined && night.quality === undefined)))) fail();
   for (const x of s.checks)
     if (
       !Fit.date(x.date) ||

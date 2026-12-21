@@ -11,13 +11,13 @@ const FitnessReferences = (() => {
   }
 
   function historical(archive, exercise, entry) {
-    if (exercise.loadBasis === "bodyweight") return { level: "poids_du_corps" };
+    const bodyweight = exercise.loadBasis === "bodyweight";
     if (
       !entry?.catalogMatch ||
       exercise.loadBasis !== entry.loadBasis ||
       exercise.conditions
     )
-      return { level: "a_calibrer" };
+      return { level: bodyweight ? "poids_du_corps" : "a_calibrer" };
     const rows = [...archive.history].sort(
       (a, b) =>
         b.date.localeCompare(a.date) ||
@@ -28,13 +28,13 @@ const FitnessReferences = (() => {
         if (
           set.id !== exercise.id ||
           !["Réussi", "Échoué"].includes(set.status) ||
-          !set.setReps?.some((r) => Number(r) > 0) ||
+          !Array.isArray(set.setReps) || !set.setReps.some((r) => Number.isInteger(r) && r >= 0) ||
           set.equipment ||
           (set.loadBasis && set.loadBasis !== exercise.loadBasis)
         )
           continue;
         const kg = kilograms(set.actual, exercise.loadBasis);
-        if (!kg) continue;
+        if (!kg && !bodyweight) continue;
         const confirmed =
           set.loadBasis === exercise.loadBasis &&
           set.perSide === exercise.perSide &&
@@ -42,13 +42,15 @@ const FitnessReferences = (() => {
           set.target === exercise.target &&
           set.setReps.length === exercise.sets.length;
         return {
-          level: confirmed ? "fiable" : "indicative",
-          kg,
+          level: bodyweight ? "poids_du_corps" : confirmed ? "fiable" : "indicative",
+          kg: bodyweight ? 0 : kg,
+          reps: set.setReps.map((rep) => Number.isInteger(rep) && rep >= 0 && rep <= 999 ? rep : null),
           date: session.date,
           source: "serie",
         };
       }
     }
+    if (bodyweight) return { level: "poids_du_corps" };
     const params = archive.params?.[exercise.id];
     for (const [source, value] of [
       ["mémoire historique", archive.sharedProgress?.[exercise.id]?.charge],

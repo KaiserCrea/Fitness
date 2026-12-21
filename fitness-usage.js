@@ -1,0 +1,180 @@
+"use strict";
+
+const FitnessUsage = (() => {
+  const qualities = ["Mauvaise", "Moyenne", "Bonne", "Excellente"];
+  const minimum = (e) => Number(e.target.split(/[–-]/)[0]);
+  const maximum = (e) => Number(e.target.split(/[–-]/)[1]);
+  const repsPresent = (value) => Number.isInteger(value) && value >= 0 && value <= 999;
+  const validLoad = (value, e) => value === null ||
+    (Number.isFinite(value) && (e.loadBasis === "bodyweight" ? value === 0 : value > 0));
+  const uniformLoad = (sets) =>
+    sets.length && sets.every((set) => set.load === sets[0].load) ? sets[0].load : null;
+  const profile = (e) => JSON.stringify([e.id, e.loadBasis, e.conditions || ""]);
+  const protocol = (e) => JSON.stringify([profile(e), e.target, e.restSeconds, e.perSide, e.sets.length]);
+  const allRecorded = (e) => e.sets.every((set) => !set.skipped && repsPresent(set.reps));
+
+  function seed(e, rows, historical) {
+    const matches = rows.filter((row) => protocol(row) === protocol(e) &&
+      row.sets.some((set) => !set.skipped && repsPresent(set.reps)))
+      .sort((a, b) => a.finishedAt - b.finishedAt);
+    const latest = matches.at(-1);
+    const planned = [...matches].reverse().find((row) => row.attempt?.next)?.attempt.next;
+    const source = latest ? "séance" : historical?.date ? "archive" : historical?.kg ? "repère" : "";
+    const load = e.loadBasis === "bodyweight" ? 0 :
+      (latest ? uniformLoad(latest.sets.filter((set) => repsPresent(set.reps))) : historical?.kg) ?? null;
+    const archivedReps = historical?.reps;
+    const actual = latest?.sets.map((set) => set.reps) || archivedReps || [];
+    const objective = planned?.objective || {
+      load,
+      reps: actual.length === e.sets.length && actual.every(repsPresent)
+        ? Math.max(minimum(e), Math.min(maximum(e), Math.min(...actual))) : minimum(e),
+    };
+    const suggested = planned && !planned.awaitingLoad;
+    return {
+      source,
+      date: latest?.date || historical?.date,
+      code: latest?.code,
+      last: actual,
+      load,
+      latestSets: latest?.sets,
+      objective,
+      proposal: {
+        load: suggested ? planned.load : load,
+        reps: suggested ? planned.reps :
+          e.sets.map((_, i) => repsPresent(actual[i]) ? actual[i] : null),
+      },
+      awaitingLoad: planned?.awaitingLoad === true,
+      indicative: !latest && historical?.level === "indicative",
+    };
+  }
+
+  function assess(e, objective, increment) {
+    const load = uniformLoad(e.sets);
+    const recorded = e.sets.map((set) => set.reps);
+    const next = (goal, values, weight = goal.load, awaitingLoad = false) => ({
+      objective: goal, reps: values, load: weight, awaitingLoad,
+    });
+    const targetValues = (goal) => e.sets.map(() => goal);
+    const result = (status, proposal) => ({ objective, status, next: proposal });
+    if (!allRecorded(e) || load === null)
+      return result("partiel", next(objective, recorded, objective.load));
+    if (objective.load === null || load > objective.load) {
+      const goal = { load, reps: minimum(e) };
+      return result(objective.load === null ? "initiale" : "recalibrage", next(goal, recorded));
+    }
+    const lowest = Math.min(...recorded);
+    if (load !== objective.load || lowest < objective.reps)
+      return result("non_atteint", next(objective, recorded, load));
+    if (lowest >= maximum(e) && e.loadBasis !== "bodyweight") {
+      const higher = Number.isFinite(increment) && increment > 0
+        ? Math.round((load + increment) * 1000) / 1000 : null;
+      if (higher > load) {
+        const goal = { load: higher, reps: minimum(e) };
+        return result("atteint", next(goal, targetValues(goal.reps)));
+      }
+      return result("atteint", next({load, reps: maximum(e)}, recorded, load, true));
+    }
+    const goal = { load, reps: Math.min(maximum(e), lowest + 1) };
+    return result("atteint", next(goal, targetValues(goal.reps)));
+  }
+
+  function transitionSeconds(from, to) {
+    const group = FitnessInsights.groupOf;
+    return group(to) !== "Abdos" && group(from) === group(to) ? 120 : 90;
+  }
+
+  const pending = (h) => h?.transitions?.at(-1)?.completedAt === null
+    ? h.transitions.at(-1) : null;
+  const remainingExercise = (e) => !e.attempt && !e.result &&
+    !e.sets.every((set) => set.skipped || repsPresent(set.reps));
+
+  function selectNext(h, from) {
+    const candidates = h.exercises.map((e, i) => i !== from && remainingExercise(e) ? i : -1)
+      .filter((i) => i >= 0);
+    return candidates.find((i) => i > from) ?? candidates[0] ?? null;
+  }
+
+  function redirect(h, to) {
+    const active = pending(h);
+    if (!active) return;
+    if (to === null) {
+      active.abandoned = true;
+      return;
+    }
+    active.to = to;
+    active.abandoned = false;
+    active.seconds = transitionSeconds(h.exercises[active.from], h.exercises[to]);
+  }
+
+  function startTransition(h, from, now) {
+    const to = selectNext(h, from);
+    if (to === null || pending(h)) return;
+    (h.transitions ??= []).push({
+      from, to, seconds: transitionSeconds(h.exercises[from], h.exercises[to]),
+      startedAt: now, completedAt: null, abandoned: false,
+    });
+  }
+
+  function countdown(active, now) {
+    const delta = now - active.startedAt - active.seconds * 1000;
+    return { ready: !active.abandoned && delta >= 0, milliseconds: delta };
+  }
+
+  function resume(h, now) {
+    const active = pending(h);
+    if (!active || !countdown(active, now).ready) return null;
+    active.completedAt = now;
+    return active.to;
+  }
+
+  function durations(h, end = h.finishedAt) {
+    const timestamp = (time, fallback) => {
+      if (!time) return fallback;
+      const date = new Date(fallback);
+      const [hour, minute] = time.split(":").map(Number);
+      return date.setHours(hour, minute, 0, 0);
+    };
+    const start = timestamp(h.reportedStart, h.startedAt);
+    const stop = timestamp(h.reportedEnd, end);
+    const waiting = (h.transitions || []).reduce((sum, item) =>
+      sum + (item.completedAt === null ? 0 : item.completedAt - item.startedAt - item.seconds * 1000), 0);
+    const total = stop - start;
+    if (!Number.isFinite(total) || waiting < 0 || total < waiting || stop < start)
+      throw Error("Horaires incompatibles avec l’attente mesurée. Corrigez le début et la fin.");
+    return { total, waiting, effective: total - waiting };
+  }
+
+  function validAttempt(attempt, e) {
+    if (!attempt) return false;
+    const validObjective = (goal) => goal && Number.isInteger(goal.reps) &&
+      goal.reps >= minimum(e) && goal.reps <= maximum(e) && validLoad(goal.load, e);
+    return ["partiel", "initiale", "recalibrage", "atteint", "non_atteint"].includes(attempt.status) &&
+      validObjective(attempt.objective) && validObjective(attempt.next?.objective) &&
+      validLoad(attempt.next.load, e) && Array.isArray(attempt.next.reps) &&
+      attempt.next.reps.length === e.sets.length &&
+      attempt.next.reps.every((rep) => rep === null || repsPresent(rep)) &&
+      typeof attempt.next.awaitingLoad === "boolean";
+  }
+
+  function validTransitions(h) {
+    if (!Array.isArray(h.transitions) || h.cardio) return false;
+    const origins = new Set();
+    let previousEnd = h.startedAt;
+    return h.transitions.every((t, i) => {
+      if (!t || !Number.isInteger(t.from) || !Number.isInteger(t.to) ||
+          t.from === t.to || !h.exercises[t.from] || !h.exercises[t.to] ||
+          origins.has(t.from) || t.seconds !== transitionSeconds(h.exercises[t.from], h.exercises[t.to]) ||
+          !Number.isFinite(t.startedAt) || t.startedAt < previousEnd || typeof t.abandoned !== "boolean")
+        return false;
+      origins.add(t.from);
+      if (t.completedAt === null) return i === h.transitions.length - 1;
+      previousEnd = t.completedAt;
+      return !t.abandoned && Number.isFinite(t.completedAt) &&
+        t.completedAt >= t.startedAt + t.seconds * 1000;
+    });
+  }
+
+  return { qualities, minimum, maximum, uniformLoad, profile, protocol, allRecorded,
+    seed, assess, transitionSeconds, pending, selectNext, redirect, startTransition,
+    countdown, resume, durations, validAttempt, validTransitions };
+})();
