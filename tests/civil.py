@@ -17,6 +17,8 @@ with sync_playwright() as pw:
         page.goto("http://127.0.0.1:8282/")
         def action(name):
             page.locator(f'[data-do="{name}"]').first.click()
+            if name=="finish" and page.locator('[data-do="finishConfirmed"]').count():
+                page.locator('[data-do="finishConfirmed"]').click()
         def tab(name):
             page.locator(f'[data-tab="{name}"]').click()
         def input_field(name, value):
@@ -28,10 +30,10 @@ with sync_playwright() as pw:
             action("detail:" + code)
             action("begin:" + code)
             action("exercise:0")
-            input_field("rep:0:0", 10)
-            input_field("kg:0:0", 20)
-            action("set:0:0")
-            action("closeExercise")
+            input_field("load:0", 20)
+            for i in range(page.locator("[data-set-reps]").count()):
+                input_field(f"rep:0:{i}", 10 if i==0 else 0)
+            action("recordExercise:0")
             action("finish")
             page.locator("[data-tab=history].on").wait_for()
         def load():
@@ -61,10 +63,10 @@ with sync_playwright() as pw:
         action("begin:LIBRE")
         action("addFree")
         action("exercise:0")
-        input_field("rep:0:0", 9)
-        input_field("kg:0:0", 18)
-        action("set:0:0")
-        action("closeExercise")
+        input_field("load:0", 18)
+        for i in range(page.locator("[data-set-reps]").count()):
+            input_field(f"rep:0:{i}", 9 if i==0 else 0)
+        action("recordExercise:0")
         action("finish")
         page.get_by_text("Séance libre", exact=False).first.wait_for()
         tab("progress")

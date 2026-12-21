@@ -9,6 +9,9 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  p.on('dialog',lambda d:(dialogs.append(d.message),print(d.message),d.accept()))
  p.goto('http://127.0.0.1:8282/')
  def click(k):p.locator('[data-do="'+k+'"]').first.click();p.wait_for_timeout(120)
+ def finish():
+  click("finish")
+  if p.locator('[data-do=finishConfirmed]').count(): click("finishConfirmed")
  def tab(k):p.locator('[data-tab="'+k+'"]').click()
  def enter(k,v):p.locator('[data-field="'+k+'"]').fill(str(v))
  def export():
@@ -35,18 +38,19 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  click('start');tab('program');p.screenshot(path=tmp+'/program.png')
  click('detail:G1A');click('begin:G1A');click('finish')
  assert 'Aucun exercice enregistré' in dialogs
- click('exercise:0');enter('rep:0:0',10);enter('kg:0:0',20);click('set:0:0')
+ click('exercise:0');enter('rep:0:0',10);enter('load:0',20)
  p.reload();p.wait_for_timeout(350)
- click('exercise:0')
+ p.locator('dialog[data-workout-editor][open]').wait_for()
  assert p.locator('[data-field="rep:0:0"]').input_value()=='10'
+ assert p.locator('[data-field="load:0"]').input_value()=='20'
  for j in range(1,4):
-  enter('rep:0:'+str(j),12);enter('kg:0:'+str(j),20);click('set:0:'+str(j))
- click('closeExercise');click('finish')
+  enter('rep:0:'+str(j),12)
+ click('recordExercise:0');finish()
  tab('progress');assert 'Référence initiale' in p.locator('body').inner_text()
  tab('history');before=export();assert len(before['logs'])==1
  tab('program');click('detail:ATHLÉTIQUE A');click('begin:ATHLÉTIQUE A')
  enter('param:seconds',1);click('run');p.wait_for_timeout(1400);p.select_option('[data-field=difficulty]','Modéré');click('result')
- click('guide:A');click('voice');click('play');click('next');click('endGuide');click('guide:M');click('play');click('next');click('endGuide');click('finish')
+ click('guide:A');p.locator('[data-field=guideVoice]').check();click('play');click('next');click('endGuide');click('guide:M');click('play');click('next');click('endGuide');finish()
  assert '2' in p.locator('body').inner_text()
  p.locator('#import').set_input_files(tmp+'/copy.json');p.wait_for_timeout(600);tab('history');assert export()==before
  click('rollback');p.wait_for_timeout(600);tab('history');assert len(export()['logs'])==2

@@ -68,6 +68,10 @@ def records(page, key):
 
 def f_action(p, a):
     p.locator(f'[data-do="{a}"]').first.click()
+    if a in ("finish","cancel"):
+        button=p.locator(f'[data-do="{a}Confirmed"]')
+        if button.count():
+            button.click()
 
 def f_tab(p, a):
     p.locator(f'[data-tab="{a}"]').click()
@@ -93,17 +97,32 @@ def close_sets(page):
         dialog.wait_for(state="hidden")
 
 
+def record_sets(p, values, load, index=0):
+    """Use the visible form, including the per-series V74 form during upgrade tests."""
+    open_sets(p,index)
+    fields=p.locator(f'[data-field^="rep:{index}:"]')
+    if p.locator(f'[data-do="recordExercise:{index}"]').count():
+        common=p.locator(f'[data-field="load:{index}"]')
+        if common.count():
+            common.fill(str(load))
+        for i in range(fields.count()):
+            f_field(p,f"rep:{index}:{i}",values[i] if i<len(values) else 0)
+        f_action(p,f"recordExercise:{index}")
+        p.locator("dialog[data-workout-editor][open]").wait_for(state="hidden")
+    else:
+        for i,reps in enumerate(values):
+            f_field(p,f"rep:{index}:{i}",reps)
+            f_field(p,f"kg:{index}:{i}",load)
+            f_action(p,f"set:{index}:{i}")
+            p.locator(f'[data-do="set:{index}:{i}"]').get_by_text("Modifier").wait_for()
+        close_sets(p)
+
+
 def f_session(p, code, reps, load, n=4):
     f_tab(p,"today")
     f_action(p,"detail:"+code)
     f_action(p,"begin:"+code)
-    open_sets(p)
-    for i in range(n):
-        f_field(p,f"rep:0:{i}",reps)
-        f_field(p,f"kg:0:{i}",load)
-        f_action(p,f"set:0:{i}")
-        p.locator(f'[data-do="set:0:{i}"]').get_by_text("Modifier").wait_for()
-    close_sets(p)
+    record_sets(p,[reps]*n,load)
     f_action(p,"finish")
     p.locator('[data-tab=history].on').wait_for()
 

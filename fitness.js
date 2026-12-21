@@ -8,7 +8,8 @@ window.runFitness = async function ({
   pathUrl,
   icon,
   groupLabel,
-  bindSheetDoubleTapZoom,
+  prepareSheetLayout,
+  openFullscreenSheet,
   localISODate: today,
   backupChecksum,
   validateBackup,
@@ -79,6 +80,8 @@ window.runFitness = async function ({
     programMode = "sessions",
     libraryGroup = "",
     exerciseOpen = -1,
+    requestedStatus = "Réussi",
+    editorInputs = null,
     freePlanEdit = "",
     dismissed = null;
   const week = () => Fit.week(s.start, today(), s.calendar);
@@ -310,7 +313,7 @@ window.runFitness = async function ({
         '<h2 class="section-title">Paramètres</h2>' +
         controls() +
         card(
-          "<h3>Programme 2027</h3><p>Cycle de 12 semaines · alternance des variantes 1 et 2.</p>" +
+          "<h3>Cycle G</h3><p>Cycle de 12 semaines · alternance des variantes 1 et 2.</p>" +
             (s.start
               ? `<p>Départ le ${E(s.start)}.</p>`
               : btn("tabToday", "Choisir le lundi de départ")) +
@@ -374,14 +377,16 @@ window.runFitness = async function ({
       sheet: exact?.sheet || matches.find((m) => m.sheet)?.sheet,
     };
   }
+  const sheetAction = (id, code, sheet) =>
+    `data-do="sheet:${E(sheet)}" data-exercise-id="${E(id)}" data-session-code="${E(code)}"`;
   function thumb(id, clickable = true, code) {
     const { image, sheet } = media(id, code);
-    if (!image && (!clickable || !sheet)) return "";
+    if (!image && !clickable) return "";
     const img = image
       ? `<img class="official-thumb" src="${E(pathUrl(image))}" loading="lazy" decoding="async" alt="">`
       : `<span class="workout-placeholder" aria-hidden="true">${icon("list")}</span>`;
-    return clickable && sheet
-      ? `<button class="thumb" data-do="sheet:${E(sheet)}" aria-label="Voir la fiche technique">${img}</button>`
+    return clickable
+      ? `<button class="thumb" ${sheetAction(id, code, sheet)} aria-label="Voir la fiche technique">${img}</button>`
       : `<span class="thumb">${img}</span>`;
   }
   function library() {
@@ -415,7 +420,7 @@ window.runFitness = async function ({
               .exercises.find((x) => x.id === e.id);
             return `<details class="library-row"><summary>${thumb(e.id, false)}<span class="library-copy"><b class="ex-name">${E(e.name)}</b>
           <span class="ex-sub">${codes.length} séance(s) · ${first.sets.length} × ${E(first.target)} · ${first.restSeconds} s</span></span></summary>
-          <div>${media(e.id).sheet ? btn("sheet:" + media(e.id).sheet, "Fiche technique") : ""}
+          <div><button class="btn ghost" ${sheetAction(e.id, codes[0], media(e.id).sheet)}>Fiche technique</button>
           ${codes.map((code) => btn("detail:" + code, label(code))).join("")}${btn("performance:" + e.id, "Performances")}</div></details>`;
           })
           .join("") || '<div class="empty">Aucun exercice dans ce groupe.</div>'
@@ -432,6 +437,7 @@ window.runFitness = async function ({
     thumb,
     media,
     series,
+    exerciseStatus,
     badgeText,
     data: () => s,
     progressRows: observations,
@@ -470,11 +476,15 @@ window.runFitness = async function ({
     return `${e.sets.length} × ${E(e.target)} ${e.perSide ? "/ côté" : ""} · ${e.restSeconds} s`;
   }
   function exercise(e, i, code) {
-    return `<div class="session-row">${thumb(e.id, true, code)}<div class="session-copy">
-      <div class="ex-name">${i + 1}. ${E(e.name)}</div><div class="program-prescription">${prescription(e)}</div>
-      <div class="ex-sub">${E(e.note)} ${E(exerciseReference(e))}</div></div></div>`;
+    return `<div class="session-row" role="button" tabindex="0" ${sheetAction(e.id, code, media(e.id, code).sheet)}>
+      ${thumb(e.id, false, code)}<div class="session-copy">
+      <div class="ex-name"><span class="inline-no">${i + 1}.</span> ${E(e.name)}</div>
+      <div class="ex-sub">${E(FitnessInsights.groupOf(e))} · ${E(e.note)} ${E(exerciseReference(e))}</div>
+      <div class="program-prescription">${prescription(e)}</div></div>
+      <span class="chev">${icon("chevron")}</span></div>`;
   }
   function exerciseStatus(e) {
+    if (e.result && e.sets.every((set) => set.reps !== null)) return e.result;
     if (e.sets.every((set) => set.skipped)) return "Non réalisé";
     if (e.sets.some((set) => set.reps === null)) return "";
     const minimum = Number(e.target.split(/[–-]/)[0]);
@@ -485,65 +495,102 @@ window.runFitness = async function ({
   function activeExerciseCard(e, i, code, current) {
     const { image, sheet } = media(e.id, code);
     const status = exerciseStatus(e);
-    const performed = series(e);
+    const performed = e.sets.filter((set) => set.reps !== null).map((set) => set.reps).join(" / ");
     const choices = [
       ["Réussi", "check", "exercise:" + i],
-      ["Échoué", "x", "exercise:" + i],
+      ["Échoué", "x", "exercise:" + i + ":failed"],
       ["Non réalisé", "ban", "skipExercise:" + i],
     ];
     return `<article class="exercise-card ${current === i ? "current" : ""}" data-workout-card="${i}">
       <div class="thumb">${image ? `<img class="official-thumb" src="${E(pathUrl(image))}" loading="lazy" decoding="async" alt="">` : '<span class="workout-placeholder" aria-hidden="true">' + icon("dumbbell") + "</span>"}</div>
       <div class="ex-info"><div class="ex-name"><span class="inline-no">${i + 1}.</span> ${E(e.name)}</div>
         <div class="ex-sub">${E(FitnessInsights.groupOf(e))} · ${prescription(e)}</div>
-        <div class="ex-ref">${E(exerciseReference(e))}</div>
+        <div class="ex-ref">Charge / référence prévue <b>${E(exerciseReference(e))}</b></div>
         ${performed ? `<div class="tiny gold">Aujourd’hui : ${E(performed)}</div>` : ""}
       </div>
-      ${sheet ? `<button class="backlink chev" data-do="sheet:${E(sheet)}" aria-label="Voir la fiche">${icon("chevron")}</button>` : ""}
+      <button class="backlink chev" ${sheetAction(e.id, code, sheet)} aria-label="Voir la fiche">${icon("chevron")}</button>
       <div class="status-actions">${choices
         .map(([text, ic, action]) => {
-          const skip = text === "Non réalisé";
           const selected = text === status;
-          const caption = skip && selected ? "Rétablir" : text;
-          const disabled = skip && e.sets.some((set) => set.reps !== null);
           return `<button class="status-btn ${selected ? "sel" : ""}" data-status="${text}" data-do="${action}"
-          aria-label="${skip ? caption : text + " · saisir les séries"}"${skip ? ' aria-pressed="' + selected + '"' : ' aria-haspopup="dialog"'}${disabled ? " disabled" : ""}>
-          ${icon(ic)} ${caption}</button>`;
+          aria-pressed="${selected}"${text === "Non réalisé" ? "" : ' aria-haspopup="dialog"'}>
+          ${icon(ic)} ${text}</button>`;
         })
         .join("")}</div></article>`;
   }
+  function enteredLoad(raw, basis) {
+    const match = raw.trim().replaceAll(",", ".").match(/^(?:(2)\s*[×x]\s*)?(\d+(?:\.\d+)?)\s*(?:kg)?$/i);
+    if (!match || (match[1] && basis === "machine")) return null;
+    const kg = Number(match[2]) * (match[1] && basis === "total" ? 2 : 1);
+    return kg > 0 && Number.isFinite(kg) ? kg : null;
+  }
+  function editorLoad(e) {
+    if (e.loadBasis === "bodyweight") return { common: "", mixed: false };
+    const loads = e.sets.map((set) => set.input?.kg ?? set.load)
+      .filter((load) => load !== null && load !== undefined);
+    const distinct = new Set(loads.map((load) => enteredLoad(String(load), e.loadBasis) ?? load));
+    return { common: distinct.size === 1 ? loads[0] : "", mixed: distinct.size > 1 };
+  }
   function exerciseEditor(e, i) {
-    return `<dialog class="modal workout-editor" aria-labelledby="editor-heading" data-workout-editor="${i}">
+    const { common, mixed } = editorLoad(e);
+    const load = e.loadBasis === "bodyweight" ? "" :
+      `<div class="field initial-failure-load"><label for="workout-load">Charge réellement utilisée (${E(bases[e.loadBasis])})</label>
+        <div class="weight-entry"><input id="workout-load" type="text" inputmode="decimal" autocomplete="off" data-field="load:${i}" value="${E(common)}">${e.loadBasis === "machine" ? "" :
+          '<button type="button" class="weight-times" data-do="loadTimes" aria-label="Insérer le signe multiplication">×</button>'}</div>
+        ${mixed ? '<div class="tiny muted">Plusieurs charges dans ce brouillon. Laissez vide pour conserver celles déjà saisies.</div>' : ""}</div>`;
+    return `<dialog class="modal-overlay fitness-overlay" aria-labelledby="editor-heading" data-workout-editor="${i}"><div class="modal" tabindex="-1" autofocus>
       <h3 id="editor-heading">Répétitions réellement réalisées</h3>
-      <p>${E(e.name)} · ${prescription(e)}</p>
-      <p class="tiny muted">${E(exerciseReference(e))}</p>
-      <div class="workout-rest"><b id="editor-timer"></b>${btn("pauseRest", "Pause / reprise du repos")}</div>
-      <details class="workout-parameters"><summary>Paramètres de l’exercice</summary>${
-        grid(
-          select("basis:" + i, bases, e.loadBasis) +
-            field("Repos (s)", "rest:" + i, e.restSeconds),
-        ) + field("Conditions / matériel", "cond:" + i, e.conditions, "text")
-      }</details>
-      ${e.sets
-        .map(
-          (set, j) => `<div class="workout-set">${grid(
-            field(
-              "Série " + (j + 1) + " · reps",
-              "rep:" + i + ":" + j,
-              set.input?.rep ?? set.reps,
-            ) +
-              (e.loadBasis === "bodyweight"
-                ? ""
-                : field(
-                    bases[e.loadBasis],
-                    "kg:" + i + ":" + j,
-                    set.input?.kg ?? set.load,
-                  )),
-          )}
-        <div class="row-between">${btn("set:" + i + ":" + j, set.reps !== null ? "Modifier" : "Valider la série", set.reps === null)}
-        ${btn("clear:" + i + ":" + j, "Effacer")}</div></div>`,
-        )
-        .join("")}
-      <div class="modal-actions">${btn("closeExercise", "Retour à la séance", true)}</div></dialog>`;
+      <p>${E(e.name)} · ${E(exerciseReference(e))}</p>
+      ${load}
+      <div class="param-grid">${e.sets.map((set, j) =>
+        `<div class="field"><label for="workout-reps-${j}">Série ${j + 1}</label>
+          <input id="workout-reps-${j}" data-set-reps="${j}" data-field="rep:${i}:${j}" inputmode="numeric" type="number" min="0" max="999" value="${E(set.input?.rep ?? set.reps)}"></div>`,
+      ).join("")}</div>
+      <p class="tiny muted">Plage cible : ${E(e.target)}. Saisissez les répétitions réellement faites, y compris la série inachevée.</p>
+      <div class="v2418-timer-entry"><button class="btn" type="button" data-do="editorRest" id="editor-timer">${restText(s.draft) || "Récupération"}</button></div>
+      <div class="modal-actions">${btn("closeExercise", "Annuler")}${btn("recordExercise:" + i, "Enregistrer", true)}</div>
+      </div></dialog>`;
+  }
+  function recordExercise(h, index) {
+    const e = h.exercises[index];
+    const raw = value("load:" + index);
+    const common = enteredLoad(raw, e.loadBasis);
+    const requiresLoad = e.loadBasis !== "bodyweight";
+    if (requiresLoad && raw.trim() && common === null) throw Error("Indiquez une charge valide.");
+    const entries = e.sets.map((set, j) => {
+      const rep = value("rep:" + index + ":" + j);
+      const reps = Number(rep);
+      if (!rep.trim() || !Number.isInteger(reps) || reps < 0 || reps > 999)
+        throw Error("Saisissez les répétitions de chaque série.");
+      const load = requiresLoad ? common ?? enteredLoad(String(set.input?.kg || set.load), e.loadBasis) : 0;
+      if (load === null) throw Error("Indiquez la charge réellement utilisée.");
+      return { reps, load };
+    });
+    const now = Date.now();
+    entries.forEach(({reps, load}, j) => {
+      const set = e.sets[j];
+      if (set.reps !== reps || set.load !== load) S.record(h, index, j, reps, load, now);
+      delete set.input;
+    });
+    if (h.restUntil === now + e.restSeconds * 1000) delete h.restPaused;
+    e.result = requestedStatus;
+  }
+  function restText(h, now = Date.now()) {
+    if (h.restPaused) return "Repos en pause · " + Math.ceil(h.restPaused / 1000) + " s";
+    const remaining = S.remaining(h, now);
+    return remaining ? "Repos · " + remaining + " s" : "";
+  }
+  function toggleRest(h, seconds) {
+    const now = Date.now();
+    if (h.restPaused) {
+      h.restUntil = now + h.restPaused;
+      delete h.restPaused;
+    } else if (h.restUntil > now) {
+      h.restPaused = h.restUntil - now;
+      h.restUntil = null;
+    } else if (seconds) {
+      h.restUntil = now + seconds * 1000;
+    }
   }
   function activeWorkout(h) {
     const current = h.exercises.findIndex((e) => !exerciseStatus(e));
@@ -563,8 +610,8 @@ window.runFitness = async function ({
       <button class="btn session-cancel-bottom" data-do="cancel">${icon("x")} Annuler la séance</button>
       <div class="card finish-card"><div class="finish-head"><div><div class="finish-title">${icon("flag")} Fin de séance</div>
       <div class="tiny muted">Heure de fin</div><button class="time-edit" data-do="editTimes:end">${timeLabel(h.reportedEnd)}</button></div>
-      <div class="finish-stat"><span>Durée actuelle</span><b id="workout-duration"></b></div>
-      <div><div class="tiny serif gold">Bilan</div><div class="bilan">${[
+      <div class="finish-stat"><span>Durée totale</span><b id="workout-duration"></b></div>
+      <div><div class="tiny serif gold" style="text-align:center;margin-bottom:3px">Bilan</div><div class="bilan">${[
         ["Réussi", "Réussis"],
         ["Échoué", "Échoués"],
         ["Non réalisé", "Non réalisés"],
@@ -630,9 +677,9 @@ window.runFitness = async function ({
     if(showComplements)return hero+complementarySelector();
     let action="", heading="", instructions="";
     if(!s.start) {
-      heading="Fitness 2027";
+      heading="Fitness";
       instructions="Le cycle de 12 semaines commence le lundi de votre choix. Importez votre sauvegarde et vos visites avant d’activer le programme.";
-      action=Fit.isMonday(today())?btn("start","Activer le programme 2027",true):"<p>Activation possible le lundi.</p>";
+      action=Fit.isMonday(today())?btn("start","Activer le cycle",true):"<p>Activation possible le lundi.</p>";
     } else if(currentWeek<0) {
       heading="Cycle à venir";
       instructions="Vérifiez la date du téléphone.";
@@ -696,11 +743,19 @@ window.runFitness = async function ({
   function preview(code) {
     const draft = engine.createDraft(code);
     const begin = canStart(code) ? btn("begin:" + code, "Commencer", true) : "";
+    const cover = code.startsWith("G1") ? "card-g1-maquette-finale-v24254.png" :
+      code.startsWith("G2") ? "card-g2-maquette-finale-v24254.png" :
+      code.startsWith("G3") ? "card-g3-official.jpg" :
+      code.startsWith("ATH") ? "card-ath-official.jpg" : "card-fm-official.jpg";
+    const hero = `<header class="session-header ${/^G[123]/.test(code) ? "session-hero-" + code.slice(0, 2).toLowerCase() : ""}" style="--session-image:url('./assets/${cover}')">
+      <div class="session-header__content"><div class="backline">
+        <button class="backlink" data-do="back">${icon("arrowleft")} ${names[tab]}</button></div>
+        <div class="session-title">${E(label(code))}</div><div class="session-group">${E(sessionGroups(code))}</div>
+      </div></header>`;
     return (
-      btn("back", "Retour") +
-      card(`<h2>${label(code)}</h2>${begin}`) +
+      hero + begin +
       (draft
-        ? draft.exercises.map((e, i) => exercise(e, i, code)).join("")
+        ? `<div class="panel session-list">${draft.exercises.map((e, i) => exercise(e, i, code)).join("")}</div>`
         : A.get(code.at(-1))
             .map((b, i) =>
               card(
@@ -822,44 +877,50 @@ window.runFitness = async function ({
       "V-ups": "FM2-01",
       "Russian Twists contrôlés total": "FM2-05",
     };
-    const image =
-      Object.hasOwn(asset, x.name) && !g.done
-        ? '<img width="100%" alt="" src="./assets/guide/' +
-          asset[x.name] +
-          '.jpg">'
-        : "";
-    return (
-      card(
-        image +
-          `<h2>${E(x.name)}</h2><p>${x.n} ${x.seconds ? "secondes" : "répétitions"} · Amplitude confortable</p><h3 id="timer"></h3><p>${summary(g)}</p>` +
-          (g.done
-            ? "Terminé"
-            : btn("play", g.since ? "Pause" : "Lecture", true) +
-              btn("next", "Suivant") +
-              btn("voice", voice ? "Couper la voix" : "Activer la voix")) +
-          btn("endGuide", "Fin et récapitulatif"),
-      ) +
-      (!g.index && !g.since && !g.elapsed
-        ? card(
-            "<details><summary>Paramètres</summary>" +
-              grid(
-                (guide !== "M"
-                  ? field("Repos entre tours (s)", "pause", g.rest)
-                  : "") +
-                  g.steps
-                    .map((x, i) =>
-                      field(
-                        x.name + (x.seconds ? " (s)" : ""),
-                        "step:" + i,
-                        x.n,
-                      ),
-                    )
-                    .join(""),
-              ) +
-              "</details>",
-          )
-        : "")
-    );
+    const title = guide === "M" ? "Mobilité" : "Circuit " + guide;
+    const image = Object.hasOwn(asset, x.name) && !g.done
+      ? `<img class="guide-visual" src="./assets/guide/${asset[x.name]}.jpg" alt="">` : "";
+    const target = (step) => `${step.n} ${step.seconds ? "secondes" : "répétitions"}`;
+    const stepIndex = g.index % g.steps.length;
+    const configurable = !g.index && !g.since && !g.elapsed && !guidePreparation;
+    return `<div class="v2418-guide">
+      <div class="v2418-guide-card" role="dialog" aria-modal="true" aria-label="${E(title)}">
+        <div class="guide-heading"><div><div class="guide-eyebrow">SÉANCE GUIDÉE</div><h2>${E(title)}</h2></div>
+          <button class="btn guide-close" data-do="endGuide">Fermer</button></div>
+        <div class="guide-active"><div class="guide-eyebrow">${g.done ? "TERMINÉ" : g.resting ?
+          "RÉCUPÉRATION" : `MOUVEMENT ${stepIndex + 1} / ${g.steps.length}`}</div>
+          <h3 aria-live="polite">${E(g.done ? "Séance terminée" : x.name)}</h3>
+          ${g.done ? "" : `<div class="guide-target">${target(x)} · Amplitude confortable</div>`}${image}</div>
+        <div class="guide-time"><div class="guide-eyebrow" id="guide-phase"></div>
+          <div id="timer" class="v2418-guide-clock"></div>
+          <div class="guide-elapsed"><span>Temps écoulé</span><strong id="guide-elapsed-value"></strong>
+            <span id="guide-elapsed-goal"></span></div></div>
+        ${g.done ? `<div class="guide-finish-summary"><h3>Bilan</h3><p>${E(summary(g))}</p></div>` : ""}
+        <details class="guide-details"${guideDetailsOpen ? " open" : ""}><summary>Voir le déroulement <span>${g.steps.length} mouvements</span></summary>
+          <div class="guide-list">${g.steps.map((step, index) =>
+            `<div class="guide-list-item ${index === stepIndex && !g.done ? "active" : ""} ${index < stepIndex ? "past" : ""}">
+              <span class="guide-list-no">${index + 1}</span><div class="guide-list-text">
+              <b>${E(step.name)}</b><small>${target(step)}</small></div></div>`).join("")}</div></details>
+        ${configurable ? `<div class="guide-config"><details><summary>Paramètres</summary>
+          ${grid((guide === "M" ? "" : field("Repos entre tours (s)", "pause", g.rest)) +
+            g.steps.map((step, index) => field(step.name + (step.seconds ? " (s)" : ""), "step:" + index, step.n)).join(""))}</details></div>` : ""}
+        <label class="guide-check"><input type="checkbox" data-field="guideVoice" ${voice ? "checked" : ""}> Coach vocal français</label>
+        <div class="v2418-guide-actions" role="group" aria-label="Commandes de séance">
+          ${g.done ? btn("endGuide", "Retour à la séance", true) :
+            btn("play", g.since || guidePreparation ? "Pause" : g.elapsed ? "Reprendre" : "Démarrer", true) +
+            `<button class="btn" data-do="next" ${!g.since ? "disabled" : ""}>Exercice terminé</button>
+            <button class="btn guide-abandon" data-do="endGuide">Fin et récapitulatif</button>`}</div>
+      </div></div>`;
+  }
+  function guideClock(seconds) {
+    const t = Math.max(0, Math.ceil(seconds));
+    return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+  }
+  function setVoice(enabled, g) {
+    voice = enabled;
+    localStorage.setItem("fitness-voice-2027", voice ? "on" : "off");
+    if (voice) speak(g ? current(g).name : "Instructions vocales activées");
+    else window.speechSynthesis?.cancel();
   }
   function speak(t) {
     if (voice && window.speechSynthesis) {
@@ -882,11 +943,12 @@ window.runFitness = async function ({
       } else g.resting = g.rest > 0;
     }
     g.mark = elapsed(g);
+    previous = null;
     speak(g.done ? "Terminé" : current(g).name);
     save();
     render();
   }
-  let previous, spokenRestEnd;
+  let previous, spokenRestEnd, guideDetailsOpen = false, guidePreparation = 0;
   function tick() {
     if (dayShown !== today()) {
       dayShown = today();
@@ -897,10 +959,15 @@ window.runFitness = async function ({
       d = h?.cardio,
       t = $("#timer");
     const duration = $("#workout-duration");
-    if (duration && h)
-      duration.textContent = time(
-        Math.floor((Date.now() - h.startedAt) / 1000),
-      );
+    if (duration && h) {
+      const now = Date.now();
+      const elapsedSeconds = h.reportedEnd
+        ? Math.round((FitnessInsights.duration({ ...h, finishedAt: now }) ?? 0) * 60)
+        : Math.max(0, Math.floor((now - h.startedAt) / 1000));
+      duration.textContent = [Math.floor(elapsedSeconds / 3600),
+        Math.floor(elapsedSeconds / 60) % 60, elapsedSeconds % 60]
+        .map((part) => String(part).padStart(2, "0")).join(":");
+    }
     if (!h) return;
     if (d?.runningSince != null) {
       const x = C.current(d);
@@ -922,14 +989,35 @@ window.runFitness = async function ({
     }
     if (!t) return;
     if (guide) {
-      const g = h.guides[guide],
-        x = current(g),
+      const g = h.guides[guide];
+      if (guidePreparation) {
+        const left = Math.ceil((guidePreparation - Date.now()) / 1000);
+        if (left > 0) {
+          t.textContent = guideClock(left);
+          $("#guide-phase").textContent = "PRÉPARATION";
+          $("#guide-elapsed-value").textContent = guideClock(g.elapsed);
+          if (previous !== left) {
+            previous = left;
+            speak(String(left));
+          }
+          return;
+        }
+        g.since = guidePreparation;
+        guidePreparation = 0;
+        previous = null;
+        speak(current(g).name);
+        save();
+        render();
+        return;
+      }
+      const x = current(g),
         n = elapsed(g),
         left = Math.ceil(x.n - n + g.mark);
-      t.textContent =
-        time(n) +
-        (x.seconds && !g.done ? " · " + Math.max(0, left) + " s" : "") +
-        (n >= 1200 && guide !== "M" ? " · 20 min atteintes" : "");
+      t.textContent = guideClock(x.seconds && !g.done ? left : n - g.mark);
+      $("#guide-elapsed-value").textContent = guideClock(n);
+      $("#guide-elapsed-goal").textContent = n >= 1200 && guide !== "M" ? "20 min atteintes" : summary(g);
+      $("#guide-phase").textContent = g.done ? "TERMINÉ" : !g.since ?
+        (n > 0 ? "EN PAUSE" : "PRÊT") : g.resting ? "REPOS" : "EN COURS";
       if (!g.since) return;
       if (n >= 1200 && !g.notified && guide !== "M") {
         g.notified = true;
@@ -947,24 +1035,23 @@ window.runFitness = async function ({
         spokenRestEnd = h.restUntil;
         speak("Récupération terminée");
       }
-      const restText = h.restPaused
-        ? "Repos en pause · " + Math.ceil(h.restPaused / 1000) + " s"
-        : remaining
-          ? "Repos · " + remaining + " s"
-          : "";
-      t.textContent = restText;
+      const label = restText(h);
+      t.textContent = label;
       const pauseButton = $(".workout-timer [data-do='pauseRest']");
-      if (pauseButton) pauseButton.hidden = !restText;
+      if (pauseButton) pauseButton.hidden = !label;
       const editorTimer = $("#editor-timer");
-      if (editorTimer) editorTimer.textContent = restText;
+      if (editorTimer) editorTimer.textContent = label || "Récupération";
     } else if (d.runningSince === null && C.current(d))
       t.textContent = time(C.current(d).seconds - d.elapsed);
   }
   function render() {
     const h = s.draft;
     const active = tab === "today" && h;
+    const oldGuide = $(".v2418-guide-card");
+    const guideScroll = oldGuide?.scrollTop || 0;
+    const guideFocus = oldGuide?.contains(document.activeElement) ? document.activeElement.dataset.do : null;
     const previousEditor = $("dialog[data-workout-editor]");
-    const editorScroll = previousEditor?.scrollTop || 0;
+    const editorScroll = previousEditor?.querySelector(".modal").scrollTop || 0;
     const activeEditor =
       active && !guide && !detail && h.exercises[exerciseOpen];
     const waiting = tab === "today" && !h && !detail;
@@ -984,7 +1071,8 @@ window.runFitness = async function ({
               : performanceDetail
                 ? "progress-detail-screen"
                 : "progress-screen";
-    let headerMarkup = waiting || performanceDetail
+    const sessionPreview = detail && detail !== "freePlan" && detail !== "free" && detail !== "check";
+    let headerMarkup = waiting || performanceDetail || sessionPreview || (active && guide)
       ? ""
       : header(
           names[tab],
@@ -1000,10 +1088,10 @@ window.runFitness = async function ({
               : tab === "history"
                 ? "Suivi du parcours"
                 : tab === "progress"
-                  ? "Suivi des performances"
+                  ? "Suivi des Performances"
                   : s.start && week() > 0
                     ? "Semaine " + Math.min(week(), 12) + " / 12"
-                    : "Programme 2027",
+                    : "Cycle G",
           active
             ? `<div class="session-code">${E(h.freeName || label(h.code))}</div><div class="session-groups">${E(sessionGroups(h.code))}</div>`
             : "",
@@ -1044,6 +1132,18 @@ window.runFitness = async function ({
                       : insights.history(controls, recap);
     document.body.classList.toggle("lock-program-home", programHome);
     app.innerHTML = `<main class="app ${programHome ? "app-program-home" : waiting ? "app-today-waiting" : ""}"><section class="screen ${screenClass}">${headerMarkup}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section>${waiting?homeExtras():""}</main>`;
+    const guideCard = $(".v2418-guide-card");
+    if (guideCard) {
+      guideCard.scrollTop = guideScroll;
+      if (!oldGuide || guideFocus) {
+        const focus = [...guideCard.querySelectorAll("[data-do]")].find((item) => item.dataset.do === guideFocus);
+        (focus || guideCard.querySelector(".guide-close")).focus({ preventScroll: true });
+      }
+      guideCard.querySelector(".guide-details").addEventListener("toggle", (event) => {
+        guideDetailsOpen = event.target.open;
+      });
+    }
+    $(".bottom-nav").inert = !!guideCard;
     if (activeEditor) {
       app.insertAdjacentHTML(
         "beforeend",
@@ -1054,11 +1154,12 @@ window.runFitness = async function ({
         event.preventDefault();
         closeExercise();
       });
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) closeExercise();
+      });
       dialog.showModal();
-      if (
-        previousEditor?.dataset.workoutEditor === dialog.dataset.workoutEditor
-      )
-        dialog.scrollTop = editorScroll;
+      if (previousEditor?.dataset.workoutEditor === dialog.dataset.workoutEditor)
+        dialog.querySelector(".modal").scrollTop = editorScroll;
     }
     all("[data-tab]").forEach((b) =>
       b.classList.toggle("on", b.dataset.tab === tab),
@@ -1073,9 +1174,22 @@ window.runFitness = async function ({
     if ($("#import"))
       $("#import").onchange = (e) => restore(e.target.files[0]).catch(report);
   }
+  function discardEditorChanges() {
+    const exercise = s.draft?.exercises[exerciseOpen];
+    if (editorInputs && exercise) {
+      exercise.sets.forEach((set, j) => {
+        if (editorInputs[j]) set.input = editorInputs[j];
+        else delete set.input;
+      });
+      save();
+    }
+    editorInputs = null;
+  }
   function closeExercise() {
     const index = exerciseOpen;
+    discardEditorChanges();
     exerciseOpen = -1;
+    if (history.state?.fitnessOverlay === "exercise") history.back();
     render();
     tick();
     $(`[data-workout-card="${index}"] button[data-do^="exercise:"]`)?.focus({
@@ -1084,9 +1198,12 @@ window.runFitness = async function ({
   }
   function leave() {
     exerciseOpen = -1;
+    editorInputs = null;
     if (guide) {
       pause(s.draft.guides[guide]);
       guide = "";
+      guideDetailsOpen = false;
+      guidePreparation = 0;
       window.speechSynthesis?.cancel();
       save();
     }
@@ -1171,9 +1288,22 @@ window.runFitness = async function ({
       minute: "2-digit",
     });
   }
-  function workoutTimes(h) {
-    return `<div class="card param-grid"><label class="field">Heure de début<input type="time" data-field="reportedStart" value="${h.reportedStart || displayTime(h.startedAt)}"></label>
-      <label class="field">Heure de fin<input type="time" data-field="reportedEnd" value="${h.reportedEnd || ""}"></label></div>`;
+  function workoutTimes(h, focus) {
+    const initial = h.reportedStart || displayTime(h.startedAt);
+    const timeField = (id, label, value, placeholder) =>
+      `<div class="field"><label for="${id}-edit">${label}</label>
+        <input type="text" inputmode="numeric" maxlength="5" placeholder="${placeholder}" id="${id}-edit"
+        data-field="time:${id}" value="${E((value || "").replace(":", "h"))}" ${focus === id ? "autofocus" : ""}></div>`;
+    return `<div class="modal"><h3>Horaires de la séance</h3><p>Saisissez directement l’heure, par exemple 11h25 ou 11:25.</p>
+      ${grid(timeField("start", "Heure de début", initial, "11h25") + timeField("end", "Heure de fin", h.reportedEnd, "12h40"))}
+      <button class="btn block" data-do="timeNow:${focus}" style="margin-top:8px">Maintenant</button>
+      <div class="time-error" id="time-error"></div>
+      <div class="modal-actions">${btn("close", "Annuler")}${btn("saveTimes", "Valider", true)}</div></div>`;
+  }
+  function timeInput(raw) {
+    const match = raw.trim().toLowerCase().replace(/\s+/g, "").match(/^(\d{1,2})(?:h|:)?(\d{2})$/);
+    if (!match || +match[1] > 23 || +match[2] > 59) return "";
+    return match[1].padStart(2, "0") + ":" + match[2];
   }
   function fileCheck(e) {
     const file = e.target.files[0];
@@ -1188,7 +1318,7 @@ window.runFitness = async function ({
             !b.data ||
             b.checksum !== backupChecksum(b.data)
           )
-            throw Error("Fichier Fitness 2027 incompatible ou endommagé.");
+            throw Error("Fichier Fitness incompatible ou endommagé.");
           verifyCycle(b.data);
         } else validateBackup(b);
         try {
@@ -1216,7 +1346,7 @@ window.runFitness = async function ({
         h.date,
         h.freeName || label(h.code),
         Math.round(FitnessInsights.duration(h) ?? 0),
-        "Fitness 2027",
+        "Fitness",
       ];
       const exercises = h.exercises.filter((e) => series(e));
       if (!exercises.length) entries.push(info);
@@ -1296,8 +1426,6 @@ window.runFitness = async function ({
     if (h.exercises.some((e) => e.sets.some((x) => x.input)))
       throw Error("Validez les séries en cours avant de terminer.");
     if (!hasWork(h)) throw Error("Aucun exercice enregistré");
-    if (!confirm("Terminer en conservant uniquement le travail réalisé ?"))
-      return;
     if (!h.cardio) {
       h.exercises.forEach((e, i) =>
         e.sets.forEach((x, j) => {
@@ -1375,7 +1503,7 @@ window.runFitness = async function ({
     }
     if (b?.format === "fitness-2027") {
       if (b.version !== 1 || !b.data || b.checksum !== backupChecksum(b.data))
-        throw Error("Fichier Fitness 2027 incompatible ou endommagé.");
+        throw Error("Fichier Fitness incompatible ou endommagé.");
       return replace(b.data);
     }
     validateBackup(b);
@@ -1422,56 +1550,128 @@ window.runFitness = async function ({
       checksum: backupChecksum(data),
     });
     verifyCycle(JSON.parse(text).data);
-    download("fitness-2027-" + today() + ".json", text, "application/json");
+    download("fitness-" + today() + ".json", text, "application/json");
   }
   let committing = false;
+  function openOverlay(kind, markup, classes = "modal-overlay fitness-overlay") {
+    const dialog = document.createElement("dialog");
+    dialog.className = classes;
+    dialog.dataset.overlay = kind;
+    dialog.innerHTML = markup;
+    const title = dialog.querySelector("h3");
+    if (title) dialog.setAttribute("aria-label", title.textContent);
+    dialog.onclose = () => {
+      dialog.remove();
+      if (history.state?.fitnessOverlay === kind) history.back();
+    };
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    app.append(dialog);
+    rememberNavigation();
+    history.pushState({ ...navState(), fitnessOverlay: kind }, "");
+    dialog.showModal();
+    return dialog;
+  }
+  function applyOverlay(dialog) {
+    history.replaceState(navState(), "");
+    dialog?.close();
+    render();
+  }
   function openPeriodPicker(target, year) {
     const markup = insights.periodPicker(target, year);
     if (!markup) {
       render();
       return;
     }
-    const current = $("dialog[data-period-dialog]");
-    const dialog = current || document.createElement("dialog");
-    dialog.innerHTML = markup;
+    const current = $('dialog[data-overlay="period"] .modal');
     if (current) {
-      dialog.querySelector("[autofocus], button")?.focus();
+      current.innerHTML = markup;
+      current.querySelector("button")?.focus();
       return;
     }
-    dialog.dataset.periodDialog = "";
-    dialog.className = "modal workout-times";
-    dialog.onclose = () => dialog.remove();
-    app.append(dialog);
-    dialog.showModal();
+    openOverlay("period", `<div class="modal">${markup}</div>`);
   }
-  async function action(raw) {
+  function sheetExercise(id, code) {
+    const live = s.draft?.code === code ? s.draft.exercises.find((e) => e.id === id) : null;
+    const exercise = live || (code === "LIBRE" ? engine.freeDraft(id) : engine.createDraft(code))
+      ?.exercises.find((e) => e.id === id);
+    if (!exercise) return null;
+    const preferences = s.settings[code + ":" + id];
+    return { exercise: live ? exercise : { ...exercise, ...preferences }, live };
+  }
+  function openExerciseSheet(sheet, trigger) {
+    const {exerciseId: id, sessionCode: code} = trigger?.dataset || {};
+    const data = sheetExercise(id, code);
+    if (!data) return;
+    if (sheet && !Object.values(FITNESS_OCCURRENCE_SHEETS).includes(sheet) &&
+        !Object.values(verifiedMedia).some((entry) => entry.sheet === sheet)) return;
+    const { exercise: e } = data;
+    const locked = data.live?.sets.some((set) => set.reps !== null);
+    const dialog = openOverlay("sheet", `<div class="sheet">
+      <button class="sheet-close" data-do="close">Fermer</button>
+      <div class="sheet-canvas fiche-visual">${sheet ?
+        `<img alt="${E(e.name)}" src="${E(pathUrl(sheet))}">` :
+        '<div class="empty" style="min-height:360px">Fiche technique non associée.</div>'}</div>
+      <div class="sheet-params"><h3>Paramètres de l’exercice</h3>
+        <div class="rep-target-callout"><span>Répétitions cibles</span><b>${E(e.target)}</b></div>
+        <div class="param-grid">
+          ${field("Séries", "sheetSets", e.sets.length, "text", "readonly")}
+          ${field("Répétitions", "sheetReps", e.target, "text", "readonly")}
+          ${field("Charge / référence", "sheetReference", exerciseReference(e), "text", "readonly")}
+          ${field("Repos entre séries (s)", "sheetRest", e.restSeconds, "number", locked ? "disabled" : "")}
+          <label class="field">Unité de charge<select data-field="sheetBasis" ${locked ? "disabled" : ""}>
+            ${Object.entries(bases).map(([key, title]) =>
+              `<option value="${key}" ${key === e.loadBasis ? "selected" : ""}>${E(title)}</option>`).join("")}</select></label>
+          ${field("Conditions / matériel", "sheetConditions", e.conditions, "text", locked ? "disabled" : "")}
+        </div>
+        ${locked ? '<p class="tiny muted">Paramètres verrouillés après la première série enregistrée.</p>' :
+          `<button class="btn gold block" style="margin-top:10px" data-do="saveSheet" data-exercise-id="${E(id)}" data-session-code="${E(code)}">Enregistrer</button>`}
+      </div></div>`, "sheet-overlay fitness-overlay");
+    const canvas = dialog.querySelector(".fiche-visual");
+    const image = canvas.querySelector("img");
+    if (image) {
+      prepareSheetLayout(image, canvas);
+      canvas.tabIndex = 0;
+      canvas.setAttribute("role", "button");
+      canvas.setAttribute("aria-label", "Ouvrir l’image en plein écran");
+      const zoom = () => openFullscreenSheet(image.src, e.name, dialog);
+      canvas.addEventListener("click", zoom);
+      canvas.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        zoom();
+      });
+    }
+  }
+  async function action(raw, trigger) {
     if (committing) return;
     const [a, i, j] = raw.split(":"),
       h = s.draft,
       d = h?.cardio,
       g = h?.guides?.[guide];
     switch (a) {
-      case "sheet": {
-        const sheet = raw.slice(6);
-        if (
-          !Object.values(FITNESS_OCCURRENCE_SHEETS).includes(sheet) &&
-          !Object.values(verifiedMedia).some((m) => m.sheet === sheet)
-        )
-          return;
-        const dialog = document.createElement("dialog");
-        dialog.className = "card fitness-sheet";
-        dialog.innerHTML =
-          btn("close", "Fermer") +
-          '<div class="sheet-canvas"><img width="100%" alt="Fiche technique" src="' +
-          E(pathUrl(sheet)) +
-          '"></div>';
-        bindSheetDoubleTapZoom(
-          dialog.querySelector("img"),
-          dialog.querySelector(".sheet-canvas"),
-        );
-        dialog.onclose = () => dialog.remove();
-        app.append(dialog);
-        dialog.showModal();
+      case "sheet":
+        openExerciseSheet(raw.slice(6), trigger);
+        return;
+      case "saveSheet": {
+        const { exerciseId: id, sessionCode: code } = trigger.dataset;
+        const data = sheetExercise(id, code);
+        if (!data || data.live?.sets.some((set) => set.reps !== null)) return;
+        const dialog = $('dialog[data-overlay="sheet"]');
+        const restSeconds = integer(number("sheetRest"), 120);
+        const loadBasis = value("sheetBasis");
+        if (!Object.hasOwn(bases, loadBasis)) return;
+        const preferences = { restSeconds, loadBasis, conditions: value("sheetConditions").trim() };
+        if (data.live) {
+          if (data.live.loadBasis !== loadBasis) data.live.sets.forEach((set) => {
+            if (set.input) delete set.input.kg;
+          });
+          Object.assign(data.live, preferences);
+        }
+        s.settings[code + ":" + id] = preferences;
+        await save();
+        applyOverlay(dialog);
         return;
       }
       case "close":
@@ -1524,9 +1724,8 @@ window.runFitness = async function ({
         return;
       case "periodMonth":
         if (!Fit.date(i)) return;
-        $("dialog[data-period-dialog]")?.close();
         insights.change("oa", i);
-        render();
+        applyOverlay($('dialog[data-overlay="period"]'));
         return;
       case "periodApply": {
         const input = $("#period-choice");
@@ -1535,9 +1734,8 @@ window.runFitness = async function ({
         const date = input.type === "number" ? raw + "-01-01" :
           input.type === "month" ? raw + "-01" : raw;
         if (!Fit.date(date)) return;
-        $("dialog[data-period-dialog]")?.close();
         insights.change(i === "history" ? "ha" : "oa", date);
-        render();
+        applyOverlay($('dialog[data-overlay="period"]'));
         return;
       }
       case "insight":
@@ -1566,55 +1764,82 @@ window.runFitness = async function ({
       case "tabHistory":
         navigate(a.slice(3).toLowerCase());
         return;
-      case "exercise":
+      case "exercise": {
+        const e = h?.exercises[i];
+        if (!e) return;
+        requestedStatus = j === "failed" ? "Échoué" : "Réussi";
+        if (exerciseStatus(e) === requestedStatus) {
+          delete e.result;
+          e.sets = e.sets.map(() => ({ reps: null, load: null }));
+          await save();
+          render();
+          tick();
+          return;
+        }
         exerciseOpen = +i;
+        editorInputs = e.sets.map((set) => set.input ? { ...set.input } : null);
+        rememberNavigation();
+        history.pushState({ ...navState(), fitnessOverlay: "exercise" }, "");
         render();
         tick();
         return;
+      }
+      case "loadTimes": {
+        const input = $("#workout-load");
+        if (!input) return;
+        const cursor = input.selectionStart ?? input.value.length;
+        input.setRangeText("×", cursor, input.selectionEnd ?? cursor, "end");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+        return;
+      }
+      case "recordExercise":
+        recordExercise(h, +i);
+        if (history.state?.fitnessOverlay === "exercise") rememberNavigation();
+        exerciseOpen = -1;
+        editorInputs = null;
+        break;
       case "closeExercise":
         return closeExercise();
-      case "editTimes": {
-        const dialog = document.createElement("dialog");
-        dialog.className = "modal workout-times";
-        dialog.innerHTML =
-          "<h3>Horaires de séance</h3>" +
-          workoutTimes(h) +
-          btn("close", "Retour à la séance", true);
-        app.append(dialog);
-        dialog.onclose = () => {
-          dialog.remove();
-          render();
-          tick();
-        };
-        dialog.querySelector(
-          `[data-field="reported${i === "start" ? "Start" : "End"}"]`,
-        ).autofocus = true;
-        dialog.showModal();
+      case "editTimes":
+        openOverlay("times", workoutTimes(h, i));
+        return;
+      case "timeNow":
+        $(`[data-field="time:${i}"]`).value = displayTime(Date.now()).replace(":", "h");
+        return;
+      case "saveTimes": {
+        const edits = ["start", "end"].map((id) => {
+          const raw = value("time:" + id).trim();
+          return { raw, normalized: timeInput(raw) };
+        });
+        if (edits.some(({raw, normalized}) => raw && !normalized)) {
+          $("#time-error").textContent = "Utilisez le format 11h25 ou 11:25.";
+          return;
+        }
+        ["reportedStart", "reportedEnd"].forEach((key, index) => {
+          if (edits[index].normalized) h[key] = edits[index].normalized;
+          else delete h[key];
+        });
+        await save();
+        applyOverlay($('dialog[data-overlay="times"]'));
         return;
       }
       case "skipExercise": {
-        const sets = h.exercises[i].sets;
-        if (sets.some((x) => x.reps !== null)) return;
-        const skipped = sets.every((x) => x.skipped);
-        if (!skipped && sets.some((x) => x.input))
-          throw Error(
-            "Validez les séries saisies ou effacez la saisie avant de les marquer non réalisées.",
-          );
-        sets.forEach((x) => {
-          delete x.input;
-          if (skipped) delete x.skipped;
-        });
-        if (!skipped) sets.forEach((_, j) => S.skip(h, +i, j));
+        const e = h?.exercises[i];
+        if (!e) return;
+        const skipped = e.sets.every((set) => set.skipped);
+        if (!skipped && e.sets.some((set) => set.reps !== null || set.input) &&
+            !confirm("Marquer cet exercice non réalisé et retirer la saisie de ce brouillon ?")) return;
+        delete e.result;
+        e.sets = e.sets.map(() => ({ reps: null, load: null }));
+        if (!skipped) e.sets.forEach((_, j) => S.skip(h, +i, j));
         break;
       }
       case "pauseRest":
-        if (h.restPaused) {
-          h.restUntil = Date.now() + h.restPaused;
-          delete h.restPaused;
-        } else if (h.restUntil > Date.now()) {
-          h.restPaused = h.restUntil - Date.now();
-          h.restUntil = null;
-        }
+        toggleRest(h);
+        break;
+      case "editorRest":
+        toggleRest(h, h.exercises[exerciseOpen].restSeconds);
         break;
       case "editPlan":
         freePlanEdit = i;
@@ -1682,31 +1907,38 @@ window.runFitness = async function ({
         start(i);
         break;
       case "cancel":
-        if (confirm("Abandonner ce brouillon ?")) {
-          dismissed = {date:today(),code:s.draft.code};
-          guide = "";
-          s.draft = null;
-          leave();
+        if (hasWork(h) || h.reportedStart || h.reportedEnd ||
+            h.exercises.some((e) => e.sets.some((set) => set.input))) {
+          openOverlay("cancel", `<div class="modal"><h3>Annuler la séance ?</h3>
+            <p>Les informations saisies pour cette séance seront supprimées. Le cycle, l’historique et les statistiques ne seront pas modifiés.</p>
+            <div class="modal-actions">${btn("close", "Continuer la séance")}${btn("cancelConfirmed", "Annuler la séance", true)}</div></div>`);
+          return;
         }
+        // An empty session uses the same cancellation path without a prompt.
+      case "cancelConfirmed":
+        dismissed = { date: today(), code: h.code };
+        leave();
+        s.draft = null;
         break;
-      case "finish":
+      case "finish": {
+        if (h.exercises.some((e) => e.sets.some((set) => set.input)))
+          throw Error("Validez les séries en cours avant de terminer.");
+        if (!hasWork(h)) throw Error("Aucun exercice enregistré");
+        const missing = h.exercises.filter((e) => !exerciseStatus(e)).length;
+        if (missing || h.cardio) {
+          openOverlay("finish", `<div class="modal">${missing ?
+            `<h3>Statuts à compléter</h3><p>${missing} exercice(s) n’ont pas encore de statut. Chaque exercice doit être Réussi, Échoué ou Non réalisé.</p>` :
+            "<h3>Fin de séance</h3><p>Terminer en conservant le travail réalisé ?</p>"}
+            <div class="modal-actions">${btn("close", "Revenir à la séance")}
+            ${btn("finishConfirmed", missing ? "Marquer Non réalisé" : "Enregistrer", true)}</div></div>`);
+          return;
+        }
         finish();
         break;
-      case "clear": {
-        const x = h.exercises[i].sets[j];
-        if (x.reps === null || confirm("Retirer cette série du brouillon ?"))
-          h.exercises[i].sets[j] = { reps: null, load: null };
-        break;
       }
-      case "set": {
-        const e = h.exercises[i],
-          x = e.sets[j],
-          key = i + ":" + j;
-        S.record(h, i, j, number("rep:" + key), number("kg:" + key));
-        delete h.restPaused;
-        delete x.input;
+      case "finishConfirmed":
+        finish();
         break;
-      }
       case "run": {
         if (d.runningSince !== null) {
           C.pause(d, Date.now());
@@ -1744,18 +1976,27 @@ window.runFitness = async function ({
       case "guide":
         if (d.runningSince !== null) C.pause(d, Date.now());
         guide = i;
+        guideDetailsOpen = false;
+        previous = null;
+        rememberNavigation();
+        history.pushState({ ...navState(), fitnessGuide: guide }, "");
         window.scrollTo(0, 0);
         break;
       case "voice":
-        voice = !voice;
-        localStorage.setItem("fitness-voice-2027", voice ? "on" : "off");
-        if (voice) speak(g ? current(g).name : "Instructions vocales activées");
-        else window.speechSynthesis?.cancel();
+        setVoice(!voice, g);
         render();
         return;
       case "play":
-        if (g.since) pause(g);
-        else {
+        if (guidePreparation) {
+          guidePreparation = 0;
+          window.speechSynthesis?.cancel();
+        } else if (g.since) {
+          pause(g);
+          window.speechSynthesis?.cancel();
+        } else if (!g.index && !g.elapsed) {
+          guidePreparation = Date.now() + 3000;
+          previous = null;
+        } else {
           g.since = Date.now();
           speak(current(g).name);
         }
@@ -1763,20 +2004,26 @@ window.runFitness = async function ({
       case "next":
         return advance(g);
       case "endGuide":
-        leave();
-        break;
+        if (history.state?.fitnessGuide === guide) history.back();
+        else {
+          leave();
+          render();
+          tick();
+        }
+        return;
     }
-    const publish = ["finish", "start", "saveCheck"].includes(a);
+    const publish = ["finish", "finishConfirmed", "start", "saveCheck"].includes(a);
     const checkpoint = [
       "begin",
       "openPlan",
       "savePlan",
       "deletePlan",
-      "set",
-      "clear",
+      "recordExercise",
+      "editorRest",
       "skipExercise",
       "pauseRest",
       "cancel",
+      "cancelConfirmed",
       "run",
       "play",
       "skip",
@@ -1845,6 +2092,7 @@ window.runFitness = async function ({
   window.addEventListener("popstate", (ev) => {
     if (!ev.state?.fitnessNav) return;
     if ($("dialog")?.open) $("dialog").close();
+    discardEditorChanges();
     leave();
     const st = ev.state;
     const previous = tab;
@@ -1897,11 +2145,16 @@ window.runFitness = async function ({
     { passive: true },
   );
   app.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && guide) {
+      event.preventDefault();
+      action("endGuide").catch(report);
+      return;
+    }
     if (event.key !== "Enter" && event.key !== " ") return;
-    const bar = event.target.closest(".duration-bar-col[role=button]");
-    if (!bar) return;
+    const control = event.target.closest(".duration-bar-col[role=button], .session-row[role=button]");
+    if (!control) return;
     event.preventDefault();
-    bar.click();
+    control.click();
   });
   document.addEventListener("click", (e) => {
     try {
@@ -1931,8 +2184,6 @@ window.runFitness = async function ({
           "library",
           "insight",
           "period",
-          "periodApply",
-          "periodMonth",
           "tabToday",
           "tabProgram",
           "tabProgress",
@@ -1940,15 +2191,15 @@ window.runFitness = async function ({
           "editPlan",
           "back",
         ].includes(b.dataset.do.split(":")[0]);
-        action(b.dataset.do)
+        action(b.dataset.do, b)
           .then(() => {
             if (route) routeAfter(before);
             else if (
-              ["begin", "finish", "openPlan", "savePlan", "cancel"].includes(
+              ["begin", "finish", "finishConfirmed", "openPlan", "savePlan", "cancelConfirmed"].includes(
                 b.dataset.do.split(":")[0],
               )
             )
-              rememberNavigation();
+              if(!history.state?.fitnessOverlay || /Confirmed$/.test(b.dataset.do)) rememberNavigation();
           })
           .catch(report);
       }
@@ -1971,31 +2222,14 @@ window.runFitness = async function ({
     if (!k || !s.draft) return;
     const [kind, i] = k.split(":"),
       h = s.draft,
-      e = h.exercises[i],
       g = h.guides?.[guide];
     try {
-      if (kind === "reportedStart" || kind === "reportedEnd") {
-        if (el.value && !/^([01]\d|2[0-3]):[0-5]\d$/.test(el.value))
-          throw Error("Horaire invalide.");
-        if (el.value) h[kind] = el.value;
-        else delete h[kind];
-      } else if (kind === "global") h.global = el.value;
+      if (kind === "guideVoice") setVoice(el.checked, g);
+      else if (kind === "global") h.global = el.value;
       else if (kind === "step") g.steps[i].n = integer(+el.value);
       else if (kind === "pause")
         g.rest = el.value === "0" ? 0 : integer(+el.value, 120);
-      else if (["basis", "cond", "rest"].includes(kind)) {
-        if (e.sets.some((x) => x.reps !== null))
-          throw Error("Conditions verrouillées après la première série.");
-        if (kind === "rest") e.restSeconds = integer(+el.value, 120);
-        if (kind === "basis") e.loadBasis = el.value;
-        if (kind === "cond") e.conditions = el.value;
-        s.settings[h.code + ":" + e.id] = {
-          restSeconds: e.restSeconds,
-          loadBasis: e.loadBasis,
-          conditions: e.conditions,
-        };
-        if (kind === "basis") render();
-      } else return;
+      else return;
       save();
     } catch (e) {
       report(e);
@@ -2006,9 +2240,13 @@ window.runFitness = async function ({
     if (committing) return;
     const el = ev.target,
       [kind, i, j] = (el.dataset.field || "").split(":");
-    if (!["kg", "rep"].includes(kind)) return;
-    const x = s.draft.exercises[i].sets[j];
-    (x.input ??= {})[kind] = el.value;
+    if (!s.draft?.exercises[i]) return;
+    if (kind === "load") {
+      for (const set of s.draft.exercises[i].sets) (set.input ??= {}).kg = el.value;
+    } else if (kind === "rep") {
+      const set = s.draft.exercises[i].sets[j];
+      (set.input ??= {}).rep = el.value;
+    } else return;
     save();
   });
   if (

@@ -298,7 +298,8 @@ function verifyCycle(s) {
           ) ||
           !Number.isInteger(e.restSeconds) ||
           e.restSeconds < 1 ||
-          e.restSeconds > 120
+          e.restSeconds > 120 ||
+          (e.result !== undefined && !["Réussi", "Échoué"].includes(e.result))
         )
           fail();
         for (const x of e.sets)
@@ -306,7 +307,8 @@ function verifyCycle(s) {
             !x ||
             (x.reps !== null &&
               (!Number.isInteger(x.reps) ||
-                x.reps < 1 ||
+                x.reps < 0 ||
+                x.reps > 999 ||
                 !Number.isFinite(x.load) ||
                 (e.loadBasis === "bodyweight" ? x.load !== 0 : x.load <= 0)))
           )

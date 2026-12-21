@@ -2,7 +2,7 @@
 from pathlib import Path
 import argparse
 from playwright.sync_api import sync_playwright
-from recette import open_sets,close_sets,FITNESS, serve, start_page, ready, f_action, f_field, f_tab, go_day, snapshot
+from recette import open_sets,close_sets,record_sets,FITNESS, serve, start_page, ready, f_action, f_field, f_tab, go_day, snapshot
 
 def run(browser,fitness,sculptex):
     with serve(fitness,sculptex) as (origin,_,_):
@@ -12,11 +12,7 @@ def run(browser,fitness,sculptex):
         f_action(p,"start")
         f_action(p,"detail:G1A")
         f_action(p,"begin:G1A")
-        open_sets(p)
-        f_field(p,"rep:0:0",10)
-        f_field(p,"kg:0:0",30)
-        f_action(p,"set:0:0")
-        close_sets(p)
+        record_sets(p,[10]*4,30)
         p.locator("#timer").get_by_text("Repos",exact=False).wait_for()
         p.clock.fast_forward(10000)
         p.reload(wait_until="domcontentloaded")
@@ -33,8 +29,9 @@ def run(browser,fitness,sculptex):
         p.get_by_text("Paramètres",exact=True).click()
         f_field(p,"step:0",3)
         f_action(p,"play")
-        p.clock.run_for(4200)
-        p.get_by_text("Latérale droite",exact=True).first.wait_for()
+        p.get_by_text("PRÉPARATION",exact=True).wait_for()
+        p.clock.run_for(7200)
+        p.locator(".guide-active").get_by_role("heading",name="Latérale droite",exact=True).wait_for()
         f_action(p,"play")
         old=snapshot(p)["draft"]["guides"]["B"]["elapsed"]
         p.clock.run_for(3500)
@@ -42,12 +39,13 @@ def run(browser,fitness,sculptex):
         f_action(p,"play")
         p.locator('[data-do=play]').get_by_text('Pause',exact=True).wait_for()
         p.reload(wait_until="domcontentloaded")
-        p.get_by_text("Latérale droite", exact=True).first.wait_for()
+        p.locator(".guide-active").get_by_role("heading",name="Latérale droite",exact=True).wait_for()
         f_action(p,"endGuide")
         f_action(p,"guide:M")
         f_action(p,"play")
+        p.clock.run_for(3200)
         f_action(p,"next")
-        assert p.get_by_text("Wall Slide",exact=True).first.is_visible()
+        assert p.locator(".guide-active").get_by_role("heading",name="Wall Slide",exact=True).is_visible()
         f_action(p,"endGuide")
         close_sets(p)
         f_action(p,"finish")

@@ -238,8 +238,8 @@ const preMigrationSnapshot=localStorage.getItem(KEY);
 let state={cycle:"A"};
 const launch=()=>{localStorage.setItem("fitness-mode","2027");location.reload()};
 {
-  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v77",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
-  window.runFitness({app,esc,header,icon,groupLabel,bindSheetDoubleTapZoom,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v78",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
+  window.runFitness({app,esc,header,icon,groupLabel,prepareSheetLayout,openFullscreenSheet,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
     app.textContent="Ouverture interrompue. "+e.message;
 
   });
@@ -1203,7 +1203,7 @@ function renderProgram(){
 }
 function programSessions(){
   const cycleDone=state.completedG.length>=3;
-  return `<div class="program-home"><button class="btn ghost" id="preview-2027">Fitness 2027</button><div class="row-between"><h2 class="section-title">Cycle principal G</h2><span class="tiny muted cycle-order">Ordre du cycle : A → B → C ${icon("rotate")}</span></div>
+  return `<div class="program-home"><button class="btn ghost" id="preview-2027">Fitness</button><div class="row-between"><h2 class="section-title">Cycle principal G</h2><span class="tiny muted cycle-order">Ordre du cycle : A → B → C ${icon("rotate")}</span></div>
     <div class="program-grid">${[1,2,3].map(n=>programGCard(n)).join("")}</div>
     <h2 class="section-title">Séances complémentaires</h2>
     <div class="complement-grid">${programCompCard("ATHLÉTIQUE",["A","B","C","D"],state.nextAth)}${programCompCard("FULL MIX",["1","2","3","4"],String(state.nextFm))}</div>
@@ -1326,7 +1326,7 @@ function open2027Preview(){
   if(!engine)return;
   const cards=[...([1,2,3].map(n=>({title:'G'+n,cls:'program-card-g'+n,asset:['card-g1-maquette-finale-v24254.png','card-g2-maquette-finale-v24254.png','card-g3-portrait-valide-v24255.png'][n-1],groups:groupLabel('G'+n+'A'),codes:['G'+n+'A','G'+n+'B'],labels:['1','2']}))),{title:'ATHLÉTIQUE',cls:'comp-card',asset:'card-ath-official.jpg',groups:'Cardio / Endurance',codes:['A','B','C','D'].map(x=>'ATHLÉTIQUE '+x),labels:['A','B','C','D']},{title:'FULL MIX',cls:'comp-card',asset:'card-fm-official.jpg',groups:'Séances complètes',codes:['FULL MIX 1','FULL MIX 2'],labels:['1','2']}];
   const card=c=>`<div class="program-card ${c.cls}" style="--card-image:url('./assets/${c.asset}');--card-position:right center"><span class="code">${esc(c.title)}</span><span class="groups">${esc(c.groups)}</span><span class="variant-row ${c.cls==='comp-card'?'fm-row':''}">${c.codes.map((code,i)=>`<button data-preview-code="${esc(code)}" aria-label="${esc(c.title+' '+c.labels[i])}">${c.labels[i]}</button>`).join('')}</span></div>`;
-  openModal(`<h3>Programme 2027 — aperçu</h3><p>Aperçu et séances test isolées. Aucun changement du cycle officiel.</p><div class="program-home"><div class="program-grid">${cards.slice(0,3).map(card).join('')}</div><div class="complement-grid">${cards.slice(3).map(card).join('')}</div></div><div id="preview-days" aria-live="polite"></div><div class="modal-actions"><button class="btn ghost" data-close-modal>Fermer</button></div>`,ov=>{
+  openModal(`<h3>Aperçu du cycle</h3><p>Aperçu et séances test isolées. Aucun changement du cycle officiel.</p><div class="program-home"><div class="program-grid">${cards.slice(0,3).map(card).join('')}</div><div class="complement-grid">${cards.slice(3).map(card).join('')}</div></div><div id="preview-days" aria-live="polite"></div><div class="modal-actions"><button class="btn ghost" data-close-modal>Fermer</button></div>`,ov=>{
     const days=$("#preview-days",ov);
     try {const A=window.FITNESS_ATTENDANCE_2027, rows=A.project(state.history,window.FITNESS_BRIDGE_2027.read().history), old=A.annual(rows,2026,'legacy'), test=rows.filter(r=>r.source==='test').length;days.insertAdjacentHTML('beforebegin',`<p class="small muted">Assiduité historique 2026 : ${old.completedSessions} séances enregistrées dans Fitness (hors anciens relevés). Séances test isolées : ${test}.</p>`);}catch(e){days.insertAdjacentHTML('beforebegin','<p>Assiduité à vérifier avant activation.</p>');}
     function draw(code){const draft=engine.createDraft(code);days.innerHTML=`<h3>${esc(code.replace(/^(G[123])([AB])$/,(_,g,c)=>g+'.'+(c==='A'?1:2)))}</h3>`+(draft?draft.exercises.map(e=>`<div class="option-row"><div><b>${esc(e.name)}</b><div class="small muted">${e.sets.length} × ${esc(e.target)}${e.perSide?' / côté':''} · ${e.restSeconds} s · ${esc(e.reference||'À calibrer')}</div></div></div>`).join('')+`<button class="btn ghost" id="start-test-2027">Démarrer / reprendre une séance test</button>`:renderAthletic2027Preview(code));const b=$("#start-test-2027",days);if(b)b.onclick=()=>open2027Test(ov,code);}
@@ -2360,18 +2360,19 @@ function openSheet(id,session,no){
     save();closeOverlay(true);render();
   };
 }
-function openFullscreenSheet(src,name){
+function openFullscreenSheet(src,name,container){
   const ov=document.createElement("div");ov.className="fullscreen-sheet";
   ov.innerHTML=`<div class="fullscreen-toolbar"><span>${esc(name)}</span><button data-zoom-out aria-label="Réduire">−</button><button data-zoom-in aria-label="Agrandir">+</button><button data-zoom-close aria-label="Fermer">Fermer</button></div><div class="fullscreen-stage"><img src="${esc(src)}" alt="${esc(name)}" draggable="false"></div>`;
-  document.body.appendChild(ov);
-  // A dedicated history entry keeps Android Back inside Progression/Mensurations.
-  history.pushState(Object.assign(navState(),{overlay:"fullscreen-sheet"}),"");
+  (container||document.body).appendChild(ov);
+  if(!container)history.pushState(Object.assign(navState(),{overlay:"fullscreen-sheet"}),"");
   const stage=$(".fullscreen-stage",ov),img=$("img",stage),points=new Map();
   let scale=1,tx=0,ty=0,gesture=null,lastTap=0,hadPinch=false;
-  const close=()=>{ov.remove();document.removeEventListener('keydown',onKey);if(activeFullscreenSheetClose===close)activeFullscreenSheetClose=null;};
-  activeFullscreenSheetClose=close;
-  const requestClose=()=>{if(history.state?.overlay==='fullscreen-sheet')history.back();else close();};
-  const onKey=e=>{if(e.key==='Escape'){e.preventDefault();requestClose();}};document.addEventListener('keydown',onKey);
+  const keys=container||document;
+  const close=()=>{ov.remove();keys.removeEventListener('keydown',onKey);if(!container&&activeFullscreenSheetClose===close)activeFullscreenSheetClose=null;};
+  if(!container)activeFullscreenSheetClose=close;
+  const requestClose=()=>{if(!container&&history.state?.overlay==='fullscreen-sheet')history.back();else close();};
+  const onKey=e=>{if(e.key==='Escape'){e.preventDefault();requestClose();}};keys.addEventListener('keydown',onKey);
+  $("[data-zoom-close]",ov).focus();
   function apply(){
     const r=stage.getBoundingClientRect();
     const maxX=Math.max(0,(img.clientWidth*scale-r.width)/2),maxY=Math.max(0,(img.clientHeight*scale-r.height)/2);
@@ -3114,5 +3115,5 @@ render();
 if(isPageReload)requestAnimationFrame(()=>window.scrollTo({top:reloadScrollY,left:0,behavior:"auto"}));
 else if(view.type==="root")restoreTabScroll(tab);
 showBackupReminder();
-if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v77",{updateViaCache:"none"}).catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v78",{updateViaCache:"none"}).catch(()=>{});
 })();

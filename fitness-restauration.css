@@ -1,28 +1,3 @@
-/* Keep the original three-column exercise grid. The series editor is opened
-   on demand so the main workout preserves the compact exercise cards. */
-.workout-editor,
-.workout-times {
-  position: fixed;
-  inset: auto 0 max(10px, env(safe-area-inset-bottom));
-  margin: auto;
-  color: inherit;
-}
-
-.workout-editor::backdrop,
-.workout-times::backdrop {
-  background: #000c;
-}
-
-.workout-set,
-.workout-parameters {
-  border-top: 1px solid #393126;
-  padding: 8px 0;
-}
-
-.workout-editor .modal-actions {
-  grid-template-columns: 1fr;
-}
-
 .today-meta.workout-meta {
   display: flex;
   justify-content: space-between;
@@ -34,16 +9,22 @@
   display: none;
 }
 
-.workout-rest,
+.workout-times {
+  position: fixed;
+  inset: auto 0 max(10px, env(safe-area-inset-bottom));
+  margin: auto;
+  color: inherit;
+}
+
+.workout-times::backdrop {
+  background: #000c;
+}
+
 .workout-timer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-
-.workout-rest {
-  margin-bottom: 6px;
 }
 
 .workout-placeholder {
@@ -87,8 +68,26 @@ button.progress-row {
   padding: 8px 0;
 }
 
-.fitness-sheet {
-  width: min(96vw, 820px);
-  max-height: 92dvh;
-  overflow: auto;
+/* Use the original overlay and modal layout inside a native dialog. */
+dialog.fitness-overlay {
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: inherit;
+  overflow: hidden;
+}
+
+dialog.fitness-overlay:not([open]) {
+  display: none;
+}
+
+dialog.fitness-overlay::backdrop {
+  background: transparent;
+}
+
+.fitness-overlay .v2418-timer-entry {
+  padding: 8px 0 0;
 }

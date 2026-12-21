@@ -228,6 +228,7 @@ const FitnessInsights = (() => {
     thumb,
     media,
     series,
+    exerciseStatus,
     badgeText,
     data,
     progressRows,
@@ -427,7 +428,7 @@ const FitnessInsights = (() => {
               `<div class="overview-metric"><span class="overview-metric-icon">${icon(ic)}</span><b>${esc(n)}</b><span>${l}</span></div>`,
           )
           .join("")}</div>` +
-        '<p class="tiny muted overview-progress-method">Moyenne des évolutions par exercice selon les séries 2027 comparables. Deux relevés exploitables au minimum.</p>' +
+        '<p class="tiny muted overview-progress-method">Moyenne des évolutions par exercice selon les séries comparables. Deux relevés exploitables au minimum.</p>' +
         `<div class="overview-section-head duration-heading"><h2>Évolution du temps d’entraînement</h2><span>${ui.op==="week"?"Semaine "+isoWeekInfo(anchor).week+" / "+isoWeekInfo(isoWeekInfo(anchor).year+"-12-28").week:ui.op==="month"?"Par semaine · mois sélectionné":"Par mois · année sélectionnée"}</span></div>`+
         `<div class="overview-panel duration-panel">${overviewDurationBars(trainingDurationSeries(ui.op,anchor),ui.op==="week"?anchor:"")}</div>`+
         '<div class="overview-section-head"><h2>Répartition par groupe musculaire</h2></div>' +
@@ -520,7 +521,7 @@ function overviewDurationBars(series,selectedAnchor=''){
               i,
             ) => `<button class="progress-row" data-do="${set("pd", e.id)}">
           <span class="num">${i + 1}</span>${thumb(e.id, false)}<span><b class="ex-name">${esc(e.name)}</b><span class="ex-sub">${esc(groupOf(e))}</span>
-          <span class="tiny muted">${esc(last ? series(last) : "Aucun relevé 2027")}</span></span><span class="chev">${icon("chevron")}</span>
+          <span class="tiny muted">${esc(last ? series(last) : "Aucun relevé")}</span></span><span class="chev">${icon("chevron")}</span>
           ${status ? `<span class="trend">${esc(badgeText(status))}</span>` : ""}</button>`,
           )
           .join("")}</div>`
@@ -577,7 +578,7 @@ function overviewDurationBars(series,selectedAnchor=''){
                   (o) =>
                     `<div class="last-row"><span>${formatDate(o.date)} · ${esc(label(o.code))}</span><b>${esc(series(o))}</b></div>`,
                 )
-                .join("") || "Aucune séance 2027 pour cet exercice.",
+                .join("") || "Aucune séance enregistrée pour cet exercice.",
             )
           : ui.ps === "stats"
             ? compactStats([
@@ -980,13 +981,17 @@ function overviewDurationBars(series,selectedAnchor=''){
           button(set("record", ""), "Retour à l’historique") +
           card(
             `<h2>${esc(record.freeName || label(record.code))}</h2><p>${formatDate(record.date)} · ${duration(record) ? formatMinutes(duration(record)) : "Durée non renseignée"}</p>` +
-              record.exercises
-                .filter((e) => series(e))
-                .map(
-                  (e) =>
-                    `<div class="history-row"><b>${esc(e.name)}</b><p>${esc(series(e))}</p><small>${esc(bases[e.loadBasis])} · ${e.restSeconds} s${e.conditions ? " · " + esc(e.conditions) : ""}</small></div>`,
-                )
-                .join("") +
+              record.exercises.map((e, i) => {
+                const state = exerciseStatus(e);
+                const skipped = state === "Non réalisé";
+                const status = state || (series(e) ? "Partiel" : "Non réalisé");
+                return `<div class="history-row${skipped ? " history-skipped" : ""}">
+                  <span class="gold">${String(i + 1).padStart(2, "0")}</span> <b>${esc(e.name)}</b>
+                  <span class="history-exercise-status">${esc(status)}</span>
+                  ${skipped || !series(e) ? "" :
+                    `<p>${esc(series(e))}</p><small>${esc(bases[e.loadBasis])} · ${e.restSeconds} s${e.conditions ? " · " + esc(e.conditions) : ""}</small>`}
+                  </div>`;
+              }).join("") +
               (record.cardio ? recap(record) : ""),
           )
         );

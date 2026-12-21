@@ -642,7 +642,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v77"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v78"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -808,7 +808,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v77"></script>'
+          ? '<script src="./app.js?v=2027-v78"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -849,7 +849,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v77"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v78"));
   },
 );
 
@@ -1036,4 +1036,26 @@ test("courbe combinée : indice commun, annotation des séries et interruption h
     [110,"22 kg","6/6",true],
     [138,"22 kg","8/7",false],
   ]);
+});
+
+test("une tentative à zéro répétition survit à la séance sans faux gain de progression", () => {
+  const draft = S.start("G2A", 0);
+  S.record(draft, 0, 0, 0, 40, 1000);
+  for (let i = 0; i < draft.exercises.length; i++) {
+    draft.exercises[i].sets.forEach((set, j) => {
+      if (set.reps === null) S.skip(draft, i, j);
+    });
+  }
+  const done = S.finish(draft, 2000);
+  const exercise = done.exercises[0];
+  assert.equal(exercise.sets[0].reps, 0);
+  assert.equal(exercise.sets[0].load, 40);
+  const observation = {
+    ...exercise, programId: "2027", exerciseId: exercise.id,
+    sessionId: done.sessionId, finishedAt: done.finishedAt,
+  };
+  const full = { ...observation, sets: exercise.sets.map(() => ({ reps: 8, load: 40 })) };
+  const attempted = { ...observation, sets: [{ reps: 0, load: 40 }, ...full.sets.slice(1)] };
+  assert.equal(P.compare(full, full), "maintien");
+  assert.equal(P.compare(attempted, full), "incomparable");
 });

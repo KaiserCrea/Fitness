@@ -38,9 +38,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
   p.wait_for_function("""async () => {
     const keys = await caches.keys();
     if (keys.includes('fitness-2027-v63') || keys.includes('fitness-2027-v64') || keys.includes('fitness-2027-v65') || keys.includes('fitness-2027-v72') || keys.includes('fitness-2027-v73') || keys.includes('fitness-2027-v74')) return false;
-    const cache = await caches.open('fitness-2027-v77');
+    const cache = await caches.open('fitness-2027-v78');
     const page = await cache.match('./index.html');
-    return !!page && (await page.text()).includes('fitness.js?v=77');
+    return !!page && (await page.text()).includes('fitness.js?v=78');
   }""", timeout=45000)
   p.wait_for_function("navigator.serviceWorker.getRegistration().then(r=>!r.installing&&!r.waiting)")
   p.goto(url,wait_until="domcontentloaded")
@@ -52,14 +52,18 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     return r.ok && r.headers.get('Content-Type').startsWith('image/png') && (await r.blob()).size > 0;
   }""")
   c.set_offline(False)
-  print('SW antérieur → restauration V77, image migrée hors ligne et cache Sculptex intact')
+  print('SW antérieur → restauration V78, image migrée hors ligne et cache Sculptex intact')
+ p.close()
+ p=c.new_page()
+ p.clock.install(time=__import__("datetime").datetime.fromisoformat("2027-01-04T12:00:00+00:00"))
+ p.on('dialog',lambda d:d.accept())
  p.goto(url);ready();p.wait_for_selector('[data-do=start]')
  p.evaluate("""async()=>{const a=await cycleStore(),b=await cycleStore(),x=await a.read();await b.read(); await a.save(x);
  try{await b.save(x)}catch{return true} throw Error('conflit ignoré')}""")
  p.reload(wait_until="domcontentloaded");p.wait_for_selector('[data-do=start]')
  p.evaluate("""()=>{const set=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){
  if(k==='kc-sync:fitness')throw new DOMException('quota','QuotaExceededError');return set.call(this,k,v)}}""")
- p.click('[data-do=start]');p.wait_for_timeout(300);p.click('[data-tab=history]')
+ p.click('[data-do=start]');p.wait_for_selector('[data-do=start]',state='detached');p.click('[data-tab=history]')
  assert 'Synchronisation suspendue' in p.inner_text('body')
  p.reload(wait_until="domcontentloaded");p.wait_for_selector('[data-do=check]')
  p.evaluate("""()=>{const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...a){if(this.name==='versions'){this.transaction.abort();return}return put.apply(this,a)}}""")

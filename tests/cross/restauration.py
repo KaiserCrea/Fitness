@@ -3,7 +3,7 @@ from argparse import ArgumentParser
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 from calendar import monthrange
-from recette import serve, start_page, ready, f_tab, f_action, f_field, snapshot, go_day, log, open_sets, close_sets
+from recette import serve, start_page, ready, f_tab, f_action, f_field, snapshot, go_day, log, open_sets, close_sets, record_sets
 from updates import failed_update, update
 from playwright.sync_api import sync_playwright
 
@@ -115,10 +115,10 @@ def seed_comparable_week(page, version):
     f_tab(page,"progress")
 
 
-def compare(browser, original, v74, v76, candidate, sculptex, directory):
+def compare(browser, original, v74, v77, candidate, sculptex, directory):
     workout_heights={}
     home_layouts={}
-    for version, path in (("original",original),("v74",v74),("v76",v76),("restauration",candidate)):
+    for version, path in (("original",original),("v74",v74),("v77",v77),("restauration",candidate)):
         with serve(path,sculptex) as (origin,_,_), browser.new_context(
             viewport={"width":390,"height":844}, is_mobile=True,has_touch=True,timezone_id="Europe/Paris"
         ) as ctx:
@@ -362,14 +362,14 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         assert snapshot(p)==before
         del faults["/Fitness/fitness-insights.js"]
         update(p)
-        p.wait_for_function("async()=>await caches.has('fitness-2027-v77') && !(await caches.has('fitness-2027-v74'))",polling=100)
+        p.wait_for_function("async()=>await caches.has('fitness-2027-v78') && !(await caches.has('fitness-2027-v74'))",polling=100)
         p.wait_for_function("async()=>{const r=await navigator.serviceWorker.getRegistration();return !!r.active&&!r.installing&&!r.waiting}",polling=100)
         # Inspect the saved draft within its rest window, including on reload.
         resume_at=datetime.fromtimestamp(before["draft"]["restUntil"]/1000,tz=timezone.utc)
         p.clock.set_system_time(resume_at-timedelta(seconds=30))
         for _ in range(3):
             p.reload(wait_until="domcontentloaded")
-            if p.evaluate("[...document.scripts].some(s=>s.src.includes('fitness-insights.js?v=77'))"):
+            if p.evaluate("[...document.scripts].some(s=>s.src.includes('fitness-insights.js?v=78'))"):
                 break
             p.wait_for_timeout(500)
         try:
@@ -379,14 +379,13 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         assert snapshot(p)==before
         open_sets(p)
         assert p.locator('[data-field="rep:0:1"]').input_value()=="12"
-        p.locator("dialog[data-workout-editor] [data-do='pauseRest']").click()
+        p.locator("dialog[data-workout-editor] [data-do='editorRest']").click()
         p.wait_for_function("async()=>!!(await (await cycleStore()).read()).draft.restPaused",polling=100)
-        p.locator("dialog[data-workout-editor] [data-do='pauseRest']").click()
+        p.locator("dialog[data-workout-editor] [data-do='editorRest']").click()
         p.wait_for_function("async()=>!(await (await cycleStore()).read()).draft.restPaused",polling=100)
         close_sets(p)
         capture(p,directory,"restauration","seance-active")
-        enter_sets(p,range(1,4),12)
-        close_sets(p)
+        record_sets(p,[11,12,12,12],28)
         f_action(p,"finish")
         try:
             p.locator('[data-tab="history"].on').wait_for(timeout=9000)
@@ -456,12 +455,12 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
 
 if __name__=="__main__":
     cli=ArgumentParser()
-    for arg in ("original","v74","v76","candidate","sculptex"):
+    for arg in ("original","v74","v77","candidate","sculptex"):
         cli.add_argument("--"+arg,type=Path,required=True)
     cli.add_argument("--captures",type=Path)
     args=cli.parse_args()
     if args.captures: args.captures.mkdir(parents=True,exist_ok=True)
     with sync_playwright() as pw:
         with pw.chromium.launch(executable_path="/usr/bin/chromium",args=["--no-sandbox"]) as browser:
-            compare(browser,args.original.resolve(),args.v74.resolve(),args.v76.resolve(),args.candidate.resolve(),args.sculptex.resolve(),args.captures)
+            compare(browser,args.original.resolve(),args.v74.resolve(),args.v77.resolve(),args.candidate.resolve(),args.sculptex.resolve(),args.captures)
             upgrade_recipe(browser,args.v74.resolve(),args.candidate.resolve(),args.sculptex.resolve(),args.captures)

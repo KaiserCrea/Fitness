@@ -30,7 +30,7 @@
     if (!s) throw Error("Série inconnue");
     if (
       !Number.isInteger(reps) ||
-      reps < 1 ||
+      reps < 0 ||
       reps > 999 ||
       (load !== null && (!Number.isFinite(load) || load < 0))
     )
