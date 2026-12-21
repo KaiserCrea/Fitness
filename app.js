@@ -1220,7 +1220,7 @@ function programCompCard(title,variants,next){
   const asset=title==="ATHLÉTIQUE"?"./assets/card-ath-official.jpg":"./assets/card-fm-official.jpg";
   const pos='right center';
   return `<div class="program-card comp-card" style="--card-image:url('${asset}');--card-position:${pos}"><span class="code">${esc(title)}</span><span class="groups">${title==="ATHLÉTIQUE"?"Cardio / Endurance<br>Condition physique":"Séances complètes<br>Ciblées"}</span>
-    <span class="variant-row fm-row">${variants.map(v=>`<button data-open-comp="${title==="ATHLÉTIQUE"?`ATHLÉTIQUE ${v}`:`FULL MIX ${v}`}" class="">${v}</button>`).join("")}</span></div>`;
+    <span class="variant-row fm-row">${variants.map(v=>`<button data-open-comp="${title==="ATHLÉTIQUE"?`ATHLÉTIQUE ${v}`:`FULL MIX ${v}`}" class="">${title==="ATHLÉTIQUE"?"ATH"+("ABCD".indexOf(v)+1):"FM"+v}</button>`).join("")}</span></div>`;
 }
 function programExercises(group){
   const reg=registry(),ids=Object.keys(reg).filter(id=>!state.archivedExercises.includes(id)&&groupForId(id)===group).sort((a,b)=>reg[a].name.localeCompare(reg[b].name,"fr"));

@@ -574,22 +574,19 @@ window.runFitness = async function ({
     e.attempt = FitnessUsage.assess(e, objective, s.loadSteps?.[FitnessUsage.profile(e)]);
     if (!previous) FitnessUsage.startTransition(h, index, now);
   }
-  function restText(h, now = Date.now()) {
-    if (h.restPaused) return "Repos en pause · " + Math.ceil(h.restPaused / 1000) + " s";
-    const remaining = S.remaining(h, now);
-    return remaining ? "Repos · " + remaining + " s" : "";
+  function transitionBanner(h, i) {
+    const active = FitnessUsage.pending(h);
+    if (!active || active.abandoned || active.to !== i) return "";
+    return `<div class="card transition-card" id="exercise-transition">
+      <div><b id="transition-label">Récupération</b><div class="tiny muted">Exercice suivant · ${E(h.exercises[i].name)}</div></div>
+      <b id="transition-clock"></b>
+      <button class="btn gold" data-do="resumeTransition" disabled>Reprendre</button>
+    </div>`;
   }
-  function toggleRest(h, seconds) {
-    const now = Date.now();
-    if (h.restPaused) {
-      h.restUntil = now + h.restPaused;
-      delete h.restPaused;
-    } else if (h.restUntil > now) {
-      h.restPaused = h.restUntil - now;
-      h.restUntil = null;
-    } else if (seconds) {
-      h.restUntil = now + seconds * 1000;
-    }
+  function showTransition() {
+    const panel = $("#exercise-transition");
+    if (panel && window.innerHeight - panel.getBoundingClientRect().bottom < 92)
+      panel.scrollIntoView({ block: "center" });
   }
   function activeWorkout(h) {
     const current = h.exercises.findIndex((e) => !exerciseStatus(e));
@@ -597,27 +594,24 @@ window.runFitness = async function ({
     const timeLabel = (value) => E(value || "--:--") + " " + icon("pencil");
     return `<div class="today-meta today-meta-single workout-meta"><div><div class="meta-label">Heure de début</div>
       <button class="time-edit" data-do="editTimes:start">${timeLabel(h.reportedStart || displayTime(h.startedAt))}</button></div>
-      ${
-        h.cardio
-          ? ""
-          : `<div class="workout-timer"><b id="timer" aria-live="polite"></b>
-      <button class="btn ghost" data-do="pauseRest" aria-label="Pause ou reprise du repos"${!h.restPaused && h.restUntil <= Date.now() ? " hidden" : ""}>${icon("clock")}</button>
-      ${btn("voice", voice ? "Voix activée" : "Activer la voix")}</div>`
-      }</div>
-      <div>${h.cardio ? athletic(h) : h.exercises.map((e, i) => activeExerciseCard(e, i, h.code, current)).join("")}</div>
+      ${h.cardio ? "" : `<div class="workout-timer">${btn("voice", voice ? "Voix activée" : "Activer la voix")}</div>`}</div>
+      <div>${h.cardio ? athletic(h) : h.exercises.map((e, i) =>
+        transitionBanner(h, i) + activeExerciseCard(e, i, h.code, current)).join("")}</div>
       ${h.code === "LIBRE" ? chooseFree(true) : ""}
       <button class="btn session-cancel-bottom" data-do="cancel">${icon("x")} Annuler la séance</button>
       <div class="card finish-card"><div class="finish-head"><div><div class="finish-title">${icon("flag")} Fin de séance</div>
       <div class="tiny muted">Heure de fin</div><button class="time-edit" data-do="editTimes:end">${timeLabel(h.reportedEnd)}</button></div>
-      <div class="finish-stat"><span>Durée totale</span><b id="workout-duration"></b></div>
+      <div class="finish-stat workout-durations">
+        ${[["total", "Durée totale"], ["waiting", "Attente supplémentaire"], ["effective", "Durée effective"]]
+          .map(([key, title]) => `<div><span>${title}</span><b data-duration="${key}"></b></div>`).join("")}</div>
       <div><div class="tiny serif gold" style="text-align:center;margin-bottom:3px">Bilan</div><div class="bilan">${[
-        ["Objectif atteint", "Objectifs atteints"],
-        ["Objectif non atteint", "Objectifs non atteints"],
-        ["Non réalisé", "Non réalisés"],
+        [["Objectif atteint", "Réussi"], "Objectifs atteints"],
+        [["Objectif non atteint", "Échoué"], "Objectifs non atteints"],
+        [["Non réalisé"], "Non réalisés"],
       ]
         .map(
           ([key, title]) =>
-            `<div><b>${status.filter((x) => x === key).length}</b><span>${title}</span></div>`,
+            `<div><b>${status.filter((x) => key.includes(x)).length}</b><span>${title}</span></div>`,
         )
         .join("")}</div></div></div>
       <button class="btn gold block save-session-btn" data-do="finish">${icon("save")} Enregistrer la séance</button></div>`;
@@ -952,7 +946,7 @@ window.runFitness = async function ({
     save();
     render();
   }
-  let previous, spokenRestEnd, guideDetailsOpen = false, guidePreparation = 0;
+  let previous, guideDetailsOpen = false, guidePreparation = 0;
   function tick() {
     if (dayShown !== today()) {
       dayShown = today();
@@ -962,17 +956,29 @@ window.runFitness = async function ({
     const h = s.draft,
       d = h?.cardio,
       t = $("#timer");
-    const duration = $("#workout-duration");
-    if (duration && h) {
-      const now = Date.now();
-      const elapsedSeconds = h.reportedEnd
-        ? Math.round((FitnessInsights.duration({ ...h, finishedAt: now }) ?? 0) * 60)
-        : Math.max(0, Math.floor((now - h.startedAt) / 1000));
-      duration.textContent = [Math.floor(elapsedSeconds / 3600),
-        Math.floor(elapsedSeconds / 60) % 60, elapsedSeconds % 60]
-        .map((part) => String(part).padStart(2, "0")).join(":");
-    }
     if (!h) return;
+    const now = Date.now();
+    const active = FitnessUsage.pending(h);
+    const panel = $("#exercise-transition");
+    if (panel && active && !committing) {
+      const remaining = FitnessUsage.countdown(active, now);
+      const seconds = remaining.ready ? Math.floor(remaining.milliseconds / 1000) :
+        Math.ceil(-remaining.milliseconds / 1000);
+      panel.classList.toggle("is-waiting", remaining.ready);
+      $("#transition-clock").textContent = (remaining.ready ? "+" : "") + guideClock(seconds);
+      $("#transition-label").textContent = remaining.ready ? "Attente supplémentaire" : "Récupération";
+      panel.querySelector("button").disabled = !remaining.ready;
+    }
+    const counters = all("[data-duration]");
+    if (counters.length) {
+      try {
+        const measured = FitnessUsage.durations(h, now);
+        for (const counter of counters)
+          counter.textContent = guideClock(Math.floor(measured[counter.dataset.duration] / 1000));
+      } catch (_) {
+        for (const counter of counters) counter.textContent = "—";
+      }
+    }
     if (d?.runningSince != null) {
       const x = C.current(d);
       C.tick(d, Date.now());
@@ -1033,19 +1039,7 @@ window.runFitness = async function ({
         previous = left;
         speak(String(left));
       }
-    } else if (!d) {
-      const remaining = S.remaining(h);
-      if (h.restUntil && !remaining && h.restUntil !== spokenRestEnd) {
-        spokenRestEnd = h.restUntil;
-        speak("Récupération terminée");
-      }
-      const label = restText(h);
-      t.textContent = label;
-      const pauseButton = $(".workout-timer [data-do='pauseRest']");
-      if (pauseButton) pauseButton.hidden = !label;
-      const editorTimer = $("#editor-timer");
-      if (editorTimer) editorTimer.textContent = label || "Récupération";
-    } else if (d.runningSince === null && C.current(d))
+    } else if (d?.runningSince === null && C.current(d))
       t.textContent = time(C.current(d).seconds - d.elapsed);
   }
   function render() {
@@ -1434,6 +1428,7 @@ window.runFitness = async function ({
       Object.values(h.guides).forEach(pause);
       h.finishedAt = Date.now();
     }
+    h.durations = FitnessUsage.durations(h);
     verifyCycle({ ...s, draft: null, logs: s.logs.concat(h) });
     s.logs.push(h);
     guide = "";
@@ -1823,7 +1818,19 @@ window.runFitness = async function ({
         recordExercise(h, +i);
         if (history.state?.fitnessOverlay === "exercise") rememberNavigation();
         exerciseOpen = -1;
-            break;
+        break;
+      case "resumeTransition": {
+        const target = FitnessUsage.resume(h, Date.now());
+        if (target === null) return;
+        committing = true;
+        try {
+          await save();
+        } finally {
+          committing = false;
+        }
+        if (!error) openExercise(target);
+        return;
+      }
       case "closeExercise":
         return closeExercise(true);
       case "editTimes":
@@ -1841,10 +1848,18 @@ window.runFitness = async function ({
           $("#time-error").textContent = "Utilisez le format 11h25 ou 11:25.";
           return;
         }
+        const proposed = { ...h };
         ["reportedStart", "reportedEnd"].forEach((key, index) => {
-          if (edits[index].normalized) h[key] = edits[index].normalized;
-          else delete h[key];
+          if (edits[index].normalized) proposed[key] = edits[index].normalized;
+          else delete proposed[key];
         });
+        try {
+          FitnessUsage.durations(proposed, Date.now());
+        } catch (issue) {
+          $("#time-error").textContent = issue.message;
+          return;
+        }
+        s.draft = proposed;
         await save();
         applyOverlay($('dialog[data-overlay="times"]'));
         return;
@@ -1865,12 +1880,6 @@ window.runFitness = async function ({
           FitnessUsage.redirect(h, FitnessUsage.selectNext(h, active.from));
         break;
       }
-      case "pauseRest":
-        toggleRest(h);
-        break;
-      case "editorRest":
-        toggleRest(h, h.exercises[exerciseOpen].restSeconds);
-        break;
       case "editPlan":
         freePlanEdit = i;
         detail = "freePlan";
@@ -2049,9 +2058,8 @@ window.runFitness = async function ({
       "savePlan",
       "deletePlan",
       "recordExercise",
-      "editorRest",
+      "exercise",
       "skipExercise",
-      "pauseRest",
       "cancel",
       "cancelConfirmed",
       "run",
@@ -2073,6 +2081,7 @@ window.runFitness = async function ({
     } else save();
     render();
     tick();
+    if (["recordExercise", "exercise", "skipExercise"].includes(a)) showTransition();
   }
   function navState() {
     return {

@@ -75,6 +75,7 @@ const FitnessInsights = (() => {
   const isComplete = (o) =>
     FITNESS_PROGRESSION_2027.compare(o, o) !== "incomparable";
   function duration(row) {
+    if (row.durations) return row.durations.effective / 60000;
     if (!row.archived && (row.reportedStart || row.reportedEnd)) {
       const implicit = (stamp) =>
         new Date(stamp).toLocaleTimeString("fr-FR", {
@@ -981,6 +982,9 @@ function overviewDurationBars(series,selectedAnchor=''){
           button(set("record", ""), "Retour à l’historique") +
           card(
             `<h2>${esc(record.freeName || label(record.code))}</h2><p>${formatDate(record.date)} · ${duration(record) ? formatMinutes(duration(record)) : "Durée non renseignée"}</p>` +
+              (record.durations ? `<div class="metrics">${[["total", "Durée totale"],
+                ["waiting", "Attente supplémentaire"], ["effective", "Durée effective"]]
+                .map(([key, caption]) => `<div class="metric"><b>${formatMinutes(record.durations[key] / 60000)}</b><span>${caption}</span></div>`).join("")}</div>` : "") +
               record.exercises.map((e, i) => {
                 const state = exerciseStatus(e);
                 const skipped = state === "Non réalisé";

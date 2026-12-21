@@ -89,9 +89,8 @@ const FitnessUsage = (() => {
     !e.sets.every((set) => set.skipped || repsPresent(set.reps));
 
   function selectNext(h, from) {
-    const candidates = h.exercises.map((e, i) => i !== from && remainingExercise(e) ? i : -1)
-      .filter((i) => i >= 0);
-    return candidates.find((i) => i > from) ?? candidates[0] ?? null;
+    const next = h.exercises.findIndex((e, i) => i > from && remainingExercise(e));
+    return next === -1 ? null : next;
   }
 
   function redirect(h, to) {
@@ -108,7 +107,7 @@ const FitnessUsage = (() => {
 
   function startTransition(h, from, now) {
     const to = selectNext(h, from);
-    if (to === null || pending(h)) return;
+    if (to === null || pending(h) || h.transitions?.some((item) => item.from === from)) return;
     (h.transitions ??= []).push({
       from, to, seconds: transitionSeconds(h.exercises[from], h.exercises[to]),
       startedAt: now, completedAt: null, abandoned: false,
@@ -127,6 +126,11 @@ const FitnessUsage = (() => {
     return active.to;
   }
 
+  function measuredWaiting(h) {
+    return (h.transitions || []).reduce((sum, item) =>
+      sum + (item.completedAt === null ? 0 : item.completedAt - item.startedAt - item.seconds * 1000), 0);
+  }
+
   function durations(h, end = h.finishedAt) {
     const timestamp = (time, fallback) => {
       if (!time) return fallback;
@@ -136,8 +140,7 @@ const FitnessUsage = (() => {
     };
     const start = timestamp(h.reportedStart, h.startedAt);
     const stop = timestamp(h.reportedEnd, end);
-    const waiting = (h.transitions || []).reduce((sum, item) =>
-      sum + (item.completedAt === null ? 0 : item.completedAt - item.startedAt - item.seconds * 1000), 0);
+    const waiting = measuredWaiting(h);
     const total = stop - start;
     if (!Number.isFinite(total) || waiting < 0 || total < waiting || stop < start)
       throw Error("Horaires incompatibles avec l’attente mesurée. Corrigez le début et la fin.");
@@ -176,5 +179,5 @@ const FitnessUsage = (() => {
 
   return { qualities, minimum, maximum, uniformLoad, profile, protocol, allRecorded,
     seed, assess, transitionSeconds, pending, selectNext, redirect, startTransition,
-    countdown, resume, durations, validAttempt, validTransitions };
+    countdown, resume, durations, measuredWaiting, validAttempt, validTransitions };
 })();

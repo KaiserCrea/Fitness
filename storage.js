@@ -149,6 +149,12 @@ function verifyCycle(s) {
       !h.code
     )
       fail();
+    if (h.transitions !== undefined && !FitnessUsage.validTransitions(h)) fail();
+    if (h.durations !== undefined) {
+      const { total, waiting, effective } = h.durations ?? {};
+      if (h === s.draft || ![total, waiting, effective].every((n) => Number.isInteger(n) && n >= 0) ||
+          total !== waiting + effective || waiting !== FitnessUsage.measuredWaiting(h)) fail();
+    }
     for (const k of ["reportedStart", "reportedEnd"])
       if (
         h[k] !== undefined &&
@@ -283,14 +289,6 @@ function verifyCycle(s) {
       )
         fail();
       if (!plan || plan.length !== h.exercises.length) fail();
-      if (h.transitions !== undefined && !FitnessUsage.validTransitions(h)) fail();
-      if (h.durations !== undefined) {
-        try {
-          const expected = FitnessUsage.durations(h);
-          if (h === s.draft || !h.transitions || Object.keys(expected).some((k) =>
-            h.durations?.[k] !== expected[k])) fail();
-        } catch (_) { fail(); }
-      }
       h.exercises.forEach((e, i) => {
         if (
           !e ||
