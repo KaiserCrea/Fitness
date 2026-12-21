@@ -130,7 +130,9 @@ const FitnessInsights = (() => {
         const previous=ordered[i-1];
         const result=engine.compare(current,previous);
         const sameLoads=current.sets.every((set,j)=>set.load===previous.sets[j].load);
-        if(sameLoads)index*=reps(current)/reps(previous);
+        if(sameLoads && reps(current)>0 && reps(previous)>0)index*=reps(current)/reps(previous);
+        else if(sameLoads && reps(current)===reps(previous)){}
+        else if(sameLoads)gap=true;
         else if(result==="progression_charge"||result==="en_retrait"){
           index*=mean(current.sets.map((set,j)=>set.load/previous.sets[j].load));
         }else gap=true;
@@ -233,11 +235,15 @@ const FitnessInsights = (() => {
     badgeText,
     data,
     progressRows,
+    proposals,
+    loadLabel,
     today,
   }) {
     const ui = {
       pview: "overview",
       pp: "all",
+      ap: "month",
+      aa: "",
       pg: "Tous",
       pf: "all",
       hm: "count",
@@ -275,9 +281,9 @@ const FitnessInsights = (() => {
         )
         .join("")}</div>`;
     function change(key, value) {
-      if (key === "hs" || key === "os") {
-        const target = key === "hs" ? "ha" : "oa",
-          p = ui[key === "hs" ? "hp" : "op"];
+      if (["hs", "os", "as"].includes(key)) {
+        const prefix = key[0];
+        const target = prefix + "a", p = ui[prefix + "p"];
         ui[target] = move(ui[target] || today(), p, +value);
       } else if (key === "cs") {
         ui.ca = move(ui.ca || today(), ui.cal, +value);
@@ -343,7 +349,7 @@ const FitnessInsights = (() => {
       return `<div class="${cls}">${entries.map(([value, caption]) => `<div class="metric"><b>${esc(value)}</b><span>${esc(caption)}</span></div>`).join("")}</div>`;
     }
     function dataForProgress() {
-      const rows = progressRows().filter(isComplete);
+      const rows = progressRows().filter((o) => o.sets.some((set) => set.reps !== null));
       const root = ui.pp === "all" ? null : move(today(), "month", -+ui.pp);
       return root ? rows.filter((o) => o.date >= root) : rows;
     }
@@ -370,30 +376,11 @@ const FitnessInsights = (() => {
       const labels=["Pectoraux","Dos","Épaules","Bras","Jambes","Abdos"];
       if(exercises.some((e)=>legacyGroup(e)==="Autres")) labels.push("Autres");
       const distr=labels.map((name)=>({name,pct:exercises.length?100*exercises.filter((e)=>legacyGroup(e)===name).length/exercises.length:0}));
-      const perExercise = new Map(),
-        food = nutrition();
-      const scoped = progressRows()
-        .filter(isComplete)
+      const scoped = progressRows().filter(isComplete)
         .filter((o) => buckets.some((r) => inRange(o.date, r)));
-      scoped.forEach((o) =>
-        perExercise.set(o.id, (perExercise.get(o.id) || []).concat(o)),
-      );
-      const comparisons = [...perExercise.values()]
-        .map((rows) => {
-          const ordered = comparableSeries(rows);
-          return ordered.length
-            ? {
-                row: ordered.at(-1),
-                result: analyze(ordered.at(-1), ordered, food),
-              }
-            : null;
-        })
-        .filter(Boolean);
-      const chronological = progressRows()
-        .filter(isComplete)
-        .sort((a, b) => a.finishedAt - b.finishedAt);
-      const latest = chronological.at(-1);
-      const latestResult = latest ? analyze(latest, chronological, food) : null;
+      const activity = new Set([...archiveRows().map((row) => row.date), ...data().visits,
+        ...data().logs.map((row) => row.date)]);
+      const attendance = weeklyObjective(activity, buckets, today());
       const stage=Fit.week(data().start,today(),data().calendar);
       const cycle=stage<0?"En attente d’activation":stage>12?"Cycle terminé":"Cycle G - Semaine "+stage;
       const minutes=Math.round(Fit.sum(current.map((h)=>duration(h)||0)));
@@ -434,23 +421,7 @@ const FitnessInsights = (() => {
         `<div class="overview-panel duration-panel">${overviewDurationBars(trainingDurationSeries(ui.op,anchor),ui.op==="week"?anchor:"")}</div>`+
         '<div class="overview-section-head"><h2>Répartition par groupe musculaire</h2></div>' +
         `<div class="overview-panel">${overviewDonut(distr, exercises.length)}</div>` +
-        (latestResult
-          ? card(
-              `<h3>Dernière performance</h3><p><b>${esc(latest.name)}</b> · ${esc(badgeText(latestResult))}</p>`,
-            )
-          : '<div class="empty">Aucun exercice complet pour le moment.</div>') +
-        (comparisons.length > 1
-          ? card(
-              "<h3>Badges de la période</h3>" +
-                comparisons
-                  .slice(0, 8)
-                  .map(
-                    ({ row, result }) =>
-                      `<p><b>${esc(row.name)}</b> · ${esc(badgeText(result))}</p>`,
-                  )
-                  .join(""),
-            )
-          : "")
+        compactStats([[attendance.percent === null ? "—" : attendance.percent + " %", "Atteinte de l’objectif hebdomadaire"]])
       );
     }
     function isoWeekInfo(value) {
@@ -481,52 +452,51 @@ function overviewDurationBars(series,selectedAnchor=''){
   const selectedWeek=selectedAnchor?Fit.monday(selectedAnchor):'';
   return `<div class="duration-bars${compactAnnual?' is-year':''}" role="${selectedAnchor?'group':'img'}" aria-label="Durées d’entraînement : ${esc(series.map(x=>x.label+', '+show(x.value)).join(' ; '))}">${series.map(x=>{const pct=x.value>0?Math.max(3,Math.round(x.value/ceil*100)):0;const valueLabel=x.value?(compactAnnual?compact(x.value):show(x.value)):"";const title=x.label+' : '+show(x.value)+(x.missing?' · '+x.missing+' séance(s) sans durée renseignée':'');const isSelected=!!x.anchor&&Fit.monday(x.anchor)===selectedWeek;const weekAttrs=x.anchor?` data-do="${set("oa",x.anchor)}" role="button" tabindex="0" aria-pressed="${isSelected?'true':'false'}"`:"";return `<div class="duration-bar-col${x.anchor?' is-clickable':''}${isSelected?' is-selected':''}"${weekAttrs} title="${esc(title)}" aria-label="${esc(title)}"><b>${esc(valueLabel)}${x.missing?'<sup title="Séances sans durée renseignée">*</sup>':''}</b><div class="duration-bar-space"><i class="${x.value?'':'duration-zero'}" style="${x.value?'height:'+pct+'%':'height:4px'}"></i></div><span>${esc(x.label)}</span></div>`;}).join('')}</div>${series.some(x=>x.missing)?'<p class="duration-data-hint">* Certaines séances sans durée ne sont pas comptées comme zéro minute.</p>':''}`;
 }
+    function trendBadge(result, count) {
+      const [key, symbol, title] = ({
+        progression_charge: ["up-net", "↗", "Progression nette"],
+        progression_reps: ["up-light", "↗", "Progression"],
+        maintien: ["flat", "→", "Stable"],
+        en_retrait: ["down-light", "↘", "En retrait"],
+      })[result?.badge] || ["none", "–", count ? "Référence" : "À calibrer"];
+      return `<div class="trend ${key}"><span class="trend-icon" aria-hidden="true">${symbol}</span><span class="trend-label">${title}</span></div>`;
+    }
     function performanceList() {
-      const rows = dataForProgress(),
-        food = nutrition();
-      const items = Object.values(FITNESS_ENGINE_2027.catalog).map((e) => {
-        const history = rows.filter((o) => o.id === e.id);
-        const last = comparableSeries(history).at(-1);
-        return { e, last, status: last ? analyze(last, history, food) : null };
-      });
-      const visible = items.filter(
-        ({ e, last, status }) =>
-          (ui.pg === "Tous" || groupOf(e) === ui.pg) &&
-          (ui.pf === "all" ||
-            (ui.pf === "trained"
-              ? !!last
-              : status?.badge.startsWith("progression_"))),
-      );
-      return (
-        tabs(
-          { 1: "1 mois", 3: "3 mois", 6: "6 mois", 12: "1 an", all: "Toutes" },
-          "pp",
-        ) +
-        tabs(
-          { all: "Tous", trained: "Enregistrés", increasing: "En progression" },
-          "pf",
-          "progress-home-tabs",
-        ) +
-        tabs(
-          Object.fromEntries(["Tous", ...groups, "Autres"].map((g) => [g, g])),
-          "pg",
-          "filter-row",
-        ) +
-        (!rows.length
-          ? '<div class="empty">Aucun exercice complet pour le moment.</div>'
-          : "") +
-        `<div class="panel progress-list">${visible
-          .map(
-            (
-              { e, last, status },
-              i,
-            ) => `<button class="progress-row" data-do="${set("pd", e.id)}">
-          <span class="num">${i + 1}</span>${thumb(e.id, false)}<span><b class="ex-name">${esc(e.name)}</b><span class="ex-sub">${esc(groupOf(e))}</span>
-          <span class="tiny muted">${esc(last ? series(last) : "Aucun relevé")}</span></span><span class="chev">${icon("chevron")}</span>
-          ${status ? `<span class="trend">${esc(badgeText(status))}</span>` : ""}</button>`,
-          )
-          .join("")}</div>`
-      );
+      const rows = dataForProgress();
+      const items = Object.values(FITNESS_ENGINE_2027.catalog)
+        .filter((e) => ui.pg === "Tous" || groupOf(e) === ui.pg)
+        .map((e) => {
+          const history = rows.filter((o) => o.id === e.id).sort((a, b) => a.finishedAt - b.finishedAt);
+          const latestComparable = comparableSeries(history).at(-1);
+          const status = latestComparable ? analyze(latestComparable, history, []) : null;
+          return { e, last: history.at(-1), status, contribution: progressionChange(history) };
+        });
+      const trained = items.filter((item) => item.last);
+      const increasing = trained.filter((item) => item.status?.badge.startsWith("progression_"));
+      const contributions = trained.filter((item) => item.contribution !== null);
+      const filter = { all: items, trained, increasing, average: contributions };
+      const visible = filter[ui.pf] || items;
+      return tabs({ 1: "1 mois", 3: "3 mois", 6: "6 mois", 12: "1 an", all: "Toutes" }, "pp") +
+        `<div class="metrics performance-summary">${[
+          ["trained", trained.length, "Exercices suivis"],
+          ["increasing", (trained.length ? Math.round(100 * increasing.length / trained.length) : 0) + "%", "En progression"],
+          ["average", (contributions.length ? round(mean(contributions.map((item) => item.contribution))) : 0) + "%", "Augmentation moyenne"],
+        ].map(([key, amount, title]) =>
+          `<button type="button" class="metric metric-action ${ui.pf === key || (key === "trained" && ui.pf === "all") ? "is-active" : ""}"
+            data-do="${set("pf", ui.pf === key ? "all" : key)}" aria-pressed="${ui.pf === key}"><b>${esc(amount)}</b><span>${title}</span></button>`).join("")}</div>` +
+        tabs(Object.fromEntries(["Tous", ...groups, "Autres"].map((g) => [g, g])), "pg", "filter-row") +
+        `<div class="panel progress-list">${visible.map(({ e, last, status, contribution }, i) => {
+          const image = media(e.id).image;
+          const weight = last && FitnessUsage.uniformLoad(last.sets.filter((entry) => entry.reps !== null));
+          const load = last ? (weight === null ? "Charges variées" : loadLabel(weight, last)) : "Aucun relevé";
+          return `<div class="progress-row" role="button" tabindex="0" data-do="${set("pd", e.id)}">
+            <div class="num">${String(i + 1).padStart(2, "0")}</div>
+            <div class="thumb"><img class="official-thumb" src="${esc(pathUrl(image || "assets/hero-progress.jpg"))}" loading="lazy" decoding="async" alt=""></div>
+            <div><div class="ex-name">${esc(e.name)}</div><div class="ex-sub">${esc(groupOf(e))}</div>
+              <b style="font-size:13px">${esc(load)}</b>${last ? `<div class="tiny muted"><span class="performance-last-sets">${esc(last.sets.map((entry) => entry.reps ?? "—").join(" / "))}</span>Dernière séance ${formatDate(last.date)}</div>` : ""}
+              ${ui.pf === "average" ? `<div class="performance-contribution">${contribution > 0 ? "+" : ""}${round(contribution)} % sur la période</div>` : ""}</div>
+            ${trendBadge(status, last)}</div>`;
+        }).join("") || '<div class="empty">Aucun exercice pour ce filtre.</div>'}</div>`;
     }
     function chart(title, points) {
       return `<div class="section-title">${esc(title)}</div><div class="chart performance-chart" tabindex="0">${performanceLineChart(points, title)}</div>`;
@@ -556,7 +526,7 @@ function overviewDurationBars(series,selectedAnchor=''){
       const nonBody = last?.loadBasis !== "bodyweight";
       const changeLabel = (value) =>
         value > 0 ? "+" + round(value) : String(round(value));
-      const verdict=last?analyze(last,rows,nutrition()):null;
+      const verdict = last ? analyze(last, rows, []) : null;
       const combined=progressionCurve(selected);
       const evolution=`<div class="chart performance-chart" tabindex="0" role="region" aria-label="Graphique de performance, défilement horizontal si nécessaire">
         ${performanceLineChart(combined.points,"Évolution de performance, charges et séries réalisées")}</div>
@@ -564,7 +534,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         compactStats([
           [nonBody&&selected.length>1?changeLabel(maxLoad(last)-maxLoad(first))+" kg":"—","Évolution charge"],
           [selected.length>1&&last.sets.every((set,i)=>set.load===first.sets[i].load)?changeLabel(reps(last)-reps(first))+" rép.":"—","Évolution répétitions"],
-          [verdict?badgeText(verdict):"—","Tendance"],
+          [verdict ? ({"progression_charge":"Progression","progression_reps":"Progression","maintien":"Stable","en_retrait":"En retrait"})[verdict.badge] || "—" : "—","Tendance"],
         ])+
         `<details class="card"><summary>Courbes séparées</summary>${chart("Évolution des charges",
           nonBody?selected.map((o)=>({x:o.date,y:maxLoad(o),labelText:maxLoad(o)+" kg"})):[])}
@@ -610,9 +580,8 @@ function overviewDurationBars(series,selectedAnchor=''){
             const history = rows
               .filter((o) => o.code === code)
               .sort((a, b) => a.finishedAt - b.finishedAt);
-            const latest = history.at(-1),
-              verdict = analyze(latest, history, nutrition());
-            return `<p><b>${esc(label(code))}</b> · ${esc(series(latest))} · ${esc(badgeText(verdict))}</p>`;
+            const latest = history.at(-1);
+            return `<p><b>${esc(label(code))}</b> · ${esc(series(latest))}</p>`;
           })
           .join("")}</details>`
         : "";
@@ -721,19 +690,88 @@ function overviewDurationBars(series,selectedAnchor=''){
         "</section>"
       );
     }
+    function analysis() {
+      const anchor = ui.aa || today();
+      const limits = ranges(ui.ap, anchor);
+      const includes = (date) => limits.some((range) => inRange(date, range));
+      const rows = progressRows();
+      const inPeriod = FitnessUsage.analysisRows(rows).filter(({row}) => includes(row.date));
+      const from = inPeriod.at(-1)?.row;
+      const latestByProtocol = new Map(inPeriod.map((entry) => [FitnessUsage.protocol(entry.row), entry]));
+      const seen = new Set([...latestByProtocol.values()].map(({row}) => row.id));
+      for (const e of Object.values(FITNESS_ENGINE_2027.catalog).filter((e) => !seen.has(e.id)))
+        latestByProtocol.set(e.id, {row: e, trend: "Calibration"});
+      const badges = new Map();
+      for (const {row, badges: names} of inPeriod) {
+        for (const name of names) badges.set(JSON.stringify([row.sessionId, row.id, name]),
+          {name, text: row.name, date: row.date});
+      }
+      const active = new Set([...data().visits, ...archiveRows().map((row) => row.date),
+        ...data().logs.map((row) => row.date)]);
+      const mondays = new Set([...active].map(Fit.monday));
+      for (const monday of mondays) {
+        const goal = weeklyGoal(monday);
+        const dates = [...active].filter((date) => Fit.monday(date) === monday).sort();
+        if (dates.length >= goal && includes(dates[goal - 1]))
+          badges.set(monday, {name: "Assiduité", text: dates.length + " jours · semaine du " + formatDate(monday), date: dates[goal - 1]});
+      }
+      const end = limits.at(-1).end < shift(today(), 1) ? limits.at(-1).end : shift(today(), 1);
+      const start = ui.ap === "week" ? shift(end, -28) : limits[0].start;
+      const validDay = (date) => date >= start && date < end;
+      const sleep = Object.entries(data().sleep || {}).filter(([date]) => validDay(date));
+      const food = nutrition().filter((r) => r.type === "nutrition" && !r.deleted &&
+        r.data?.logged === true && validDay(r.date));
+      const trackedNutrition = [...new Map(food.map((r) => [r.date, r.data])).values()];
+      const nutritionRate = (key, target) => {
+        const days = trackedNutrition.filter((day) => Number.isFinite(day[key]) && day[target] > 0);
+        return days.length >= 3 ? `${Math.round(100 * mean(days.map((day) => day[key] / day[target])))} % (${days.length} jours)` : "Données comparables insuffisantes";
+      };
+      const sleepMinutes = sleep.map(([,row]) => row.minutes).filter(Number.isInteger);
+      const qualities = sleep.filter(([,row]) => row.quality);
+      const detail = from ? (() => {
+        const model = proposals(from, from.code, rows.filter((row) => row.finishedAt <= from.finishedAt));
+        const goal = model.objective;
+        const actual = from.sets.map((entry) => entry.reps ?? "—");
+        const remaining = goal.load === FitnessUsage.uniformLoad(from.sets) && FitnessUsage.allRecorded(from)
+          ? from.sets.map((entry) => Math.max(0, goal.reps - entry.reps)).join(" / ") + " rép."
+          : "À mesurer à la charge cible";
+        return card(`<h3>Dernière performance</h3><b>${esc(from.name)}</b><div class="tiny muted">${formatDate(from.date)} · ${esc(label(from.code))}</div>
+          <p>${esc(loadLabel(FitnessUsage.uniformLoad(from.sets.filter((entry) => entry.reps !== null)), from))} · ${esc(actual.join(" / "))} rép.</p>
+          <p>Prochain objectif · ${model.awaitingLoad ? "Palier à déterminer" :
+            esc(from.sets.length + " × " + goal.reps + " · " + loadLabel(goal.load, from))}</p>
+          <p class="tiny muted">Écart restant · ${esc(model.awaitingLoad ? "À mesurer après choix du palier" : remaining)}</p>
+          ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, data().checks, food)))}</p></details>` : ""}`);
+      })() : card("<h3>Dernière performance</h3><p>Aucun relevé sur cette période.</p>");
+      const symbols = {"Record personnel":"★","Nouveau palier de charge":"↗","Objectif atteint":"✓",
+        "Progression en répétitions":"+","Stabilité":"=","Assiduité":"✓"};
+      return tabs({week:"Semaine", month:"Mois", year:"Année"}, "ap", "tabs overview-period-tabs") +
+        `<div class="history-year"><button data-do="${set("as",-1)}" aria-label="Période précédente">‹</button>
+          <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail +
+        card(`<h3>Badges</h3>${badges.size ? `<div class="analysis-badges">${[...badges].sort((a, b) => b[1].date.localeCompare(a[1].date))
+          .map(([id, badge]) => `<div class="analysis-badge" data-badge="${esc(id)}"><span aria-hidden="true">${symbols[badge.name]}</span>
+            <b>${esc(badge.name)}</b><small>${esc(badge.text)} · ${formatDate(badge.date)}</small></div>`).join("")}</div>` :
+          '<p>Aucun badge acquis sur cette période.</p>'}`) +
+        card(`<h3>Tendances sportives</h3>${["Progression", "Stabilité", "Stagnation", "Régression", "Calibration", "Données insuffisantes"]
+          .map((trend) => {
+            const items = [...latestByProtocol.values()].filter((item) => item.trend === trend);
+            return `<details><summary>${trend} · ${items.length}</summary>${items.length ? items.map(({row}) =>
+              `<p>${esc(row.name)}${row.code ? " · " + esc(label(row.code)) : ""}${row.target ? " · " + esc(row.target) : ""}</p>`).join("") : "<p>—</p>"}</details>`;
+          }).join("")}`) +
+        card(`<h3>Sommeil et nutrition</h3><p>${sleep.length} nuit(s) renseignée(s) · ${formatDate(start)} au ${formatDate(shift(end,-1))}</p>
+          ${sleepMinutes.length >= 2 ? `<p>Durée moyenne · ${formatMinutes(mean(sleepMinutes))} (${sleepMinutes.length} nuits)</p>` : ""}
+          ${qualities.length >= 2 ? `<p>${FitnessUsage.qualities.map((q) => q + " " + qualities.filter(([,row]) => row.quality === q).length).join(" · ")}</p>` : ""}
+          <p>${trackedNutrition.length} jour(s) de nutrition enregistrés dans Sculptex.</p>
+          <p>Énergie · ${nutritionRate("kcal", "target_kcal")}<br>Protéines · ${nutritionRate("protein_g", "target_protein_g")}</p>
+          <p class="tiny muted">Le sommeil et la nutrition éclairent les tendances sur plusieurs semaines. Une observation isolée ne permet pas de tirer une conclusion.</p>
+          ${button("check", "Consulter ou modifier le sommeil")}`);
+    }
     function progress() {
       const e = FITNESS_ENGINE_2027.catalog[ui.pd];
-      return e
-        ? detail(e)
-        : tabs(
-            { overview: "Vue d’ensemble", performance: "Performances" },
-            "pview",
-            "progress-home-tabs",
-          ) +
-            (ui.pview === "overview"
-              ? overview()
-              : performanceList() + athleticProgress()) +
-            button("check", "Bilan sportif");
+      if (e) return detail(e);
+      return `<div class="progress-home-tabs">${[
+        ["overview", "Vue d’ensemble", "chart"], ["performance", "Performances", "trend"], ["analysis", "Analyse", "list"],
+      ].map(([key, title, symbol]) => `<button data-do="${set("pview", key)}" class="${ui.pview === key ? "on" : ""}" aria-pressed="${ui.pview === key}">${icon(symbol)}<span>${title}</span></button>`).join("")}</div>` +
+        (ui.pview === "overview" ? overview() : ui.pview === "analysis" ? analysis() : performanceList() + athleticProgress());
     }
     function overviewDonut(distribution, total) {
       const palette = [

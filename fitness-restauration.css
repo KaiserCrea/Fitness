@@ -34,19 +34,10 @@
   height: 100%;
 }
 
-button.progress-row,
 button.thumb {
   color: inherit;
   font: inherit;
   text-align: left;
-}
-
-button.progress-row {
-  width: 100%;
-}
-
-.progress-row .trend {
-  grid-column: 3 / -1;
 }
 
 .library-row {
@@ -108,3 +99,32 @@ dialog.fitness-overlay::backdrop {
 .transition-card #transition-clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .finish-card .workout-durations { display: grid; gap: 4px; }
 .workout-durations div { display: grid; }
+
+.analysis-badges {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.analysis-badge {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #6b5730;
+  border-radius: 9px;
+  background: #171714;
+  color: var(--gold);
+  text-align: center;
+}
+.analysis-badge > span {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border: 1px solid #8e733e;
+  border-radius: 50%;
+  box-shadow: inset 0 0 10px #d8a63b18;
+}
+.analysis-badge small { color: #d1ccc3; }

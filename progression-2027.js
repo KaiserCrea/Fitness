@@ -19,7 +19,7 @@
       o.sets.every(
         (s) =>
           Number.isInteger(s.reps) &&
-          s.reps > 0 &&
+          s.reps >= 0 &&
           Number.isFinite(s.load) &&
           (o.loadBasis === "bodyweight" ? s.load === 0 : s.load > 0),
       )

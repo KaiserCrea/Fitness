@@ -444,9 +444,11 @@ window.runFitness = async function ({
     badgeText,
     data: () => s,
     progressRows: observations,
+    proposals: (...args) => proposals(...args),
+    loadLabel: (...args) => loadLabel(...args),
     today,
   });
-  const proposals = (e, code) => FitnessUsage.seed(e, observations(), FitnessReferences.historical(
+  const proposals = (e, code, rows = observations()) => FitnessUsage.seed(e, rows, FitnessReferences.historical(
     s.archive, e, code === "LIBRE" ? engine.catalog[e.id] : engine.occurrence(code, e.id),
   ));
   const loadLabel = (load, e) => load === null ? "À calibrer" :
@@ -2189,7 +2191,7 @@ window.runFitness = async function ({
       return;
     }
     if (event.key !== "Enter" && event.key !== " ") return;
-    const control = event.target.closest(".duration-bar-col[role=button], .session-row[role=button]");
+    const control = event.target.closest(".duration-bar-col[role=button], .session-row[role=button], .progress-row[role=button]");
     if (!control) return;
     event.preventDefault();
     control.click();

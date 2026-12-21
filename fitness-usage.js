@@ -78,6 +78,49 @@ const FitnessUsage = (() => {
     return result("atteint", next(goal, targetValues(goal.reps)));
   }
 
+  function analysisRows(rows) {
+    const engine = FITNESS_PROGRESSION_2027;
+    const seriesByProtocol = new Map();
+    const increasing = (tag) => tag === "progression_reps" || tag === "progression_charge";
+    return rows.filter((row) => row.sets.some((set) => repsPresent(set.reps)))
+      .sort((a, b) => a.finishedAt - b.finishedAt)
+      .map((row) => {
+        const key = protocol(row);
+        const previous = seriesByProtocol.get(key) || [];
+        const badges = [];
+        let trend = "Calibration";
+        if (!allRecorded(row) || uniformLoad(row.sets) === null)
+          return { row, badges, trend: "Données insuffisantes" };
+        const atLeastMinimum = row.sets.every((set) => set.reps >= minimum(row));
+        if (row.attempt?.status === "atteint") badges.push("Objectif atteint");
+        if (previous.length) {
+          const last = previous.at(-1);
+          const comparison = engine.compare(row, last);
+          const compared = [...previous.slice(-3), row];
+          const changes = compared.slice(1).map((current, i) => engine.compare(current, compared[i]));
+          const load = uniformLoad(row.sets);
+          const previousMastered = previous.filter((item) => item.sets.every((set) => set.reps >= minimum(item)));
+          const previousPeak = Math.max(...previousMastered.map((item) => uniformLoad(item.sets)));
+          const comparableReps = previous.filter((item) => uniformLoad(item.sets) === load);
+          const newPeak = row.loadBasis !== "bodyweight" && atLeastMinimum &&
+            previousMastered.length > 0 && load > previousPeak;
+          if (newPeak) badges.push("Nouveau palier de charge");
+          if (newPeak || (comparableReps.length && comparableReps.every((item) =>
+            engine.compare(row, item) === "progression_reps"))) badges.push("Record personnel");
+          if (comparison === "progression_reps") badges.push("Progression en répétitions");
+          if (comparison === "maintien") badges.push("Stabilité");
+          if (increasing(comparison)) trend = "Progression";
+          else if (changes.length === 3 && changes.every((tag) => ["maintien", "en_retrait"].includes(tag)))
+            trend = "Stagnation";
+          else if (comparison === "maintien") trend = "Stabilité";
+          else if (comparison === "en_retrait") trend = "Régression";
+          else trend = "Données insuffisantes";
+        }
+        seriesByProtocol.set(key, [...previous, row]);
+        return { row, badges: [...new Set(badges)], trend };
+      });
+  }
+
   function transitionSeconds(from, to) {
     const group = FitnessInsights.groupOf;
     return group(to) !== "Abdos" && group(from) === group(to) ? 120 : 90;
@@ -178,6 +221,6 @@ const FitnessUsage = (() => {
   }
 
   return { qualities, minimum, maximum, uniformLoad, profile, protocol, allRecorded,
-    seed, assess, transitionSeconds, pending, selectNext, redirect, startTransition,
+    seed, assess, analysisRows, transitionSeconds, pending, selectNext, redirect, startTransition,
     countdown, resume, durations, measuredWaiting, validAttempt, validTransitions };
 })();
