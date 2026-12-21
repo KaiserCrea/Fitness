@@ -237,7 +237,8 @@ def compare(browser, original, v74, v77, candidate, sculptex, directory):
                 for width in (320,390,430):
                     p.set_viewport_size({"width":width,"height":844})
                     layout=workout_geometry(p)
-                    assert layout["labels"]==["Réussi","Échoué","Non réalisé"] and layout["positioned"] and layout["order"],(version,width,layout)
+                    expected = ["","Non réalisé"] if version=="restauration" else ["Réussi","Échoué","Non réalisé"]
+                    assert layout["labels"]==expected and layout["positioned"] and layout["order"],(version,width,layout)
                     workout_heights[version][width]=layout["cardHeight"]
                 p.set_viewport_size({"width":390,"height":844})
             capture(p,directory,version,"seance-vide")
@@ -379,11 +380,9 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         assert snapshot(p)==before
         open_sets(p)
         assert p.locator('[data-field="rep:0:1"]').input_value()=="12"
-        p.locator("dialog[data-workout-editor] [data-do='editorRest']").click()
-        p.wait_for_function("async()=>!!(await (await cycleStore()).read()).draft.restPaused",polling=100)
-        p.locator("dialog[data-workout-editor] [data-do='editorRest']").click()
-        p.wait_for_function("async()=>!(await (await cycleStore()).read()).draft.restPaused",polling=100)
-        close_sets(p)
+        assert not p.locator("dialog[data-workout-editor] [data-do='editorRest']").count()
+        p.keyboard.press("Escape")
+        p.locator("dialog[data-workout-editor][open]").wait_for(state="hidden")
         capture(p,directory,"restauration","seance-active")
         record_sets(p,[11,12,12,12],28)
         f_action(p,"finish")
@@ -394,7 +393,7 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         after=snapshot(p)
         assert after["logs"][0]==before["logs"][0] and len(after["logs"])==2 and after["draft"] is None
         assert after["start"]==before["start"] and after["archive"]==before["archive"]
-        log("V74 → recette : reprise du brouillon et du minuteur, séances et archive identiques, même origine et mêmes bases.")
+        log("V74 → recette : reprise du brouillon et conservation de l’ancien horodatage, séances et archive identiques, même origine et mêmes bases.")
         f_tab(p,"progress")
         p.locator(".overview-donut").wait_for()
         metric=p.locator(".overview-metric").last
@@ -436,6 +435,7 @@ def upgrade_recipe(browser, v74, candidate, sculptex, directory):
         f_action(p,"savePlan")
         p.get_by_text("Séance fictive",exact=True).wait_for()
         p.locator("[data-do^='openPlan:']").first.click()
+        f_action(p,"skipSleep")
         p.locator(".exercise-card").first.wait_for()
         assert snapshot(p)["draft"]["freeName"]=="Séance fictive"
         f_action(p,"cancel")

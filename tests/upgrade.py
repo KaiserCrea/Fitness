@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
   p.evaluate('navigator.serviceWorker.getRegistration().then(r=>r.update()).then(()=>true)')
   p.wait_for_function("""async () => {
     const keys = await caches.keys();
-    if (keys.includes('fitness-2027-v63') || keys.includes('fitness-2027-v64') || keys.includes('fitness-2027-v65') || keys.includes('fitness-2027-v72') || keys.includes('fitness-2027-v73') || keys.includes('fitness-2027-v74')) return false;
+    if (keys.includes('fitness-2027-v63') || keys.includes('fitness-2027-v64') || keys.includes('fitness-2027-v65') || keys.includes('fitness-2027-v72') || keys.includes('fitness-2027-v73') || keys.includes('fitness-2027-v74') || keys.includes('fitness-2027-v78')) return false;
     const cache = await caches.open('fitness-2027-v79');
     const page = await cache.match('./index.html');
     return !!page && (await page.text()).includes('fitness.js?v=79');

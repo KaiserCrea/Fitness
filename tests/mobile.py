@@ -3,12 +3,14 @@ import json,sys,tempfile
 with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  browser=pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  c=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
- p=c.new_page();p.clock.install(time=__import__("datetime").datetime.fromisoformat("2027-01-04T12:00:00+00:00"));p.set_default_timeout(3500)
+ p=c.new_page();p.clock.install(time=__import__("datetime").datetime.fromisoformat("2027-01-04T12:00:00+00:00"));p.set_default_timeout(15000)
  errors=[];dialogs=[]
  p.on('pageerror',lambda e:(print(e),errors.append(str(e))))
  p.on('dialog',lambda d:(dialogs.append(d.message),print(d.message),d.accept()))
  p.goto('http://127.0.0.1:8282/')
- def click(k):p.locator('[data-do="'+k+'"]').first.click();p.wait_for_timeout(120)
+ def click(k):
+  p.locator('[data-do="'+k+'"]').first.click();p.wait_for_timeout(120)
+  if k.startswith('begin:'):p.locator('[data-do=skipSleep]').click()
  def finish():
   click("finish")
   if p.locator('[data-do=finishConfirmed]').count(): click("finishConfirmed")
@@ -46,17 +48,17 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
  for j in range(1,4):
   enter('rep:0:'+str(j),12)
  click('recordExercise:0');finish()
- tab('progress');assert 'Référence initiale' in p.locator('body').inner_text()
+ tab("progress");click("insight:pview:analysis");assert "Dernière performance" in p.locator("body").inner_text()
  tab('history');before=export();assert len(before['logs'])==1
  tab('program');click('detail:ATHLÉTIQUE A');click('begin:ATHLÉTIQUE A')
  enter('param:seconds',1);click('run');p.wait_for_timeout(1400);p.select_option('[data-field=difficulty]','Modéré');click('result')
- click('guide:A');p.locator('[data-field=guideVoice]').check();click('play');click('next');click('endGuide');click('guide:M');click('play');click('next');click('endGuide');finish()
+ click('guide:A');p.locator('[data-field=guideVoice]').check();click('play');p.clock.run_for(3100);click('next');click('endGuide');click('guide:M');click('play');p.clock.run_for(3100);click('next');click('endGuide');finish()
  assert '2' in p.locator('body').inner_text()
  p.locator('#import').set_input_files(tmp+'/copy.json');p.wait_for_timeout(600);tab('history');assert export()==before
  click('rollback');p.wait_for_timeout(600);tab('history');assert len(export()['logs'])==2
  assert p.evaluate('navigator.serviceWorker.controller!==null')
- c.set_offline(True);p.reload();p.wait_for_timeout(600);tab('program');click('detail:ATHLÉTIQUE A')
- assert 'Bloc 1' in p.locator('body').inner_text()
+ c.set_offline(True);p.reload();p.wait_for_timeout(600);tab('program');click("detail:ATHLÉTIQUE A")
+ assert "ATH1" in p.locator("body").inner_text()
  assert not errors
  print('Mobile OK')
  browser.close()

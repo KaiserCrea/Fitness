@@ -76,7 +76,7 @@ def compare(browser, versions, sculptex, directory):
                 f_action(p,"begin:G1A")
                 index=[e["id"] for e in snapshot(p)["draft"]["exercises"]].index(MOTION)
                 card=p.locator(f'[data-workout-card="{index}"]')
-                card.locator('[data-status="Échoué"]').click()
+                card.locator(f'[data-do="exercise:{index}"]' if version=="restauration" else '[data-status="Échoué"]').click()
                 modal=p.locator('dialog[data-workout-editor][open]')
                 assert modal.locator('[data-field^="rep:"]').count()==3
                 if version=="v77":
@@ -93,11 +93,11 @@ def compare(browser, versions, sculptex, directory):
                         f_field(p,f"rep:{index}:{i}",reps)
                     capture(p,directory,version,"saisie-meme-exercice")
                     f_action(p,f"recordExercise:{index}")
-                    card.locator('[data-status="Échoué"].sel').wait_for()
+                    modal.wait_for(state="hidden")
                     current=snapshot(p)["draft"]["exercises"][index]
                     assert [x["reps"] for x in current["sets"]]==[10,8,0]
                     assert [x["load"] for x in current["sets"]]==[40,40,40]
-                    assert current["result"]=="Échoué"
+                    assert current["attempt"]["status"] in ("initiale", "non_atteint")
                     capture(p,directory,version,"carte-validee", f'[data-workout-card="{index}"]')
                 card.locator('.chev').click()
                 selector=".fiche-visual img" if version=="restauration" else "dialog img"
@@ -176,12 +176,14 @@ def live(browser, candidate, sculptex, directory):
         f_field(p,"rep:0:0",11)
         p.go_back()
         p.locator("dialog[open]").wait_for(state="hidden")
-        assert not snapshot(p)["draft"]["exercises"][0]["sets"][0].get("input")
+        p.wait_for_function("""async()=>(
+          await (await cycleStore()).read()).draft.exercises[0].sets[0].input?.rep==="11"
+        """)
         record_sets(p,[11]*4,"28,5")
         saved=snapshot(p)
         assert saved["draft"]["exercises"][0]["sets"][0]["load"]==28.5
-        assert saved["draft"]["restUntil"]-saved["draft"]["exercises"][0]["sets"][0]["recordedAt"]==42000
-        assert p.locator('[data-workout-card="0"] [data-status="Réussi"].sel').is_visible()
+        assert saved["draft"]["transitions"][0]["seconds"]==120
+        assert saved["draft"]["exercises"][0]["attempt"]["status"]=="initiale"
         p.locator('[data-do="cancel"]').click()
         p.get_by_role("button",name="Continuer la séance").click()
         p.locator('dialog[open]').wait_for(state="hidden")

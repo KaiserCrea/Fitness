@@ -1060,3 +1060,94 @@ test("une tentative à zéro répétition survit à la séance sans faux gain de
   assert.equal(P.compare(full, full), "maintien");
   assert.equal(P.compare(attempted, full), "incomparable");
 });
+
+test("double progression : échec, plafond, hausse configurée et progression au nouveau palier", () => {
+  const draft = E.createDraft("G1A").exercises[0];
+  const attempt = (kg, repetitions, goal, step = 2) => FitnessUsage.assess({
+    ...draft, sets: repetitions.map((reps) => ({ load: kg, reps })),
+  }, goal, step);
+  const plateau = { load: 30, reps: 12 };
+  const failed = attempt(30, [12, 12, 12, 10], plateau);
+  assert.equal(failed.status, "non_atteint");
+  assert.deepEqual(failed.next, {objective: plateau, reps: [12, 12, 12, 10], load: 30, awaitingLoad: false});
+  const completed = attempt(30, [12, 12, 12, 12], plateau);
+  assert.deepEqual(completed.next.objective, {load: 32, reps: 8});
+  assert.deepEqual(completed.next.reps, [8, 8, 8, 8]);
+  const next = attempt(32, [8, 8, 8, 8], completed.next.objective);
+  assert.deepEqual(next.next.objective, {load: 32, reps: 9});
+  assert.deepEqual(attempt(32, [11, 12, 10, 11], next.next.objective).next.reps, [11, 11, 11, 11]);
+  assert.equal(attempt(30, [12, 12, 12, 12], plateau, null).next.awaitingLoad, true);
+});
+
+test("calibration, charge manuelle, valeur absente et zéro enregistré restent distincts", () => {
+  const draft = E.createDraft("G1A").exercises[0];
+  const record = (kg, reps) => ({ ...draft, sets: reps.map((r) =>
+    r === null ? { reps: null, load: null } : { reps: r, load: kg }) });
+  const goal = {load: 30, reps: 10};
+  assert.equal(FitnessUsage.assess(record(30, [10, 10, 10, 8]), {load:null,reps:8}).status, "initiale");
+  assert.equal(FitnessUsage.assess(record(40, [9, 9, 9, 9]), goal).status, "recalibrage");
+  assert.equal(FitnessUsage.assess(record(29, [12, 12, 12, 12]), goal).status, "non_atteint");
+  assert.equal(FitnessUsage.assess(record(30, [10, 10, 10, null]), goal).status, "partiel");
+  assert.equal(FitnessUsage.assess(record(30, [10, 10, 10, 0]), goal).status, "non_atteint");
+  const body = { ...record(0, [20, 20, 20, 20]), loadBasis: "bodyweight" };
+  assert.deepEqual(FitnessUsage.assess(body, {load:0,reps:12}, 2).next.objective,{load:0,reps:12});
+  const completed = record(30, [12, 12, 12, 12]);
+  completed.attempt = FitnessUsage.assess(completed, goal);
+  const changed = FitnessUsage.seed(draft, [completed], null, 2);
+  assert.equal(changed.proposal.load, 32);
+  assert.deepEqual(changed.last, [12, 12, 12, 12]);
+  assert.deepEqual(changed.proposal.reps, [8, 8, 8, 8]);
+  assert.equal(FitnessUsage.seed({ ...draft, target:"5–8" }, [completed]).proposal.load, null);
+  const skipped = { ...completed, finishedAt:2, sets:completed.sets.map(() => ({reps:null,skipped:true})) };
+  assert.deepEqual(FitnessUsage.seed(draft,[completed,skipped],null,2).last,[12,12,12,12]);
+  assert.deepEqual(FitnessUsage.seed(draft,[],{kg:26,reps:[9,10,9,8],date:"2026-10-01"}).proposal,
+    {load:26,reps:[9,10,9,8]});
+});
+
+test("60 transitions prescrites, changement de destination et déduction du seul dépassement", () => {
+  const U = FitnessUsage, distribution = {90:0,120:0};
+  const sessions = Object.keys(E.sessions);
+  for (const code of sessions) {
+    const h = S.start(code, 1_000);
+    h.exercises.slice(0, -1).forEach((row, i) => {
+      const next = h.exercises[i + 1], seconds = U.transitionSeconds(row, next);
+      const same = FitnessInsights.groupOf(row) === FitnessInsights.groupOf(next);
+      assert.equal(seconds, same && FitnessInsights.groupOf(next) !== "Abdos" ? 120 : 90);
+      distribution[seconds]++;
+    });
+    U.startTransition(h, h.exercises.length - 1, 2000);
+    assert.equal(U.pending(h), null, code);
+  }
+  assert.deepEqual(distribution, {90:26,120:34});
+  const h = S.start("G1A", 0);
+  U.startTransition(h, 0, 1000);
+  const initial = U.pending(h);
+  assert.equal(U.resume(h, 50_000), null);
+  U.redirect(h, 3);
+  assert.equal(initial.startedAt, 1000);
+  assert.equal(initial.seconds, U.transitionSeconds(h.exercises[0],h.exercises[3]));
+  const stop = initial.startedAt + initial.seconds * 1000 + 195_000;
+  assert.equal(U.resume(h, stop), 3);
+  assert.equal(U.resume(h, stop + 20_000), null);
+  U.startTransition(h, 0, stop + 30_000);
+  assert.equal(h.transitions.length, 1);
+  U.startTransition(h, 3, stop + 40_000);
+  assert(U.validTransitions(h));
+  assert.deepEqual(U.durations(h, 4_800_000),{total:4_800_000, waiting:195_000, effective:4_605_000});
+  assert.throws(() => U.durations({...h, reportedStart:"12:20",reportedEnd:"12:00"},4_800_000));
+});
+
+test("Analyse : comparaisons par prescription, record réel et stagnation après quatre observations", () => {
+  const draft = E.createDraft("G1A").exercises[0];
+  const row = (n, kg, r) => ({ ...draft, exerciseId:draft.id, finishedAt:n, programId:"2027",
+    sessionId:String(n), sets:draft.sets.map(() => ({reps:r,load:kg})) });
+  const rows = [row(1,30,8),row(2,30,9),row(3,30,9),row(4,30,9),row(5,30,9),row(6,32,8)];
+  const results = FitnessUsage.analysisRows(rows);
+  assert.deepEqual(results[0].badges,[]);
+  assert.deepEqual(results[1].badges,["Record personnel","Progression en répétitions"]);
+  assert.equal(results[3].trend,"Stabilité");
+  assert.equal(results[4].trend,"Stagnation");
+  assert.deepEqual(results[5].badges,["Nouveau palier de charge","Record personnel"]);
+  const other = { ...row(7,30,9), target:"5–8" };
+  assert.equal(FitnessUsage.analysisRows([...rows,other]).at(-1).trend,"Calibration");
+});

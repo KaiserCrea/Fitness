@@ -13,12 +13,18 @@ def run(browser,fitness,sculptex):
         f_action(p,"detail:G1A")
         f_action(p,"begin:G1A")
         record_sets(p,[10]*4,30)
-        p.locator("#timer").get_by_text("Repos",exact=False).wait_for()
+        panel=p.locator("#exercise-transition")
+        panel.wait_for()
+        assert panel.locator('[data-do=resumeTransition]').is_disabled()
         p.clock.fast_forward(10000)
+        ctx.set_offline(True)
         p.reload(wait_until="domcontentloaded")
-        assert p.locator("#timer").inner_text().startswith("Repos")
+        assert panel.locator("#transition-label").inner_text()=="Récupération"
         p.clock.fast_forward(125000)
-        assert not p.locator("#timer").inner_text().strip()
+        assert panel.locator("#transition-label").inner_text()=="Attente supplémentaire"
+        f_action(p,"resumeTransition")
+        p.locator('dialog[data-workout-editor="1"][open]').wait_for()
+        ctx.set_offline(False)
         close_sets(p)
         f_action(p,"finish")
 
@@ -51,7 +57,7 @@ def run(browser,fitness,sculptex):
         f_action(p,"finish")
         final=snapshot(p)["logs"][-1]
         assert final["guides"]["B"]["index"]>=1 and final["guides"]["M"]["index"]==1
-        print("OK repos après rechargement, fin du repos, progression chronométrée circuit B, pause/reprise et mobilité",flush=True)
+        print("OK transition après rechargement hors ligne, dépassement et reprise, progression chronométrée circuit B, pause/reprise et mobilité",flush=True)
         ctx.close()
 
 if __name__=="__main__":

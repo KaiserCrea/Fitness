@@ -55,11 +55,15 @@ def failed_update(p):
     assert result=="redundant",result
 
 def run_upgrade(browser, fitness, fitness_prev, sculptex, sculptex_prev, fitness_cache, order):
+    import re
     v = int((fitness/"sw.js").read_text().split("const RELEASE = ")[1].split(";")[0])
+    def sculptex_cache(root):
+        return "sculptex-" + re.search(r"'(v[0-9]+)'", (root/"sw.js").read_text())[1]
+    incoming, outgoing = sculptex_cache(sculptex), sculptex_cache(sculptex_prev)
     with serve(fitness_prev, sculptex_prev) as (origin, versions, faults):
         context = browser.new_context(timezone_id="UTC")
         errors=[]
-        # V30 is started first so its known global cache deletion doesn't mask the upgrade under review.
+        # Start the older Sculptex before installing either candidate.
         s = start_page(context,"sculptex",origin,errors=errors)
         ready(s,"sculptex")
         s_reset(s)
@@ -81,11 +85,11 @@ def run_upgrade(browser, fitness, fitness_prev, sculptex, sculptex_prev, fitness
                 versions["sculptex"]=sculptex
                 faults["/sculptex/manifest.json"]=503
                 failed_update(s)
-                assert s.evaluate("caches.has('sculptex-v30')")
+                assert s.evaluate("k=>caches.has(k)",outgoing)
                 assert_preserved(before,fingerprint(f,"fitness-"))
                 del faults["/sculptex/manifest.json"]
                 update(s)
-                s.wait_for_function("async()=>await caches.has('sculptex-v31') && !(await caches.has('sculptex-v30'))",timeout=45000,polling=100)
+                s.wait_for_function("async ([a,b])=>await caches.has(a) && !(await caches.has(b))",arg=[incoming,outgoing],timeout=45000,polling=100)
                 s.close()
                 s = start_page(context,"sculptex",origin,errors=errors)
                 ready(s,"sculptex")
@@ -146,22 +150,25 @@ def local_quota(browser, fitness, sculptex):
         s.wait_for_function("()=>kcInbox('session').length===1")
         log("OK quota de publication Fitness, état IndexedDB préservé et reprise réelle")
         s.evaluate("""()=>{const set=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){
-          if(k==='sculptex-v1')throw new DOMException('quota recette','QuotaExceededError');return set.call(this,k,v)}}""")
+          if(k==='sculptex-v1'){window.storageFailures=(window.storageFailures||0)+1;
+            throw new DOMException('quota recette','QuotaExceededError')}return set.call(this,k,v)}}""")
         s.evaluate("()=>pushEntry('test quota fictif',22,500,'midi')")
-        s.wait_for_function("()=>JSON.parse(localStorage.getItem('kc-sync:sculptex')).records.some(r=>r.type==='nutrition' && r.date===today())")
+        assert s.evaluate("()=>window.storageFailures>0 && DIRTY && !kcSync()")
+        assert not any(row["type"]=="nutrition" and row["date"]=="2027-01-04"
+                       for row in stored_logs(s,"kc-sync:sculptex").get("records",[]))
         assert "2027-01-04" not in stored_logs(s,"sculptex-v1")["log"]
-        log("ANOMALIE SCULPTEX : publication possible malgré l’échec de la persistance locale")
+        log("OK Sculptex V34 ne publie pas la modification dont l’écriture native a échoué")
         s.reload(wait_until="domcontentloaded")
         s.wait_for_function("()=>typeof DB==='object'")
         s.evaluate("DB.put({id:'ancienne-photo',d:'2027-01-03',src:'data:image/png;base64,AA=='})")
         backup=s.evaluate("()=>({...S,photos:[{id:'nouvelle-photo',d:'2027-01-04',src:'data:image/png;base64,AA=='}]})")
-        s.evaluate("()=>{DB.put=async()=>{throw new DOMException('quota recette','QuotaExceededError')}}")
+        s.evaluate("()=>{DB.commitRestore=async()=>{throw new DOMException('quota recette','QuotaExceededError')}}")
         import json
         s.locator("#imp").set_input_files({"name":"sculptex-photo.json","mimeType":"application/json","buffer":json.dumps(backup).encode()})
-        s.get_by_text("Fichier non valide",exact=True).wait_for()
-        assert s.evaluate("DB.all().then(list=>list.length)")==0
+        s.get_by_text("Restauration des photos impossible",exact=False).wait_for()
+        assert s.evaluate("DB.all().then(list=>list.some(row=>row.id==='ancienne-photo'))")
         assert len(snapshot(f)["logs"])==1
-        log("ANOMALIE SCULPTEX : photo ancienne effacée si l’écriture de l’import échoue, Fitness intact")
+        log("OK Sculptex V34 ne perd pas la photo native après un import sous quota insuffisant, Fitness intact")
         ctx.close()
 
 if __name__=="__main__":

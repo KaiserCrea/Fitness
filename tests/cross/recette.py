@@ -68,6 +68,8 @@ def records(page, key):
 
 def f_action(p, a):
     p.locator(f'[data-do="{a}"]').first.click()
+    if a.startswith(("begin:", "openPlan:")) and p.locator('[data-do="skipSleep"]').count():
+        p.locator('[data-do="skipSleep"]').click()
     if a in ("finish","cancel"):
         button=p.locator(f'[data-do="{a}Confirmed"]')
         if button.count():
@@ -87,6 +89,10 @@ def open_sets(page, index=0):
     trigger=page.locator(f'[data-do="exercise:{index}"]').first
     if trigger.count() and not page.locator("dialog[data-workout-editor][open]").count():
         trigger.click()
+        transition = page.locator('[data-do="resumeTransition"]')
+        if transition.count() and not page.locator("dialog[data-workout-editor][open]").count():
+            page.clock.fast_forward(120001)
+            transition.click()
         page.locator("dialog[data-workout-editor][open]").wait_for()
 
 
@@ -177,7 +183,8 @@ def exchange(browser, fitness, sculptex, backup, visits):
         f_tab(f,"history")
         f.get_by_text("2026 · 156 jours").wait_for()
         f_tab(f,"progress")
-        f.get_by_text("Aucun exercice complet pour le moment.").wait_for()
+        f_action(f,"insight:pview:analysis")
+        f.get_by_text("Aucun relevé sur cette période.").wait_for()
         f_tab(f,"today")
         f_action(f,"start")
         f_session(f,"G1A",12,28)
@@ -208,7 +215,8 @@ def exchange(browser, fitness, sculptex, backup, visits):
         go_day(f,"2027-01-08")
         f_session(f,"G1A",8,28)
         f_tab(f,"progress")
-        f.get_by_text("Examiner les apports et la récupération", exact=False).first.wait_for()
+        f_action(f,"insight:pview:analysis")
+        f.get_by_text("jour(s) de nutrition enregistrés dans Sculptex.", exact=False).wait_for()
         actual = records(f,"kc-sync-in:fitness")
         flag = actual[key+"2027-01-07"]["data"].get("ecart")
         assert flag is True
@@ -239,10 +247,18 @@ def exchange(browser, fitness, sculptex, backup, visits):
         f_action(f,"check")
         assert not f.locator("[data-field=arm_left], [data-do=bodyExport]").count()
         assert "Tour de taille" not in f.locator("#app").inner_text()
-        f_field(f,"fatigue_1_5",4)
-        f_action(f,"saveCheck")
-        f.get_by_text("Récupération signalée difficile",exact=False).first.wait_for()
+        assert not f.locator("[data-field=fatigue_1_5]").count()
+        f_field(f,"sleepMinutes",450)
+        f.locator('[data-field="sleepQuality"]').select_option("Bonne")
+        f_action(f,"saveSleep")
         s.wait_for_function("() => kcInbox('recovery').length === 1")
+        recovery = next(r for r in records(f,"kc-sync:fitness").values() if r["type"]=="recovery")
+        assert recovery["data"]["sleep_h"] == 7.5 and "quality" not in recovery["data"]
+        stored = snapshot(f)
+        for record in (r for r in records(f,"kc-sync:fitness").values() if r["type"]=="session"):
+            h = next(x for x in stored["logs"] if record["id"].endswith(x["sessionId"]))
+            assert record["data"]["duration_min"] == int((h["finishedAt"]-h["startedAt"])/60000+.5)
+            assert not ({"durations","waiting","effective"} & record["data"].keys())
 
         s_state = download_json(s,lambda:s.evaluate("exportData()"))
         assert len(s_state["meas"])==1 and s_state["meas"][0]["arm_l"]==33

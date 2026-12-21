@@ -17,6 +17,8 @@ with sync_playwright() as pw:
         page.goto("http://127.0.0.1:8282/")
         def action(name):
             page.locator(f'[data-do="{name}"]').first.click()
+            if name.startswith("begin:"):
+                page.locator('[data-do=skipSleep]').click()
             if name=="finish" and page.locator('[data-do="finishConfirmed"]').count():
                 page.locator('[data-do="finishConfirmed"]').click()
         def tab(name):
@@ -57,7 +59,7 @@ with sync_playwright() as pw:
         set_day("2027-01-04")
         page.get_by_text("Assiduité · 0/7 jours").wait_for()
         action("detail:G1B")
-        page.get_by_text("Dernière réalisation (FM1)", exact=False).wait_for()
+        page.locator(".session-title").get_by_text("G1.2",exact=True).wait_for()
         action("back")
         action("free")
         action("begin:LIBRE")
@@ -70,10 +72,11 @@ with sync_playwright() as pw:
         action("finish")
         page.get_by_text("Séance libre", exact=False).first.wait_for()
         tab("progress")
+        action("insight:pview:analysis")
         action("check")
         assert not page.locator('[data-field=arm_left], [data-field=weight], [data-do=bodyExport]').count()
-        input_field("sleep_h", 7.5)
-        action("saveCheck")
+        input_field("sleepMinutes", 450)
+        action("saveSleep")
         tab("history")
         state = load()
         assert state["start"] == "2026-12-28"
