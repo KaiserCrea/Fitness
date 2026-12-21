@@ -643,7 +643,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v79"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v80"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -809,7 +809,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v79"></script>'
+          ? '<script src="./app.js?v=2027-v80"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -850,7 +850,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v79"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v80"));
   },
 );
 
@@ -1115,6 +1115,7 @@ test("60 transitions prescrites, changement de destination et déduction du seul
       assert.equal(seconds, same && FitnessInsights.groupOf(next) !== "Abdos" ? 120 : 90);
       distribution[seconds]++;
     });
+    h.exercises.slice(0, -1).forEach((e, i) => e.sets.forEach((_, j) => S.skip(h, i, j)));
     U.startTransition(h, h.exercises.length - 1, 2000);
     assert.equal(U.pending(h), null, code);
   }
@@ -1150,4 +1151,138 @@ test("Analyse : comparaisons par prescription, record réel et stagnation après
   assert.deepEqual(results[5].badges,["Nouveau palier de charge","Record personnel"]);
   const other = { ...row(7,30,9), target:"5–8" };
   assert.equal(FitnessUsage.analysisRows([...rows,other]).at(-1).trend,"Calibration");
+});
+
+test("V80 : initialiser l’objectif à partir d’un relevé V78 sans réécrire ses séries", () => {
+  const exercise = E.createDraft("G1A").exercises[0];
+  const recorded = [12, 12, 12, 10];
+  const v78 = { ...exercise, result: "Échoué", finishedAt: 1000,
+    sets: recorded.map((reps) => ({ reps, load: 30 })) };
+  const original = structuredClone(v78);
+  const model = FitnessUsage.seed(exercise, [v78]);
+  assert.deepEqual(model.objective, { load: 30, reps: 12 });
+  assert.deepEqual(model.proposal, { load: 30, reps: recorded });
+  assert.deepEqual(model.last, recorded);
+  assert.deepEqual(v78, original);
+  const full = { ...exercise, sets: recorded.map(() => ({ reps: 12, load: 30 })) };
+  const attempt = FitnessUsage.assess(full, model.objective, 2);
+  assert.equal(attempt.status, "atteint");
+  assert.deepEqual(attempt.next.objective, { load: 32, reps: 8 });
+  assert.deepEqual(attempt.next.reps, [8, 8, 8, 8]);
+});
+
+test("V80 : la prescription borne le repère et un objectif explicite reste prioritaire", () => {
+  const exercise = E.createDraft("G1A").exercises[2];
+  const baseline = (reps, loads = [12, 12, 12]) => ({
+    ...exercise, sets: reps.map((rep, i) => ({ reps: rep, load: loads[i] })),
+  });
+  const comparable = baseline([11, 13, 12]);
+  const U = FitnessUsage;
+  assert.equal(U.seed(exercise, [comparable]).objective.reps, 13);
+  assert.equal(U.seed(exercise, [baseline([17, 15, 13])]).objective.reps, 15);
+  assert.equal(U.seed(exercise, [baseline([8, 7, 9])]).objective.reps, 10);
+  assert.equal(U.seed(exercise, [baseline([15, 14, null])]).objective.reps, 10);
+  assert.equal(U.seed(exercise, [baseline([15, 14, 14], [10, 12, 12])]).objective.reps, 10);
+  assert.equal(U.seed(exercise, [{ ...comparable, target: "8–12" }]).objective.reps, 10);
+  const historical = { level: "fiable", kg: 12, reps: [11, 14, 12], date: "2026-12-01" };
+  assert.deepEqual(U.seed(exercise, [], historical).objective, { load: 12, reps: 14 });
+  const indicative = U.seed(exercise, [], { ...historical, level: "indicative" });
+  assert.deepEqual(indicative.objective, { load: 12, reps: 10 });
+  assert.deepEqual(indicative.proposal.reps, historical.reps);
+  const established = { ...comparable, attempt: U.assess(comparable, { load: 12, reps: 11 }) };
+  assert.deepEqual(U.seed(exercise, [established]).objective, { load: 12, reps: 12 });
+});
+
+test("V80 : diminutions successives, retour à la cible et recalibrage volontaire à la hausse", () => {
+  const U = FitnessUsage;
+  const exercise = E.createDraft("G1A").exercises[0];
+  const row = (load, reps, finishedAt) => ({ ...exercise, finishedAt,
+    sets: reps.map((n) => n === null ? { reps: null, load: null } : { reps: n, load }) });
+  const aim = { load: 30, reps: 11 };
+  const first = row(28, [14, 13, 12, 11], 1);
+  first.attempt = U.assess(first, aim, 2);
+  assert.equal(first.attempt.status, "non_atteint");
+  assert.deepEqual(first.attempt.next, { objective: aim, load: 30, reps: [11, 11, 11, 11], awaitingLoad: false });
+  const second = row(27, [13, 12, 11, null], 2);
+  second.attempt = U.assess(second, first.attempt.next.objective, 2);
+  assert.equal(second.attempt.status, "partiel");
+  const next = U.seed(exercise, [first, second]);
+  assert.deepEqual(next.proposal, { load: 30, reps: [11, 11, 11, 11] });
+  assert.equal(next.load, 27);
+  assert.deepEqual(next.last, [13, 12, 11, null]);
+  assert.deepEqual(U.assess(row(30, [11, 11, 11, 11]), next.objective, 2).next.objective,
+    { load: 30, reps: 12 });
+  const heavier = U.assess(row(34, [10, 9, 8, 8]), next.objective, 2);
+  assert.equal(heavier.status, "recalibrage");
+  assert.deepEqual(heavier.next, { objective: { load: 34, reps: 8 },
+    load: 34, reps: [10, 9, 8, 8], awaitingLoad: false });
+});
+
+test("V80 : corriger les propositions V79 historiques à la lecture, sans modifier l’effort enregistré", () => {
+  const exercise = E.createDraft("G1A").exercises[0];
+  const target = { load: 30, reps: 12 };
+  const old = { ...exercise, finishedAt: 1, sets: [13, 12, 10, 9].map((reps) => ({ reps, load: 28 })),
+    attempt: { objective: target, status: "non_atteint",
+      next: { objective: target, load: 28, reps: [13, 12, 10, 9], awaitingLoad: false } } };
+  const part = { ...old, finishedAt: 2, sets: [...old.sets.slice(0, 3), { reps: null, load: null }],
+    attempt: { ...old.attempt, status: "partiel",
+      next: { ...old.attempt.next, load: 30, reps: [13, 12, 10, null] } } };
+  const snapshot = structuredClone([old, part]);
+  for (const history of [[old], [old, part]]) {
+    const model = FitnessUsage.seed(exercise, history);
+    assert.deepEqual(model.proposal, { load: 30, reps: [12, 12, 12, 12] });
+    assert.equal(model.load, 28);
+  }
+  assert.deepEqual([old, part], snapshot);
+  const same = { ...part, sets: part.sets.map((set) => set.reps === null ? set : { ...set, load: 30 }) };
+  assert.deepEqual(FitnessUsage.seed(exercise, [same]).proposal.reps, [13, 12, 10, null]);
+});
+
+test("V80 : ordre circulaire, priorité à la suite et distinction des exercices ignorés", () => {
+  const U = FitnessUsage;
+  const session = S.start("G1A", 0);
+  const skip = (i) => session.exercises[i].sets.forEach((_, j) => S.skip(session, i, j));
+  const last = session.exercises.length - 1;
+  S.record(session, last, 0, 12, 30, 1000);
+  skip(0);
+  assert.equal(U.selectNext(session, 3), 4);
+  U.startTransition(session, last, 1000);
+  assert.deepEqual(U.pending(session), {
+    from: last, to: 1, seconds: 90, startedAt: 1000, completedAt: null, abandoned: false,
+  });
+  U.redirect(session, 0);
+  assert.equal(U.pending(session).to, 1);
+  U.redirect(session, last);
+  assert.equal(U.pending(session).to, 1);
+  for (let i = 1; i < last; i++) skip(i);
+  U.redirect(session, U.selectNext(session, last));
+  assert.equal(U.pending(session).abandoned, true);
+  assert.equal(U.resume(session, 500000), null);
+  assert.equal(U.measuredWaiting(session), 0);
+  const terminal = { ...session, transitions: [] };
+  U.startTransition(terminal, last, 1000);
+  assert.equal(terminal.transitions.length, 0);
+});
+
+test("V80 : changer de famille après un retour en arrière et ne déduire qu’une seule attente", () => {
+  const U = FitnessUsage;
+  const session = S.start("G1A", 0);
+  // Pectoraux en 3, puis les exercices derrière lui sont tous résolus.
+  session.exercises[3].sets.forEach((_, j) => S.record(session, 3, j, 13, 25, 1000));
+  for (let i = 4; i < session.exercises.length; i++)
+    session.exercises[i].sets.forEach((_, j) => S.skip(session, i, j));
+  U.startTransition(session, 3, 1000);
+  assert.equal(U.pending(session).to, 0);
+  assert.equal(U.pending(session).seconds, 120);
+  // L’utilisateur revient sur son choix « Non réalisé » pour le curl bayésien.
+  session.exercises[4].sets.forEach((set) => delete set.skipped);
+  U.redirect(session, 4);
+  const reopened = JSON.parse(JSON.stringify(session));
+  assert.equal(U.pending(reopened).startedAt, 1000);
+  assert.equal(U.pending(reopened).seconds, 90);
+  assert.equal(U.resume(reopened, 90000), null);
+  assert.equal(U.resume(reopened, 95000), 4);
+  assert.equal(U.resume(reopened, 120000), null);
+  assert(U.validTransitions(reopened));
+  assert.deepEqual(U.durations(reopened, 200000), { total: 200000, waiting: 4000, effective: 196000 });
 });

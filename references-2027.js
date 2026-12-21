@@ -43,6 +43,7 @@ const FitnessReferences = (() => {
           set.setReps.length === exercise.sets.length;
         return {
           level: bodyweight ? "poids_du_corps" : confirmed ? "fiable" : "indicative",
+          comparable: confirmed,
           kg: bodyweight ? 0 : kg,
           reps: set.setReps.map((rep) => Number.isInteger(rep) && rep >= 0 && rep <= 999 ? rep : null),
           date: session.date,

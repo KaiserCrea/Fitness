@@ -144,7 +144,11 @@ window.runFitness = async function ({
       void sync();
       tick();
       if (!s.draft && !detail && !$("dialog[open]")) render();
+      requestAnimationFrame(showTransition);
     }
+  });
+  window.addEventListener("pageshow", ({ persisted }) => {
+    if (persisted) requestAnimationFrame(showTransition);
   });
   function report(e) {
     alert(e.message || e);
@@ -492,7 +496,7 @@ window.runFitness = async function ({
     const minimum = FitnessUsage.minimum(e);
     return e.sets.every((set) => set.reps >= minimum) ? "Réussi" : "Échoué";
   }
-  function activeExerciseCard(e, i, code, current) {
+  function activeExerciseCard(e, i, code, current, hasTransition) {
     const status = exerciseStatus(e);
     const performed = e.sets.filter((set) => set.reps !== null).map((set) => set.reps).join(" / ");
     const resolved = ["Réussi", "Objectif atteint"].includes(status) ? "Réussi" :
@@ -505,7 +509,8 @@ window.runFitness = async function ({
       </div>
       <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche technique">${icon("chevron")}</button>
       <div class="status-actions">
-        <button class="status-btn ${resolved ? "sel" : ""}" data-status="${resolved}" data-do="exercise:${i}" aria-haspopup="dialog">
+        <button class="status-btn ${resolved ? "sel" : ""}" data-status="${resolved}" data-do="exercise:${i}" aria-haspopup="dialog"
+          ${hasTransition && status === "Non réalisé" ? 'disabled title="Retirez le statut Non réalisé pour choisir cet exercice."' : ""}>
           ${E(status && status !== "Non réalisé" ? status : "Saisir")}</button>
         <button class="status-btn ${status === "Non réalisé" ? "sel" : ""}" data-status="Non réalisé" data-do="skipExercise:${i}" aria-pressed="${status === "Non réalisé"}">
           ${icon("ban")} Non réalisé</button>
@@ -532,6 +537,8 @@ window.runFitness = async function ({
     const value = hasValues || saved ? common : model.proposal.load;
     const next = FitnessUsage.selectNext(s.draft, i);
     const transition = next === null ? "—" : FitnessUsage.transitionSeconds(e, s.draft.exercises[next]) + " s";
+    const showLast = model.source && model.last.length;
+    const showProposal = !saved && e.loadBasis !== "bodyweight" && model.proposal.load !== null;
     const load = e.loadBasis === "bodyweight" ? "" :
       `<div class="field initial-failure-load"><label for="workout-load">Charge réellement utilisée (${E(bases[e.loadBasis])})</label>
         <div class="weight-entry"><input id="workout-load" type="text" inputmode="decimal" autocomplete="off" data-field="load:${i}" value="${E(value)}">${e.loadBasis === "machine" ? "" :
@@ -541,10 +548,15 @@ window.runFitness = async function ({
       <h3 id="editor-heading">Répétitions réellement réalisées</h3>
       <p><b>${E(e.name)}</b></p>
       <div class="rep-target-callout"><span>Prescription</span><b>${e.sets.length} × ${E(e.target)}${e.perSide ? " / côté" : ""}</b></div>
-      <p><b>Objectif</b> · ${e.sets.length} × ${target.reps} · ${E(loadLabel(target.load, e))}</p>
+      <p data-workout-goal><b>Objectif</b> · ${e.sets.length} × ${target.reps} · ${E(loadLabel(target.load, e))}</p>
       <p class="tiny muted">Repos entre séries · ${e.restSeconds} s<br>Repos avant l’exercice suivant · ${transition}</p>
-      ${model.source && model.last.length ? `<p class="tiny muted">
-        ${model.source === "archive" ? "Archive" : "Dernière réalisation"}${model.date ? " · " + E(model.date) : ""}${model.code ? " · " + E(label(model.code)) : ""} · ${E(model.last.map((rep)=>rep ?? "—").join(" / "))} · ${E(loadLabel(model.load,e))}</p>` : ""}
+      ${showLast || showProposal ? `<p class="tiny muted workout-charge-references">
+        ${showLast ? `<span data-last-performance>
+        ${model.source === "archive" ? "Archive" : "Dernière réalisation"}${model.date ? " · " + E(model.date) : ""}${model.code ? " · " + E(label(model.code)) : ""} · ${E(model.last.map((rep)=>rep ?? "—").join(" / "))}
+        <br>Dernière charge utilisée · ${E(model.load === null && model.source === "séance" ? "Charges variées" : loadLabel(model.load, e))}</span>` : ""}
+        ${showLast && showProposal ? "<br>" : ""}
+        ${showProposal ? `<span data-proposed-load>Charge proposée · ${E(loadLabel(model.proposal.load, e))}</span>` : ""}
+        </p>` : ""}
       ${model.indicative ? '<p class="tiny muted">Charge proposée d’après un repère indicatif.</p>' : ""}
       ${model.awaitingLoad ? '<p class="tiny muted">Prochain palier à déterminer.</p>' : ""}
       ${load}
@@ -589,7 +601,7 @@ window.runFitness = async function ({
   }
   function transitionBanner(h, i) {
     const active = FitnessUsage.pending(h);
-    if (!active || active.abandoned || active.to !== i) return "";
+    if (!active || active.abandoned || active.to !== i || !FitnessUsage.remainingExercise(h.exercises[i])) return "";
     return `<div class="card transition-card" id="exercise-transition">
       <div><b id="transition-label" role="status">Récupération</b><div class="tiny muted">Exercice suivant · ${E(h.exercises[i].name)}</div></div>
       <b id="transition-clock"></b>
@@ -598,9 +610,15 @@ window.runFitness = async function ({
   }
   function showTransition() {
     const panel = $("#exercise-transition");
-    const bounds = panel?.getBoundingClientRect();
-    if (bounds && (bounds.top < 0 || window.innerHeight - bounds.bottom < 92))
-      panel.scrollIntoView({ block: "center" });
+    if (!panel || $("dialog[open]")) return;
+    const bounds = panel.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const top = viewport?.offsetTop ?? 0;
+    const visibleBottom = top + (viewport?.height ?? window.innerHeight);
+    const bottom = Math.min(visibleBottom, $(".bottom-nav")?.getBoundingClientRect().top ?? visibleBottom);
+    if (bounds.top >= top + 8 && bounds.bottom <= bottom - 8) return;
+    const position = Math.max(top + 8, (top + bottom - bounds.height) / 2);
+    window.scrollBy({ top: bounds.top - position, behavior: "instant" });
   }
   function activeWorkout(h) {
     const transition = FitnessUsage.pending(h);
@@ -612,7 +630,7 @@ window.runFitness = async function ({
       <button class="time-edit" data-do="editTimes:start">${timeLabel(h.reportedStart || displayTime(h.startedAt))}</button></div>
       ${h.cardio ? "" : `<div class="workout-timer">${btn("voice", voice ? "Voix activée" : "Activer la voix")}</div>`}</div>
       <div>${h.cardio ? athletic(h) : h.exercises.map((e, i) =>
-        transitionBanner(h, i) + activeExerciseCard(e, i, h.code, current)).join("")}</div>
+        transitionBanner(h, i) + activeExerciseCard(e, i, h.code, current, Boolean(transition))).join("")}</div>
       ${h.code === "LIBRE" ? chooseFree(true) : ""}
       <button class="btn session-cancel-bottom" data-do="cancel">${icon("x")} Annuler la séance</button>
       <div class="card finish-card"><div class="finish-head"><div><div class="finish-title">${icon("flag")} Fin de séance</div>
@@ -1794,7 +1812,8 @@ window.runFitness = async function ({
         const e = h?.exercises[i];
         if (!e) return;
         const active = FitnessUsage.pending(h);
-        if (active && !e.attempt && !e.result && e.sets.every((set) => set.reps === null)) {
+        if (active && e.sets.every((set) => set.skipped)) return;
+        if (active && +i !== active.from && FitnessUsage.remainingExercise(e)) {
           FitnessUsage.redirect(h, +i);
           break;
         }
@@ -2137,6 +2156,7 @@ window.runFitness = async function ({
     animateTab(previous);
     tick();
     window.scrollTo(0, 0);
+    requestAnimationFrame(showTransition);
   }
   window.addEventListener("popstate", (ev) => {
     if (!ev.state?.fitnessNav) return;
@@ -2149,7 +2169,10 @@ window.runFitness = async function ({
     render();
     animateTab(previous);
     tick();
-    requestAnimationFrame(() => window.scrollTo(0, st.scroll || 0));
+    requestAnimationFrame(() => {
+      window.scrollTo(0, st.scroll || 0);
+      showTransition();
+    });
   });
   let tabSwipe = null;
   document.addEventListener(
@@ -2325,5 +2348,6 @@ window.runFitness = async function ({
   render();
   rememberNavigation();
   tick();
+  requestAnimationFrame(showTransition);
   setInterval(tick, 250);
 };

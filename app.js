@@ -238,7 +238,7 @@ const preMigrationSnapshot=localStorage.getItem(KEY);
 let state={cycle:"A"};
 const launch=()=>{localStorage.setItem("fitness-mode","2027");location.reload()};
 {
-  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v79",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v80",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
   window.runFitness({app,esc,header,icon,groupLabel,prepareSheetLayout,openFullscreenSheet,thumbnailPreviewMarkup,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
     app.textContent="Ouverture interrompue. "+e.message;
 
@@ -3117,5 +3117,5 @@ render();
 if(isPageReload)requestAnimationFrame(()=>window.scrollTo({top:reloadScrollY,left:0,behavior:"auto"}));
 else if(view.type==="root")restoreTabScroll(tab);
 showBackupReminder();
-if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v79",{updateViaCache:"none"}).catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v80",{updateViaCache:"none"}).catch(()=>{});
 })();
