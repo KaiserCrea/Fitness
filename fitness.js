@@ -87,12 +87,14 @@ window.runFitness = async function ({
   const week = () => Fit.week(s.start, today(), s.calendar);
   const plan = () =>
     engine.plan(Math.max(0, Math.min(12, s.start ? week() : 1)));
+  const completedOn = (code, date = today()) =>
+    s.logs.findLast((entry) => entry.code === code && entry.date === date);
   const canStart = (code) =>
     !s.draft &&
     s.start &&
     week() >= 0 &&
     week() <= 12 &&
-    (code === "LIBRE" || plan().includes(code));
+    (code === "LIBRE" || (plan().includes(code) && !completedOn(code)));
   const label = (x) =>
     x
       ?.replace(/^LIBRE$/, "Séance libre")
@@ -671,7 +673,8 @@ window.runFitness = async function ({
     const code=planned[(new Date().getDay()+6)%7];
     const main=planned.filter((item)=>item?.startsWith("G"));
     const completed=new Set(s.logs.filter((log)=>log.week===currentWeek).map((log)=>log.code));
-    const showComplements=!!code&&main.length>0&&main.every((item)=>completed.has(item));
+    const finished = code && completedOn(code);
+    const showComplements=!finished&&!!code&&main.length>0&&main.every((item)=>completed.has(item));
     const title=s.start?(currentWeek>12?"Cycle terminé":"Semaine "+Math.max(0,currentWeek)):"À activer";
     const hero=waitingTodayHeader(date,showComplements?"":code,title);
     if(showComplements)return hero+complementarySelector();
@@ -686,6 +689,10 @@ window.runFitness = async function ({
     } else if(currentWeek>12) {
       heading="Cycle terminé";
       action=btn("check","Bilan final",true);
+    } else if(finished) {
+      heading="Séance terminée";
+      instructions=label(code)+" · Enregistrée dans l’historique";
+      action=btn("viewRecord:"+finished.sessionId,"Consulter la séance",true);
     } else if(code) {
       const canceled=dismissed?.date===today()&&dismissed.code===code;
       heading=canceled?"Séance annulée":"Prêt à s’entraîner";
@@ -1699,7 +1706,21 @@ window.runFitness = async function ({
       }
       case "detail":
         leave();
+        const completed = completedOn(i);
+        if (completed) {
+          tab = "history";
+          insights.change("record", completed.sessionId);
+          render();
+          return;
+        }
         detail = i;
+        render();
+        return;
+      case "viewRecord":
+        if (!s.logs.some((entry) => entry.sessionId === i)) return;
+        leave();
+        tab = "history";
+        insights.change("record", i);
         render();
         return;
       case "snoozeBackup":
@@ -2177,6 +2198,7 @@ window.runFitness = async function ({
       } else {
         const route = [
           "detail",
+          "viewRecord",
           "free",
           "check",
           "performance",
