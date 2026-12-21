@@ -239,7 +239,7 @@ let state={cycle:"A"};
 const launch=()=>{localStorage.setItem("fitness-mode","2027");location.reload()};
 {
   if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v78",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
-  window.runFitness({app,esc,header,icon,groupLabel,prepareSheetLayout,openFullscreenSheet,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
+  window.runFitness({app,esc,header,icon,groupLabel,prepareSheetLayout,openFullscreenSheet,thumbnailPreviewMarkup,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
     app.textContent="Ouverture interrompue. "+e.message;
 
   });
@@ -656,13 +656,15 @@ function shell(content,screenClass=""){
   app.innerHTML=`<main class="app ${screenClass==="program-home-screen"?"app-program-home":screenClass==="today-waiting-screen"?"app-today-waiting":""}"><section class="screen ${screenClass} ${navTransitionClass}">${content}</section></main>`;
   nav();bindGlobalInView();
 }
+function thumbnailPreviewMarkup(src, closeAction=""){
+  const ezPortrait = /(?:^|\/)05_curl_biceps_barre_EZ_debout_vertical_v24253\.png(?:[?#]|$)/.test(src);
+  return `<div class="thumb-preview-card" aria-label="Agrandissement de la miniature"><button class="thumb-preview-close" aria-label="Fermer" ${closeAction}>×</button><img class="${ezPortrait?"thumb-preview-ez-portrait":""}" src="${esc(src)}" alt=""></div>`;
+}
 function openThumbnailPreview(src){
   if(!src)return;
   const ov=document.createElement("div");
   ov.className="thumb-preview-overlay";
-  // V24.25.2: cadrage vertical réservé au curl EZ debout (image source inchangée).
-  const ezPortrait = /(?:^|\/)05_curl_biceps_barre_EZ_debout_vertical_v24253\.png(?:[?#]|$)/.test(src);
-  ov.innerHTML=`<div class="thumb-preview-card" role="dialog" aria-modal="true" aria-label="Agrandissement de la miniature"><button class="thumb-preview-close" aria-label="Fermer">×</button><img class="${ezPortrait?"thumb-preview-ez-portrait":""}" src="${esc(src)}" alt=""></div>`;
+  ov.innerHTML=thumbnailPreviewMarkup(src);
   overlayRoot.innerHTML="";overlayRoot.appendChild(ov);
   history.pushState(Object.assign(navState(),{overlay:"thumb-preview"}),"");
   ov.querySelector(".thumb-preview-close").onclick=()=>closeOverlay(true);
