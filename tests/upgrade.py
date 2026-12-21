@@ -68,8 +68,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
  p.reload(wait_until="domcontentloaded");p.wait_for_selector('[data-do=check]')
  p.evaluate("""()=>{const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...a){if(this.name==='versions'){this.transaction.abort();return}return put.apply(this,a)}}""")
  p.click('[data-tab=program]');p.click('[data-do="detail:G1A"]')
+ p.click('[data-do="begin:G1A"]')
  with p.expect_event('dialog') as aborted:
-  p.click('[data-do="begin:G1A"]')
+  p.click('[data-do=skipSleep]')
  assert 'Écriture impossible' in aborted.value.message
  p.close()
  p=c.new_page()
