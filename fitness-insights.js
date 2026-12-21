@@ -245,6 +245,7 @@ const FitnessInsights = (() => {
     const ui = {
       pview: "overview",
       pp: "all",
+      athOpen: false,
       ap: "month",
       aa: "",
       pg: "Tous",
@@ -296,6 +297,8 @@ const FitnessInsights = (() => {
         ui.cal = "month";
         ui.day = "";
         ui.returnMonth = "";
+      } else if (key === "athOpen") {
+        ui.athOpen = value === "yes";
       } else if (Object.hasOwn(ui, key)) {
         if (key === "cal") {
           ui.returnMonth = value === "year" ? ui.ca || ui.ha || today() : "";
@@ -480,6 +483,7 @@ function overviewDurationBars(series,selectedAnchor=''){
       const filter = { all: items, trained, increasing, average: contributions };
       const visible = filter[ui.pf] || items;
       return tabs({ 1: "1 mois", 3: "3 mois", 6: "6 mois", 12: "1 an", all: "Toutes" }, "pp") +
+        athleticProgress() +
         `<div class="metrics performance-summary">${[
           ["trained", trained.length, "Exercices suivis"],
           ["increasing", (trained.length ? Math.round(100 * increasing.length / trained.length) : 0) + "%", "En progression"],
@@ -623,7 +627,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         if (!h.cardio) continue;
         for (const row of h.cardio.results) {
           if (row.skipped) continue;
-          const key = h.code + " · Bloc " + (row.block + 1);
+          const key = label(h.code) + " · Bloc " + (row.block + 1);
           const config = planKey(h.cardio.blocks[row.block]);
           byBlock.set(
             key,
@@ -649,7 +653,9 @@ function overviewDurationBars(series,selectedAnchor=''){
           Number.isFinite(metric(x)) ? [{ x: x.date, y: metric(x) }] : [],
         );
       return (
-        '<section class="ath-progress-section is-open"><h2>Performances athlétiques</h2>' +
+        `<section class="ath-progress-section${ui.athOpen ? " is-open" : ""}"><button type="button" class="ath-progress-toggle" id="ath-progress-toggle"
+          data-do="${set("athOpen", ui.athOpen ? "no" : "yes")}" aria-expanded="${ui.athOpen}"><span><b>Performances athlétiques</b>
+          <small>${byBlock.size} exercice${byBlock.size > 1 ? "s" : ""} suivi${byBlock.size > 1 ? "s" : ""}</small></span>${icon("chevron")}</button><div class="ath-progress-list">` +
         ([...byBlock]
           .map(
             ([
@@ -690,7 +696,7 @@ function overviewDurationBars(series,selectedAnchor=''){
           )
           .join("") ||
           '<p class="empty">Aucune séance guidée enregistrée.</p>') +
-        "</section>"
+        "</div></section>"
       );
     }
     function analysis() {
@@ -740,11 +746,12 @@ function overviewDurationBars(series,selectedAnchor=''){
         const model = proposals(from, from.code, rows.filter((row) => row.finishedAt <= from.finishedAt));
         const goal = model.objective;
         const actual = from.sets.map((entry) => entry.reps ?? "—");
+        const load = FitnessUsage.uniformLoad(from.sets.filter((entry) => entry.reps !== null));
         const remaining = goal.load === FitnessUsage.uniformLoad(from.sets) && FitnessUsage.allRecorded(from)
           ? from.sets.map((entry) => Math.max(0, goal.reps - entry.reps)).join(" / ") + " rép."
           : "À mesurer à la charge cible";
         return card(`<h3>Dernière performance</h3><b>${esc(from.name)}</b><div class="tiny muted">${formatDate(from.date)} · ${esc(label(from.code))}</div>
-          <p>${esc(loadLabel(FitnessUsage.uniformLoad(from.sets.filter((entry) => entry.reps !== null)), from))} · ${esc(actual.join(" / "))} rép.</p>
+          <p>${esc(load === null ? "Charges variées" : loadLabel(load, from))} · ${esc(actual.join(" / "))} rép.</p>
           <p>Prochain objectif · ${model.awaitingLoad ? "Palier à déterminer" :
             esc(from.sets.length + " × " + goal.reps + " · " + loadLabel(goal.load, from))}</p>
           <p class="tiny muted">Écart restant · ${esc(model.awaitingLoad ? "À mesurer après choix du palier" : remaining)}</p>
@@ -779,7 +786,7 @@ function overviewDurationBars(series,selectedAnchor=''){
       return `<div class="progress-home-tabs">${[
         ["overview", "Vue d’ensemble", "chart"], ["performance", "Performances", "trend"], ["analysis", "Analyse", "list"],
       ].map(([key, title, symbol]) => `<button data-do="${set("pview", key)}" class="${ui.pview === key ? "on" : ""}" aria-pressed="${ui.pview === key}">${icon(symbol)}<span>${title}</span></button>`).join("")}</div>` +
-        (ui.pview === "overview" ? overview() : ui.pview === "analysis" ? analysis() : performanceList() + athleticProgress());
+        (ui.pview === "overview" ? overview() : ui.pview === "analysis" ? analysis() : performanceList());
     }
     function overviewDonut(distribution, total) {
       const palette = [

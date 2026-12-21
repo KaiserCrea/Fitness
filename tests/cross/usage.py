@@ -232,6 +232,13 @@ def visuals(browser, candidate, published, original, sculptex, directory):
             page=start_page(context,"Fitness",origin)
             if label == "original":
                 page.locator("#install-go").click()
+                page.evaluate("""id => {
+                  const key='fitness-reconstruit-v2', state=JSON.parse(localStorage.getItem(key));
+                  state.params[id]={...state.params[id],series:'3',repetitions:'10',charge:'40'};
+                  state.refs[id]='40';
+                  localStorage.setItem(key,JSON.stringify(state));
+                }""", original_code)
+                page.reload()
             else:
                 f_action(page,"start")
             for width in (320,390,430):
@@ -243,6 +250,7 @@ def visuals(browser, candidate, published, original, sculptex, directory):
                 f_tab(page,"progress")
                 if label == "original":
                     page.locator('[data-prog-view="performance"]').click()
+                    page.locator('[data-prog-period="all"]').click()
                 else:
                     f_action(page,"insight:pview:performance")
                 assert_width(page)
@@ -257,9 +265,17 @@ def visuals(browser, candidate, published, original, sculptex, directory):
                 capture(page,directory,label,f"seance-active-{width}")
             if label == "original":
                 page.locator(f'.exercise-card:has([data-id="{original_code}"]) [data-status="Échoué"]').click()
+                page.locator("#failed-weight").fill("40")
+                for i,reps in enumerate((10,10,10)):
+                    page.locator(f'[data-set-reps="{i}"]').fill(str(reps))
+                assert page.locator("[data-set-reps]").count()==3
             else:
                 index = [row["id"] for row in snapshot(page)["draft"]["exercises"]].index(original_code)
                 open_sets(page,index)
+                f_field(page,f"load:{index}",40)
+                for i,reps in enumerate((10,10,10)):
+                    f_field(page,f"rep:{index}:{i}",reps)
+                assert page.locator("[data-set-reps]").count()==3
             for width in (320,390,430):
                 page.set_viewport_size({"width":width,"height":844})
                 capture(page,directory,label,f"editeur-equivalent-{width}")
