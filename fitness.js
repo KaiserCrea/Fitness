@@ -958,7 +958,7 @@ window.runFitness = async function ({
     save();
     render();
   }
-  let previous, guideDetailsOpen = false, guidePreparation = 0;
+  let previous, spokenTransitionEnd, guideDetailsOpen = false, guidePreparation = 0;
   function tick() {
     if (dayShown !== today()) {
       dayShown = today();
@@ -981,6 +981,10 @@ window.runFitness = async function ({
       const label = $("#transition-label");
       const phase = remaining.ready ? "Attente supplémentaire" : "Récupération";
       if (label.textContent !== phase) label.textContent = phase;
+      if (remaining.ready && spokenTransitionEnd !== active.startedAt) {
+        spokenTransitionEnd = active.startedAt;
+        speak("Récupération terminée");
+      }
       panel.querySelector("button").disabled = !remaining.ready;
     }
     const counters = all("[data-duration]");

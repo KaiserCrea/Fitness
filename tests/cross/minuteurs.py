@@ -7,11 +7,14 @@ from recette import open_sets,close_sets,record_sets,FITNESS, serve, start_page,
 def run(browser,fitness,sculptex):
     with serve(fitness,sculptex) as (origin,_,_):
         ctx=browser.new_context(timezone_id="UTC")
+        ctx.add_init_script("""window.voiceCalls=[];
+          speechSynthesis.speak=utterance=>voiceCalls.push(utterance.text);""")
         p=start_page(ctx,"Fitness",origin)
         ready(p,"Fitness")
         f_action(p,"start")
         f_action(p,"detail:G1A")
         f_action(p,"begin:G1A")
+        f_action(p,"voice")
         record_sets(p,[10]*4,30)
         panel=p.locator("#exercise-transition")
         panel.wait_for()
@@ -22,6 +25,8 @@ def run(browser,fitness,sculptex):
         assert panel.locator("#transition-label").inner_text()=="Récupération"
         p.clock.fast_forward(125000)
         assert panel.locator("#transition-label").inner_text()=="Attente supplémentaire"
+        p.clock.run_for(1000)
+        assert p.evaluate("window.voiceCalls.filter(x=>x==='Récupération terminée').length") == 1
         f_action(p,"resumeTransition")
         p.locator('dialog[data-workout-editor="1"][open]').wait_for()
         ctx.set_offline(False)
@@ -57,7 +62,7 @@ def run(browser,fitness,sculptex):
         f_action(p,"finish")
         final=snapshot(p)["logs"][-1]
         assert final["guides"]["B"]["index"]>=1 and final["guides"]["M"]["index"]==1
-        print("OK transition après rechargement hors ligne, dépassement et reprise, progression chronométrée circuit B, pause/reprise et mobilité",flush=True)
+        print("OK transition après rechargement hors ligne, dépassement et reprise, annonce vocale unique, progression chronométrée circuit B, pause/reprise et mobilité",flush=True)
         ctx.close()
 
 if __name__=="__main__":
