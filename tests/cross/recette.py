@@ -248,7 +248,7 @@ def exchange(browser, fitness, sculptex, backup, visits):
         assert not f.locator("[data-field=arm_left], [data-do=bodyExport]").count()
         assert "Tour de taille" not in f.locator("#app").inner_text()
         assert not f.locator("[data-field=fatigue_1_5]").count()
-        f_field(f,"sleepMinutes",450)
+        f.locator('[data-field="sleepMinutes"]').select_option("450")
         f.locator('[data-field="sleepQuality"]').select_option("Bonne")
         f_action(f,"saveSleep")
         s.wait_for_function("() => kcInbox('recovery').length === 1")

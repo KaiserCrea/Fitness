@@ -263,31 +263,41 @@ window.runFitness = async function ({
     attendre_recuperation:
       "Hausse possible : attendre une meilleure récupération",
   };
+  const sleepStep = 30;
+  const maxSleep = 24 * 60;
+  const sleepChoices = Array.from({ length: maxSleep / sleepStep + 1 }, (_, i) => i * sleepStep);
+  const sleepLength = (minutes) =>
+    minutes < 60 ? minutes + " min" :
+      Math.floor(minutes / 60) + " h" +
+      (minutes % 60 ? " " + String(minutes % 60).padStart(2, "0") : "");
   let sleepStart = null;
+  function savedSleepDuration(date) {
+    const previous = s.checks.find((row) => row.date === date)?.recovery?.sleep_h;
+    return s.sleep?.[date]?.minutes ?? (Number.isFinite(previous) &&
+      Number.isInteger(previous * 4) && previous >= 0 && previous <= 24 ? previous * 60 : null);
+  }
   function sleepForm(date, starting) {
     const night = s.sleep?.[date];
-    const previous = s.checks.find((row) => row.date === date)?.recovery?.sleep_h;
-    const duration = night?.minutes ?? (Number.isFinite(previous) && Number.isInteger(previous * 4) ?
-      previous * 60 : null);
+    const duration = savedSleepDuration(date);
+    const choices = duration !== null && duration % sleepStep
+      ? [...sleepChoices, duration].sort((a, b) => a - b) : sleepChoices;
     return `<div class="modal"><h3>Sommeil</h3>${starting ? "<p>Saisie facultative de la nuit précédente.</p>" : ""}
       <label class="field">Date du réveil<input type="date" data-field="sleepDate" max="${E(today())}"
         value="${E(date)}" ${starting ? "readonly" : ""}></label>
-      <label class="field" for="sleep-minutes">Durée (minutes)</label>
-      <div class="sleep-step">
-        <button type="button" class="btn ghost" data-do="sleepStep:-15" aria-label="Retirer 15 minutes">−15</button>
-        <input id="sleep-minutes" type="number" inputmode="numeric" min="0" max="1440" step="15"
-          data-field="sleepMinutes" value="${E(duration)}" aria-label="Durée du sommeil en minutes">
-        <button type="button" class="btn ghost" data-do="sleepStep:15" aria-label="Ajouter 15 minutes">+15</button>
+      <label class="field" for="sleep-duration">Durée du sommeil</label>
+      <div class="field sleep-step">
+        <button type="button" class="btn ghost" data-do="sleepStep:-30" aria-label="Retirer 30 minutes">−30 min</button>
+        <select id="sleep-duration" data-field="sleepMinutes">
+          <option value="" aria-label="Durée non renseignée">—</option>${choices.map((minutes) =>
+            `<option value="${minutes}" ${minutes === duration ? "selected" : ""}>${E(sleepLength(minutes))}</option>`).join("")}</select>
+        <button type="button" class="btn ghost" data-do="sleepStep:30" aria-label="Ajouter 30 minutes">+30 min</button>
       </div>
-      <div class="tiny muted" id="sleep-label">${duration === null ? "" : sleepLength(duration)}</div>
       <label class="field">Qualité<select data-field="sleepQuality">
         <option value="">Non renseignée</option>${FitnessUsage.qualities.map((quality) =>
           `<option value="${quality}" ${quality === night?.quality ? "selected" : ""}>${quality}</option>`).join("")}</select></label>
       <div class="modal-actions">${starting ? btn("skipSleep", "Passer") : btn("close", "Annuler")}
         ${btn("saveSleep", starting ? "Enregistrer et commencer" : "Enregistrer", true)}</div></div>`;
   }
-  const sleepLength = (minutes) =>
-    Math.floor(minutes / 60) + " h " + String(minutes % 60).padStart(2, "0");
   function openSleep(plan = null) {
     sleepStart = plan;
     openOverlay("sleep", sleepForm(today(), Boolean(plan)));
@@ -297,8 +307,9 @@ window.runFitness = async function ({
     const duration = number("sleepMinutes");
     const quality = value("sleepQuality");
     if (!Fit.date(date) || date > today()) throw Error("Choisissez une date de réveil valide.");
-    if (duration !== null && (!Number.isInteger(duration) || duration % 15 || duration < 0 || duration > 1440))
-      throw Error("Indiquez une durée par tranches de 15 minutes, entre 0 et 24 h.");
+    if (duration !== null && (!Number.isInteger(duration) || duration < 0 || duration > maxSleep ||
+        (duration % sleepStep && duration !== savedSleepDuration(date))))
+      throw Error("Choisissez une durée par tranches de 30 minutes.");
     if (quality && !FitnessUsage.qualities.includes(quality)) throw Error("Qualité du sommeil invalide.");
     if (duration === null && !quality) return;
     (s.sleep ??= {})[date] = { ...s.sleep?.[date],
@@ -1010,7 +1021,7 @@ window.runFitness = async function ({
       try {
         const measured = FitnessUsage.durations(h, now);
         for (const counter of counters)
-          counter.textContent = guideClock(Math.floor(measured[counter.dataset.duration] / 1000));
+          counter.textContent = FitnessUsage.durationLabel(measured[counter.dataset.duration]);
       } catch (_) {
         for (const counter of counters) counter.textContent = "—";
       }
@@ -1948,10 +1959,12 @@ window.runFitness = async function ({
         openSleep();
         return;
       case "sleepStep": {
-        const input = $("#sleep-minutes");
-        const initial = Math.round((number("sleepMinutes") ?? 0) / 15) * 15;
-        input.value = Math.max(0, Math.min(1440, initial + +i));
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        const duration = number("sleepMinutes");
+        const direction = Number(i);
+        if (duration === null && direction < 0) return;
+        const steps = (duration ?? 0) / sleepStep;
+        const initial = (direction > 0 ? Math.floor(steps) : Math.ceil(steps)) * sleepStep;
+        $("#sleep-duration").value = Math.max(0, Math.min(maxSleep, initial + direction));
         return;
       }
       case "saveSleep":
@@ -2316,10 +2329,6 @@ window.runFitness = async function ({
   app.addEventListener("input", (ev) => {
     if (committing) return;
     const el = ev.target;
-    if (el.dataset.field === "sleepMinutes") {
-      $("#sleep-label").textContent = el.value === "" ? "" : sleepLength(Number(el.value));
-      return;
-    }
     const [kind, i, j] = (el.dataset.field || "").split(":");
     if (!s.draft?.exercises[i]) return;
     if (kind === "load") {

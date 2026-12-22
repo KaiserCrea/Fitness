@@ -38,6 +38,15 @@ test("12 semaines, 44 mouvements, 132 séries et rotation", () => {
   }
   assert.throws(() => E.plan(13));
 });
+test("les bilans de séance affichent les heures et les attentes courtes gardent les secondes", () => {
+  const label = FitnessUsage.durationLabel;
+  assert.equal(label(0), "0 s");
+  assert.equal(label(20_000), "20 s");
+  assert.equal(label(75_000), "1 min 15 s");
+  for (const [minutes, expected] of [[85, "1 h 25"], [95, "1 h 35"],
+    [97, "1 h 37"], [400, "6 h 40"]])
+    assert.equal(label(minutes * 60_000), expected);
+});
 test("séance vide, partielle, poids du corps et repos", () => {
   let h = S.start("G2A", 0);
   assert.throws(() => S.finish(h));

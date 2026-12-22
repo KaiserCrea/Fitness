@@ -101,6 +101,12 @@ dialog.fitness-overlay::backdrop {
 .transition-card #transition-clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .finish-card .workout-durations { display: grid; gap: 4px; }
 .workout-durations div { display: grid; }
+.workout-durations b, .saved-durations .metric b { font-size: clamp(16px, 4.7vw, 22px); }
+
+@media (max-width: 360px) {
+  .finish-card .finish-head { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .finish-card .finish-head > :last-child { grid-column: 1 / -1; }
+}
 
 .analysis-badges {
   display: grid;
@@ -137,4 +143,4 @@ dialog.fitness-overlay::backdrop {
   align-items: center;
   gap: 7px;
 }
-.sleep-step input { text-align: center; }
+.sleep-step select { min-width: 0; text-align: center; }

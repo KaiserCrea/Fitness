@@ -75,7 +75,7 @@ with sync_playwright() as pw:
         action("insight:pview:analysis")
         action("check")
         assert not page.locator('[data-field=arm_left], [data-field=weight], [data-do=bodyExport]').count()
-        input_field("sleepMinutes", 450)
+        page.locator('[data-field="sleepMinutes"]').select_option("450")
         action("saveSleep")
         tab("history")
         state = load()

@@ -2,7 +2,7 @@
 from argparse import ArgumentParser
 from pathlib import Path
 import json
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from recette import (FITNESS, download_json, f_action, f_field, f_tab, go_day, open_sets,
                      ready, record_sets, serve, snapshot, start_page)
 from restauration import capture
@@ -45,9 +45,10 @@ def live(browser, candidate, published, sculptex, directory):
         assert exact(page, "sleepMinutes") == ""
         assert exact(page, "sleepQuality") == ""
         assert not snapshot(page).get("sleep")
-        f_field(page, "sleepMinutes", 435)
-        f_action(page, "sleepStep:15")
+        sleep.locator('[data-field="sleepMinutes"]').select_option("420")
+        f_action(page, "sleepStep:30")
         assert exact(page, "sleepMinutes") == "450"
+        assert sleep.locator('[data-field="sleepMinutes"] option:checked').inner_text() == "7 h 30"
         sleep.locator('[data-field="sleepQuality"]').select_option("Bonne")
         capture(page, directory, "candidate", "sommeil-390")
         f_action(page, "saveSleep")
@@ -129,6 +130,7 @@ def live(browser, candidate, published, sculptex, directory):
         f_field(page, "time:end", "12h20")
         f_action(page, "saveTimes")
         page.locator('dialog[data-overlay="times"]').wait_for(state="hidden")
+        expect(page.locator('[data-duration="total"]')).to_have_text("1 h 20")
         record_sets(page, [12]*4, 30)
         assert snapshot(page)["draft"]["transitions"] == closed
         f_action(page, "finish")
@@ -144,6 +146,7 @@ def live(browser, candidate, published, sculptex, directory):
         assert not page.locator('[data-do="begin:G1A"]').count()
         f_action(page, "viewRecord:" + saved["sessionId"])
         page.get_by_text("Attente supplémentaire",exact=True).wait_for()
+        assert page.locator(".saved-durations .metric b").first.inner_text() == "1 h 20"
         assert snapshot(page)["logs"] == [saved]
         context.set_offline(False)
 
@@ -159,6 +162,31 @@ def live(browser, candidate, published, sculptex, directory):
         page.locator('dialog[data-overlay="sleep"]').wait_for(state="hidden")
         assert snapshot(page)["sleep"] == {"2026-12-21":{"minutes":450,"quality":"Excellente"}}
         assert len(snapshot(page)["checks"]) == 1
+
+        # A quarter-hour value already stored by the earlier release can be kept as is.
+        page.evaluate("""async () => {
+          const store = await cycleStore(), state = await store.read();
+          state.sleep["2026-12-21"].minutes = 435;
+          state.checks[0].recovery.sleep_h = 7.25;
+          await store.save(verifyCycle(state));
+        }""")
+        page.reload(wait_until="domcontentloaded")
+        f_tab(page, "progress")
+        f_action(page, "insight:pview:analysis")
+        f_action(page, "check")
+        duration = page.locator('[data-field="sleepMinutes"]')
+        assert duration.locator("option:checked").inner_text() == "7 h 15"
+        f_action(page, "sleepStep:-30")
+        assert duration.locator("option:checked").inner_text() == "7 h"
+        duration.select_option("435")
+        f_action(page, "sleepStep:30")
+        assert duration.locator("option:checked").inner_text() == "7 h 30"
+        duration.select_option("435")
+        page.locator('dialog [data-field="sleepQuality"]').select_option("Bonne")
+        f_action(page, "saveSleep")
+        page.locator('dialog[data-overlay="sleep"]').wait_for(state="hidden")
+        assert snapshot(page)["sleep"]["2026-12-21"] == {"minutes":435,"quality":"Bonne"}
+        assert snapshot(page)["checks"][0]["recovery"]["sleep_h"] == 7.25
 
         # Begin a new day, use the reference then validate the maximum at 30 kg.
         go_day(page,"2026-12-22")

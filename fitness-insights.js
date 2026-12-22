@@ -106,11 +106,6 @@ const FitnessInsights = (() => {
       ? Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0")
       : m + " min";
   };
-  const detailedDuration = (milliseconds) => {
-    const seconds = Math.floor(milliseconds / 1000);
-    const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-    return parts.map((value) => String(value).padStart(2, "0")).join(":");
-  };
   const formatDate = (d) =>
     parse(d).toLocaleDateString("fr-FR", { timeZone: "UTC" });
   const maxLoad = (o) => Math.max(...o.sets.map((set) => set.load));
@@ -1035,9 +1030,9 @@ function overviewDurationBars(series,selectedAnchor=''){
           button(set("record", ""), "Retour à l’historique") +
           card(
             `<h2>${esc(record.freeName || label(record.code))}</h2><p>${formatDate(record.date)} · ${duration(record) ? formatMinutes(duration(record)) : "Durée non renseignée"}</p>` +
-              (record.durations ? `<div class="metrics">${[["total", "Durée totale"],
+              (record.durations ? `<div class="metrics saved-durations">${[["total", "Durée totale"],
                 ["waiting", "Attente supplémentaire"], ["effective", "Durée effective"]]
-                .map(([key, caption]) => `<div class="metric"><b>${detailedDuration(record.durations[key])}</b><span>${caption}</span></div>`).join("")}</div>` : "") +
+                .map(([key, caption]) => `<div class="metric"><b>${FitnessUsage.durationLabel(record.durations[key])}</b><span>${caption}</span></div>`).join("")}</div>` : "") +
               record.exercises.map((e, i) => {
                 const state = exerciseStatus(e);
                 const skipped = state === "Non réalisé";

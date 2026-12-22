@@ -213,6 +213,15 @@ const FitnessUsage = (() => {
     return { total, waiting, effective: total - waiting };
   }
 
+  function durationLabel(milliseconds) {
+    const seconds = Math.floor(milliseconds / 1000);
+    const minutes = Math.floor(seconds / 60);
+    if (minutes >= 60)
+      return Math.floor(minutes / 60) + " h " + String(minutes % 60).padStart(2, "0");
+    if (minutes === 0) return seconds + " s";
+    return minutes + " min" + (seconds % 60 ? " " + seconds % 60 + " s" : "");
+  }
+
   function validAttempt(attempt, e) {
     if (!attempt) return false;
     const validObjective = (goal) => goal && Number.isInteger(goal.reps) &&
@@ -247,5 +256,5 @@ const FitnessUsage = (() => {
 
   return { qualities, minimum, maximum, uniformLoad, profile, protocol, allRecorded,
     seed, assess, analysisRows, transitionSeconds, pending, remainingExercise, selectNext, redirect, startTransition,
-    countdown, resume, durations, measuredWaiting, validAttempt, validTransitions };
+    countdown, resume, durations, durationLabel, measuredWaiting, validAttempt, validTransitions };
 })();
