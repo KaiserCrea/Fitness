@@ -174,8 +174,8 @@ window.runFitness = async function ({
   const field = (title, key, value = "", type = "number", attrs = "") =>
     `<label class="field">${E(title)}<input type="${type}" data-field="${E(key)}" value="${E(value)}" ${type === "number" ? 'inputmode="decimal" min="0" step="any"' : ""} ${attrs}></label>`;
   const grid = (x) => `<div class="param-grid">${x}</div>`;
-  const select = (key, values, value) =>
-    `<label class="field"><select aria-label="${E(key)}" data-field="${key}">${Object.entries(
+  const select = (key, values, value, title = "") =>
+    `<label class="field">${E(title)}<select aria-label="${E(title || key)}" data-field="${key}">${Object.entries(
       values,
     )
       .map(
@@ -189,7 +189,7 @@ window.runFitness = async function ({
   const controls = () => {
     const issues = [publicationError, receptionError].filter(Boolean);
     return card(
-      btn("export", "Sauvegarder") +
+      '<h3>Données et sauvegardes</h3>' + btn("export", "Sauvegarder") +
         file +
         btn("rollback", "Annuler la restauration") +
         '<label class="btn">Vérifier une sauvegarde<input id="verify-backup" type="file" accept=".json,application/json" hidden></label>' +
@@ -203,6 +203,15 @@ window.runFitness = async function ({
     total: "kg au total",
     machine: "kg machine",
     bodyweight: "Poids du corps",
+  };
+  const barModes = { total: "Charge totale", plates: "Disques par côté (hors barre)" };
+  const incrementFor = (e) => s.loadSteps?.[FitnessUsage.profile(e)];
+  const attemptFor = (e) => FitnessUsage.currentAttempt(e, incrementFor(e));
+  const withMode = (e, mode) => {
+    const row = { ...e };
+    if (mode === "plates") row.loadMode = "plates";
+    else delete row.loadMode;
+    return row;
   };
   const names = {
     today: "Aujourd’hui",
@@ -236,8 +245,8 @@ window.runFitness = async function ({
     if (!sets.length) return "";
     const load = FitnessUsage.uniformLoad(sets);
     return load === null
-      ? sets.map((set) => set.reps + " × " + set.load + " kg").join(" / ")
-      : sets.map((set) => set.reps).join(" / ") + (load ? " · " + load + " kg" : " répétitions");
+      ? sets.map((set) => set.reps + " × " + loadLabel(set.load, e)).join(" / ")
+      : sets.map((set) => set.reps).join(" / ") + (load ? " · " + loadLabel(load, e) : " répétitions");
   };
   const words = {
     progression_reps: "Progression en répétitions",
@@ -472,16 +481,20 @@ window.runFitness = async function ({
     progressRows: observations,
     proposals: (...args) => proposals(...args),
     loadLabel: (...args) => loadLabel(...args),
+    nextObjective: (...args) => nextObjective(...args),
+    referenceLabel: (e) => attemptWords[attemptFor(e)?.reference] || "",
     today,
   });
-  const proposals = (e, code, rows = observations()) => FitnessUsage.seed(e, rows, FitnessReferences.historical(
+  const proposals = (e, code, rows = observations()) => FitnessUsage.seed(e, rows, FitnessUsage.plates(e) ? null : FitnessReferences.historical(
     s.archive, e, code === "LIBRE" ? engine.catalog[e.id] : engine.occurrence(code, e.id),
-  ), s.loadSteps?.[FitnessUsage.profile(e)]);
+  ), incrementFor(e));
   const loadLabel = (load, e) => e.loadBasis === "bodyweight" ? "Poids du corps" :
-    load === null ? "À calibrer" : load + " " + bases[e.loadBasis];
+    load === null ? "À calibrer" : FitnessUsage.plates(e) ?
+      `2 × ${load.toLocaleString("fr-FR")} kg (${(2 * load).toLocaleString("fr-FR")} kg de disques hors barre)` : load + " " + bases[e.loadBasis];
   function exerciseReference(e, code) {
-    const model = proposals(e, code);
-    return loadLabel(model.proposal.load, e) +
+    const row = FitnessUsage.bar(e) && !s.draft && s.barModes?.[e.id] === "plates" ? withMode(e, "plates") : e;
+    const model = proposals(row, code);
+    return loadLabel(model.proposal.load, row) +
       (model.indicative && model.proposal.load !== null ? " · repère indicatif" : "");
   }
   function prescription(e) {
@@ -500,15 +513,18 @@ window.runFitness = async function ({
     recalibrage: "Recalibrage", partiel: "Partiel",
   };
   function exerciseStatus(e) {
-    if (e.attempt) return attemptWords[e.attempt.status];
-    if (e.result && e.sets.every((set) => set.reps !== null)) return e.result;
     if (e.sets.every((set) => set.skipped)) return "Non réalisé";
-    if (e.sets.some((set) => set.reps === null)) return "";
-    const minimum = FitnessUsage.minimum(e);
-    return e.sets.every((set) => set.reps >= minimum) ? "Réussi" : "Échoué";
+    return attemptWords[attemptFor(e)?.status] || "";
+  }
+  function nextObjective(e) {
+    const attempt = attemptFor(e);
+    if (!attempt) return "";
+    const { objective, awaitingLoad } = attempt.next;
+    return `${e.sets.length} × ${objective.reps} · ${loadLabel(objective.load, e)}${awaitingLoad ? " · Palier à configurer" : ""}`;
   }
   function activeExerciseCard(e, i, code, current, hasTransition) {
     const status = exerciseStatus(e);
+    const attempt = attemptFor(e);
     const performed = e.sets.filter((set) => set.reps !== null).map((set) => set.reps).join(" / ");
     const resolved = ["Réussi", "Objectif atteint"].includes(status) ? "Réussi" :
       ["Échoué", "Objectif non atteint"].includes(status) ? "Échoué" : "";
@@ -517,6 +533,8 @@ window.runFitness = async function ({
       <div class="ex-info"><div class="ex-name"><span class="inline-no">${i + 1}.</span> ${E(e.name)}</div>
         <div class="ex-sub">${E(FitnessInsights.groupOf(e))} · ${prescription(e)}</div>
         <div class="ex-ref">${performed ? `Aujourd’hui : ${E(performed)}` : E(exerciseReference(e, code))}</div>
+        ${attempt ? `<div class="ex-ref" data-next-objective>Prochain objectif · ${E(nextObjective(e))}</div>` : ""}
+        ${attempt?.reference && attempt.status === "atteint" ? `<div class="tiny muted">${attemptWords[attempt.reference]}</div>` : ""}
       </div>
       <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche technique">${icon("chevron")}</button>
       <div class="status-actions">
@@ -529,7 +547,7 @@ window.runFitness = async function ({
   }
   function enteredLoad(raw, basis) {
     const match = raw.trim().replaceAll(",", ".").match(/^(?:(2)\s*[×x]\s*)?(\d+(?:\.\d+)?)\s*(?:kg)?$/i);
-    if (!match || (match[1] && basis === "machine")) return null;
+    if (!match || (match[1] && ["machine", "bar_total"].includes(basis))) return null;
     const kg = Number(match[2]) * (match[1] && basis === "total" ? 2 : 1);
     return kg > 0 && Number.isFinite(kg) ? kg : null;
   }
@@ -541,37 +559,41 @@ window.runFitness = async function ({
     return { common: distinct.size === 1 ? loads[0] : "", mixed: distinct.size > 1, hasValues: loads.length > 0 };
   }
   function exerciseEditor(e, i) {
-    const model = proposals(e, s.draft.code);
+    const currentMode = e.loadMode || "total", inputMode = e.inputLoadMode || currentMode;
+    const edited = withMode(e, inputMode);
+    const modeChanged = inputMode !== currentMode;
+    const model = proposals(edited, s.draft.code);
     const saved = e.sets.some((set) => set.reps !== null);
     const { common, mixed, hasValues } = editorLoad(e);
-    const target = e.goal || e.attempt?.objective || model.objective;
-    const value = hasValues || saved ? common : model.proposal.load;
+    const target = (!modeChanged && (e.goal || e.attempt?.objective)) || model.objective;
+    const value = modeChanged && !e.sets.some((set) => set.input?.kg !== undefined) ? "" :
+      hasValues || saved ? common : model.proposal.load;
     const next = FitnessUsage.selectNext(s.draft, i);
     const transition = next === null ? "—" : FitnessUsage.transitionSeconds(e, s.draft.exercises[next]) + " s";
     const showLast = model.source && model.last.length;
     const showProposal = !saved && e.loadBasis !== "bodyweight" && model.proposal.load !== null;
     const load = e.loadBasis === "bodyweight" ? "" :
-      `<div class="field initial-failure-load"><label for="workout-load">Charge réellement utilisée (${E(bases[e.loadBasis])})</label>
-        <div class="weight-entry"><input id="workout-load" type="text" inputmode="decimal" autocomplete="off" data-field="load:${i}" value="${E(value)}">${e.loadBasis === "machine" ? "" :
+      `<div class="field initial-failure-load">${FitnessUsage.bar(e) ? select("loadMode:" + i, barModes, inputMode, "Mode de charge") : ""}
+        <label for="workout-load">${inputMode === "plates" ? "Disques par côté (kg)" : `Charge utilisée (${E(bases[e.loadBasis])})`}</label>
+        <div class="weight-entry"><input id="workout-load" type="text" inputmode="decimal" autocomplete="off" data-field="load:${i}" value="${E(value)}">${e.loadBasis === "machine" || FitnessUsage.bar(e) ? "" :
           '<button type="button" class="weight-times" data-do="loadTimes" aria-label="Insérer le signe multiplication">×</button>'}</div>
         ${mixed ? '<div class="tiny muted">Plusieurs charges dans ce brouillon. Laissez vide pour conserver celles déjà saisies.</div>' : ""}</div>`;
     return `<dialog class="modal-overlay fitness-overlay" aria-labelledby="editor-heading" data-workout-editor="${i}"><div class="modal" tabindex="-1" autofocus>
-      <h3 id="editor-heading">Répétitions réellement réalisées</h3>
+      <h3 id="editor-heading">Saisie des performances</h3>
       <p><b>${E(e.name)}</b></p>
-      <div class="rep-target-callout"><span>Prescription</span><b>${e.sets.length} × ${E(e.target)}${e.perSide ? " / côté" : ""}</b></div>
-      <p data-workout-goal><b>Objectif</b> · ${e.sets.length} × ${target.reps} · ${E(loadLabel(target.load, e))}</p>
-      <p class="tiny muted">Repos entre séries · ${e.restSeconds} s<br>Repos avant l’exercice suivant · ${transition}</p>
-      ${showLast || showProposal ? `<p class="tiny muted workout-charge-references">
+      <div class="phase2-pair rep-target-callout"><span>Prescription <b>${e.sets.length} × ${E(e.target)}${e.perSide ? " / côté" : ""}</b></span>
+        <span data-workout-goal>Objectif <b>${e.sets.length} × ${target.reps} · ${E(loadLabel(target.load, edited))}</b></span></div>
+      <div class="phase2-pair phase2-recovery tiny muted"><span>Repos entre séries <b>${e.restSeconds} s</b></span><span>Avant l’exercice suivant <b>${transition}</b></span></div>
+      ${showLast || showProposal || model.indicative ? `<details class="phase2-references"><summary>Informations précédentes</summary><p class="tiny muted workout-charge-references">
         ${showLast ? `<span data-last-performance>
         ${model.source === "archive" ? "Archive" : "Dernière réalisation"}${model.date ? " · " + E(model.date) : ""}${model.code ? " · " + E(label(model.code)) : ""} · ${E(model.last.map((rep)=>rep ?? "—").join(" / "))}
-        <br>Dernière charge utilisée · ${E(model.load === null && model.source === "séance" ? "Charges variées" : loadLabel(model.load, e))}</span>` : ""}
+        <br>Dernière charge utilisée · ${E(model.load === null && model.source === "séance" ? "Charges variées" : loadLabel(model.load, edited))}</span>` : ""}
         ${showLast && showProposal ? "<br>" : ""}
-        ${showProposal ? `<span data-proposed-load>Charge proposée · ${E(loadLabel(model.proposal.load, e))}</span>` : ""}
-        </p>` : ""}
-      ${model.indicative ? '<p class="tiny muted">Charge proposée d’après un repère indicatif.</p>' : ""}
+        ${showProposal ? `<span data-proposed-load>Charge proposée · ${E(loadLabel(model.proposal.load, edited))}</span>` : ""}
+        ${model.indicative ? '<br>Charge proposée d’après un repère indicatif.' : ""}</p></details>` : ""}
       ${model.awaitingLoad ? '<p class="tiny muted">Prochain palier à déterminer.</p>' : ""}
       ${load}
-      <div class="param-grid">${e.sets.map((set, j) =>
+      <div class="phase2-series">${e.sets.map((set, j) =>
         `<div class="field"><label for="workout-reps-${j}">Série ${j + 1}</label>
           <input id="workout-reps-${j}" data-set-reps="${j}" data-field="rep:${i}:${j}" inputmode="numeric" type="number" min="0" max="999" value="${E(set.input?.rep ?? (saved ? set.reps : model.proposal.reps[j]))}"></div>`,
       ).join("")}</div>
@@ -581,19 +603,22 @@ window.runFitness = async function ({
   }
   function recordExercise(h, index) {
     const e = h.exercises[index];
+    const mode = e.inputLoadMode || e.loadMode || "total";
+    const modeChanged = mode !== (e.loadMode || "total");
+    const edited = withMode(e, mode);
     const raw = value("load:" + index);
-    const common = enteredLoad(raw, e.loadBasis);
+    const common = enteredLoad(raw, FitnessUsage.bar(e) ? (mode === "plates" ? "plates" : "bar_total") : e.loadBasis);
     const requiresLoad = e.loadBasis !== "bodyweight";
     if (requiresLoad && raw.trim() && common === null) throw Error("Indiquez une charge valide.");
     const previous = e.attempt || e.result || e.sets.some((set) => set.reps !== null);
-    const objective = e.goal || e.attempt?.objective || proposals(e, h.code).objective;
+    const objective = (!modeChanged && (e.goal || e.attempt?.objective)) || proposals(edited, h.code).objective;
     const entries = e.sets.map((set, j) => {
       const rep = value("rep:" + index + ":" + j);
       if (!rep.trim()) return null;
       const reps = Number(rep);
       if (!Number.isInteger(reps) || reps < 0 || reps > 999)
         throw Error("Saisissez entre 0 et 999 répétitions.");
-      const load = requiresLoad ? common ?? enteredLoad(String(set.input?.kg || set.load), e.loadBasis) : 0;
+      const load = requiresLoad ? common ?? (modeChanged ? null : enteredLoad(String(set.input?.kg || set.load), e.loadBasis)) : 0;
       if (load === null) throw Error("Indiquez la charge réellement utilisée.");
       return { reps, load };
     });
@@ -607,7 +632,11 @@ window.runFitness = async function ({
     });
     delete e.goal;
     delete e.result;
-    e.attempt = FitnessUsage.assess(e, objective, s.loadSteps?.[FitnessUsage.profile(e)]);
+    delete e.inputLoadMode;
+    if (mode === "plates") e.loadMode = "plates";
+    else delete e.loadMode;
+    if (FitnessUsage.bar(e)) (s.barModes ??= {})[e.id] = mode;
+    e.attempt = FitnessUsage.assess(e, objective, incrementFor(e));
     if (!previous) FitnessUsage.startTransition(h, index, now);
   }
   function transitionBanner(h, i) {
@@ -616,7 +645,7 @@ window.runFitness = async function ({
     return `<div class="card transition-card" id="exercise-transition">
       <div><b id="transition-label" role="status">Récupération</b><div class="tiny muted">Exercice suivant · ${E(h.exercises[i].name)}</div></div>
       <b id="transition-clock"></b>
-      <button class="btn gold" data-do="resumeTransition" disabled>Reprendre</button>
+      <button class="btn" data-do="resumeTransition" disabled>Reprendre</button>
     </div>`;
   }
   function showTransition() {
@@ -644,21 +673,19 @@ window.runFitness = async function ({
         transitionBanner(h, i) + activeExerciseCard(e, i, h.code, current, Boolean(transition))).join("")}</div>
       ${h.code === "LIBRE" ? chooseFree(true) : ""}
       <button class="btn session-cancel-bottom" data-do="cancel">${icon("x")} Annuler la séance</button>
-      <div class="card finish-card"><div class="finish-head"><div><div class="finish-title">${icon("flag")} Fin de séance</div>
-      <div class="tiny muted">Heure de fin</div><button class="time-edit" data-do="editTimes:end">${timeLabel(h.reportedEnd)}</button></div>
-      <div class="finish-stat workout-durations">
-        ${[["total", "Durée totale"], ["waiting", "Attente supplémentaire"], ["effective", "Durée effective"]]
-          .map(([key, title]) => `<div><span>${title}</span><b data-duration="${key}"></b></div>`).join("")}</div>
-      <div><div class="tiny serif gold" style="text-align:center;margin-bottom:3px">Bilan</div><div class="bilan">${[
-        [["Objectif atteint", "Réussi"], "Objectifs atteints"],
-        [["Objectif non atteint", "Échoué"], "Objectifs non atteints"],
+      <div class="card finish-card"><div class="phase2-finish-heading"><div class="finish-title">${icon("flag")} Fin de séance</div>
+      <div><div class="tiny muted">Heure de fin</div><button class="time-edit" data-do="editTimes:end">${timeLabel(h.reportedEnd)}</button></div></div>
+      <div class="finish-stat workout-durations"><span>Durée d’entraînement</span><b data-duration="effective"></b></div>
+      <div class="bilan">${[
+        [["Objectif atteint"], "Objectifs atteints"],
+        [["Objectif non atteint", "Référence initiale", "Recalibrage", "Partiel"], "Objectifs non atteints"],
         [["Non réalisé"], "Non réalisés"],
       ]
         .map(
           ([key, title]) =>
             `<div><b>${status.filter((x) => key.includes(x)).length}</b><span>${title}</span></div>`,
         )
-        .join("")}</div></div></div>
+        .join("")}</div>
       <button class="btn gold block save-session-btn" data-do="finish">${icon("save")} Enregistrer la séance</button></div>`;
   }
   function annualBackupReminder() {
@@ -753,7 +780,7 @@ window.runFitness = async function ({
         .map(([a,t])=>`<button class="today-complement-card" data-do="${a}"><b>${t}</b>${icon("chevron")}</button>`).join("")}</div></aside>`;
   }
   function scheduleView() {
-    if(!s.start)return card(`<p>${s.archive.history.length} séances archivées · ${s.visits.length} visites importées</p>`)+controls();
+    if(!s.start)return card(`<p>${s.archive.history.length} séances archivées · ${s.visits.length} visites importées</p>`);
     if(week()<0||week()>12)return "";
     return complementarySelector()+
       card(plan().map((c,i)=>`<p>${["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"][i]} · ${c?btn("detail:"+c,label(c)+(s.logs.some((h)=>h.week===week()&&h.code===c)?" ✓":"")):"Repos"}</p>`).join(""))+
@@ -988,6 +1015,36 @@ window.runFitness = async function ({
     render();
   }
   let previous, spokenTransitionEnd, guideDetailsOpen = false, guidePreparation = 0;
+  let warmupAudio;
+  function prepareWarmupSound() {
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      warmupAudio ??= new Audio();
+      void warmupAudio.resume().catch(() => {});
+    } catch (_) {}
+  }
+  function signalWarmupEnd() {
+    navigator.vibrate?.([180, 90, 180]);
+    if (warmupAudio?.state !== "running") return;
+    const tone = warmupAudio.createOscillator(), gain = warmupAudio.createGain();
+    const at = warmupAudio.currentTime;
+    tone.frequency.value = 740;
+    gain.gain.setValueAtTime(0.13, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.6);
+    tone.connect(gain).connect(warmupAudio.destination);
+    tone.start(at);
+    tone.stop(at + 0.6);
+  }
+  function warmupDialog(w) {
+    const running = w.since !== null;
+    return `<dialog class="modal-overlay fitness-overlay" data-warmup aria-labelledby="warmup-title"><div class="modal phase2-warmup">
+      <h3 id="warmup-title">Échauffement</h3><div id="warmup-clock" class="finish-title" role="timer"></div>
+      <p id="warmup-status" role="status">${running ? "En cours" : w.elapsed ? "En pause" : "5 minutes"}</p>
+      <div class="modal-actions">${btn(running ? "warmup:pause" : "warmup:run", running ? "Pause" : w.elapsed ? "Reprendre" : "Démarrer", true)}
+      ${btn("warmup:reset", "Réinitialiser")}</div>
+      <button type="button" class="btn ghost block" data-do="warmup:continue">${running || w.elapsed ? "Continuer la séance" : "Passer l’échauffement"}</button></div></dialog>`;
+  }
   function tick() {
     if (dayShown !== today()) {
       dayShown = today();
@@ -999,6 +1056,24 @@ window.runFitness = async function ({
       t = $("#timer");
     if (!h) return;
     const now = Date.now();
+    if (h.warmup?.endedAt === null && !committing) {
+      const remaining = FitnessUsage.warmupLimit - FitnessUsage.warmupElapsed(h.warmup, now);
+      const clock = $("#warmup-clock");
+      if (clock) clock.textContent = guideClock(Math.ceil(remaining / 1000));
+      if (remaining === 0) {
+        if (clock) {
+          $("#warmup-status").textContent = "Échauffement terminé";
+          const run = $('[data-do="warmup:run"], [data-do="warmup:pause"]');
+          if (run) run.disabled = true;
+        }
+        if (!h.warmup.notified) {
+          h.warmup.notified = true;
+          FitnessUsage.changeWarmup(h.warmup, "pause", now);
+          signalWarmupEnd();
+          save();
+        }
+      }
+    }
     const active = FitnessUsage.pending(h);
     const panel = $("#exercise-transition");
     if (panel && active && !committing) {
@@ -1172,7 +1247,7 @@ window.runFitness = async function ({
                   ? program()
                   : tab === "progress"
                     ? insights.progress()
-                    : insights.history(controls, recap);
+                    : insights.history(recap);
     document.body.classList.toggle("lock-program-home", programHome);
     app.innerHTML = `<main class="app ${programHome ? "app-program-home" : waiting ? "app-today-waiting" : ""}"><section class="screen ${screenClass}">${headerMarkup}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section>${waiting?homeExtras():""}</main>`;
     const guideCard = $(".v2418-guide-card");
@@ -1208,7 +1283,10 @@ window.runFitness = async function ({
       b.classList.toggle("on", b.dataset.tab === tab),
     );
     all("[data-open-comp]").forEach(
-      (b) => (b.dataset.do = "detail:" + b.dataset.openComp),
+      (b) => {
+        b.dataset.do = "detail:" + b.dataset.openComp;
+        b.classList.toggle("on", plan().includes(b.dataset.openComp));
+      },
     );
     all("[data-session-card]").forEach(
       (b, i) => (b.dataset.do = "detail:" + (plan()[i] || engine.plan(1)[i])),
@@ -1216,6 +1294,12 @@ window.runFitness = async function ({
     if ($("#verify-backup")) $("#verify-backup").onchange = fileCheck;
     if ($("#import"))
       $("#import").onchange = (e) => restore(e.target.files[0]).catch(report);
+    if (active && h.warmup?.endedAt === null) {
+      app.insertAdjacentHTML("beforeend", warmupDialog(h.warmup));
+      const dialog = $("dialog[data-warmup]");
+      dialog.addEventListener("cancel", (event) => event.preventDefault());
+      dialog.showModal();
+    }
   }
   function closeExercise(discard = false) {
     const index = exerciseOpen;
@@ -1223,6 +1307,7 @@ window.runFitness = async function ({
       const exercise = s.draft.exercises[index];
       exercise.sets.forEach((set) => delete set.input);
       delete exercise.goal;
+      delete exercise.inputLoadMode;
       save();
     }
     exerciseOpen = -1;
@@ -1386,7 +1471,7 @@ window.runFitness = async function ({
       if (!exercises.length) entries.push(info);
       else
         for (const e of exercises)
-          entries.push([...info, e.name, series(e), bases[e.loadBasis]]);
+          entries.push([...info, e.name, series(e), FitnessUsage.plates(e) ? "kg de disques par côté" : bases[e.loadBasis]]);
     }
     for (const d of s.visits)
       entries.push([d, "Visite Basic-Fit", "", "Visite"]);
@@ -1431,6 +1516,7 @@ window.runFitness = async function ({
         e.restSeconds = params.restSeconds;
         e.conditions = params.conditions;
       }
+      if (FitnessUsage.bar(e) && s.barModes?.[e.id] === "plates") e.loadMode = "plates";
     }
     if (h.cardio) {
       const previous = s.logs
@@ -1450,7 +1536,8 @@ window.runFitness = async function ({
         }
       }
     }
-    s.draft = { ...h, date: today(), week: week() };
+    s.draft = { ...h, date: today(), week: week(),
+      warmup: { since: null, elapsed: 0, endedAt: null, notified: false } };
     exerciseOpen = -1;
     tab = "today";
     leave();
@@ -1613,7 +1700,8 @@ window.runFitness = async function ({
       ?.exercises.find((e) => e.id === id);
     if (!exercise) return null;
     const preferences = s.settings[code + ":" + id];
-    return { exercise: live ? exercise : { ...exercise, ...preferences }, live };
+    const configured = { ...exercise, ...preferences };
+    return { exercise: live || withMode(configured, FitnessUsage.bar(configured) ? s.barModes?.[id] : undefined), live };
   }
   function openExerciseSheet(sheet, trigger) {
     const {exerciseId: id, sessionCode: code} = trigger?.dataset || {};
@@ -1639,8 +1727,9 @@ window.runFitness = async function ({
           <label class="field">Unité de charge<select data-field="sheetBasis" ${locked ? "disabled" : ""}>
             ${Object.entries(bases).map(([key, title]) =>
               `<option value="${key}" ${key === e.loadBasis ? "selected" : ""}>${E(title)}</option>`).join("")}</select></label>
+          ${FitnessUsage.bar(e) && !locked ? select("sheetMode", barModes, e.loadMode || s.barModes?.[e.id] || "total", "Mode de charge barre") : ""}
           ${field("Conditions / matériel", "sheetConditions", e.conditions, "text", locked ? "disabled" : "")}
-          ${e.loadBasis === "bodyweight" ? "" : field("Incrément matériel (kg)", "sheetStep", increment, "number")}
+          ${e.loadBasis === "bodyweight" ? "" : field(FitnessUsage.bar(e) ? "Incrément (kg dans le mode choisi)" : "Incrément matériel (kg)", "sheetStep", increment, "number")}
         </div>
         ${locked ? '<p class="tiny muted">Paramètres verrouillés après la première série enregistrée.</p>' :
           `<button class="btn gold block" style="margin-top:10px" data-do="saveSheet" data-exercise-id="${E(id)}" data-session-code="${E(code)}">Enregistrer</button>`}
@@ -1696,20 +1785,29 @@ window.runFitness = async function ({
         const loadBasis = value("sheetBasis");
         if (!Object.hasOwn(bases, loadBasis)) return;
         const preferences = { restSeconds, loadBasis, conditions: value("sheetConditions").trim() };
+        const mode = value("sheetMode") || s.barModes?.[id] || "total";
         const step = number("sheetStep");
         if (step !== null && (!Number.isFinite(step) || step <= 0))
           throw Error("Renseignez un incrément positif ou laissez le champ vide.");
-        const profile = FitnessUsage.profile({ ...data.exercise, ...preferences });
+        const configured = withMode({ ...data.exercise, ...preferences }, mode);
+        const profile = FitnessUsage.profile(configured);
         const steps = (s.loadSteps ??= {});
         if (step === null) delete steps[profile];
         else if (loadBasis !== "bodyweight") steps[profile] = step;
         if (data.live) {
-          if (data.live.loadBasis !== loadBasis) data.live.sets.forEach((set) => {
-            if (set.input) delete set.input.kg;
+          if (data.live.loadBasis !== loadBasis || FitnessUsage.plates(data.live) !== FitnessUsage.plates(configured)) data.live.sets.forEach((set) => {
+            if (set.input) {
+              delete set.input.kg;
+              if (!Object.keys(set.input).length) delete set.input;
+            }
           });
           delete data.live.goal;
           Object.assign(data.live, preferences);
+          if (FitnessUsage.plates(configured)) data.live.loadMode = "plates";
+          else delete data.live.loadMode;
+          delete data.live.inputLoadMode;
         }
+        if (FitnessUsage.bar(configured)) (s.barModes ??= {})[id] = mode;
         s.settings[code + ":" + id] = preferences;
         await save();
         applyOverlay(dialog);
@@ -1757,6 +1855,47 @@ window.runFitness = async function ({
         insights.change("record", i);
         render();
         return;
+      case "correctBarLoad": {
+        const row = s.logs.find((entry) => entry.sessionId === i);
+        const e = row?.exercises[j];
+        if (!FitnessUsage.bar(e) || !e.sets.some((set) => set.reps !== null)) return;
+        const mode = e.loadMode || "total";
+        const loads = e.sets.filter((set) => set.reps !== null);
+        openOverlay("correctBarLoad", `<div class="modal"><h3>Corriger la charge</h3>
+          <p>${E(e.name)} · ${E(row.date)}</p><p>${E(series(e))}</p>
+          ${select("correctBarMode", barModes, mode, "Mode de charge")}
+          ${field("Charge utilisée dans le mode choisi (kg)", "correctBarWeight", FitnessUsage.uniformLoad(loads), "text", 'inputmode="decimal"')}
+          <div class="modal-actions">${btn("close", "Annuler")}${btn(`saveBarLoad:${i}:${j}`, "Enregistrer la correction", true)}</div></div>`);
+        return;
+      }
+      case "saveBarLoad": {
+        const row = s.logs.find((entry) => entry.sessionId === i);
+        const previous = row?.exercises[j];
+        const mode = value("correctBarMode");
+        if (!FitnessUsage.bar(previous) || !Object.hasOwn(barModes, mode)) return;
+        const load = enteredLoad(value("correctBarWeight"), mode === "plates" ? "plates" : "bar_total");
+        if (load === null) throw Error("Indiquez la charge réellement utilisée dans le mode choisi.");
+        const corrected = withMode(previous, mode);
+        corrected.sets = previous.sets.map((set) => set.reps === null ? set : { ...set, load });
+        const priorRows = observations().filter((o) => o.finishedAt < row.finishedAt);
+        const objective = mode === (previous.loadMode || "total") && previous.attempt ?
+          previous.attempt.objective : proposals(corrected, row.code, priorRows).objective;
+        delete corrected.result;
+        corrected.attempt = FitnessUsage.assess(corrected, objective, incrementFor(corrected));
+        const update = { ...s, logs: s.logs.map((h) => h === row ? { ...h,
+          exercises: h.exercises.map((e) => e === previous ? corrected : e) } : h) };
+        verifyCycle(update);
+        committing = true;
+        try {
+          await store.save(update, true);
+          s = update;
+          await sync();
+        } finally {
+          committing = false;
+        }
+        applyOverlay($('dialog[data-overlay="correctBarLoad"]'));
+        return;
+      }
       case "snoozeBackup":
         localStorage.setItem("fitness-2027-backup-snooze", String(Date.now()));
         render();
@@ -1899,6 +2038,7 @@ window.runFitness = async function ({
         delete e.result;
         delete e.goal;
         delete e.attempt;
+        delete e.inputLoadMode;
         e.sets = e.sets.map(() => ({ reps: null, load: null }));
         if (!skipped) e.sets.forEach((_, j) => S.skip(h, +i, j));
         const active = FitnessUsage.pending(h);
@@ -1982,12 +2122,20 @@ window.runFitness = async function ({
       case "addFree": {
         const id = value("freeExercise");
         if (h.code !== "LIBRE" || h.exercises.some((e) => e.id === id)) return;
-        h.exercises.push(engine.freeDraft(id).exercises[0]);
+        const row = engine.freeDraft(id).exercises[0];
+        if (FitnessUsage.bar(row) && s.barModes?.[id] === "plates") row.loadMode = "plates";
+        h.exercises.push(row);
         break;
       }
       case "begin":
         if (canStart(i)) openSleep({ code: i, freeId: i === "LIBRE" ? value("freeExercise") : undefined });
         return;
+      case "warmup":
+        if (h?.warmup?.endedAt !== null || !["run", "pause", "reset", "continue"].includes(i)) return;
+        if (i === "run") prepareWarmupSound();
+        if (i === "reset") h.warmup.notified = false;
+        FitnessUsage.changeWarmup(h.warmup, i, Date.now());
+        break;
       case "cancel":
         if (hasWork(h) || h.reportedStart || h.reportedEnd ||
             h.exercises.some((e) => e.sets.some((set) => set.input))) {
@@ -2003,7 +2151,7 @@ window.runFitness = async function ({
         s.draft = null;
         break;
       case "finish": {
-        if (h.exercises.some((e) => e.sets.some((set) => set.input)))
+        if (h.exercises.some((e) => e.inputLoadMode || e.sets.some((set) => set.input)))
           throw Error("Validez les séries en cours avant de terminer.");
         if (!hasWork(h)) throw Error("Aucun exercice enregistré");
         const missing = h.exercises.filter((e) => !exerciseStatus(e)).length;
@@ -2100,6 +2248,7 @@ window.runFitness = async function ({
       "savePlan",
       "deletePlan",
       "recordExercise",
+      "warmup",
       "exercise",
       "skipExercise",
       "cancel",
@@ -2301,6 +2450,16 @@ window.runFitness = async function ({
       if (!sleepStart && Fit.date(el.value) && el.value <= today()) dialog.innerHTML = sleepForm(el.value, false);
       return;
     }
+    if (k === "correctBarMode") {
+      $('[data-field="correctBarWeight"]').value = "";
+      return;
+    }
+    if (k === "sheetMode") {
+      const owner = $('[data-do="saveSheet"]');
+      const exercise = owner && sheetExercise(owner.dataset.exerciseId, owner.dataset.sessionCode)?.exercise;
+      if (exercise) $('[data-field="sheetStep"]').value = incrementFor(withMode(exercise, el.value)) ?? "";
+      return;
+    }
     if (el.dataset.insightDate) {
       const before = navState();
       if (el.type !== "date" || Fit.date(el.value))
@@ -2314,6 +2473,17 @@ window.runFitness = async function ({
       h = s.draft,
       g = h.guides?.[guide];
     try {
+      if (kind === "loadMode" && FitnessUsage.bar(h.exercises[i]) && Object.hasOwn(barModes, el.value)) {
+        const exercise = h.exercises[i];
+        exercise.inputLoadMode = el.value;
+        for (const set of exercise.sets) if (set.input) {
+          delete set.input.kg;
+          if (!Object.keys(set.input).length) delete set.input;
+        }
+        save();
+        render();
+        return;
+      }
       if (kind === "guideVoice") setVoice(el.checked, g);
       else if (kind === "global") h.global = el.value;
       else if (kind === "step") g.steps[i].n = integer(+el.value);
@@ -2348,7 +2518,7 @@ window.runFitness = async function ({
   }
   if (s.draft?.exercises?.length) {
     exerciseOpen = s.draft.exercises.findIndex((e) =>
-      e.sets.some((set) => set.input),
+      e.inputLoadMode || e.sets.some((set) => set.input),
     );
   }
   if (s.draft?.guides)

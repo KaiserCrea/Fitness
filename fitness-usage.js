@@ -9,7 +9,12 @@ const FitnessUsage = (() => {
     (Number.isFinite(value) && (e.loadBasis === "bodyweight" ? value === 0 : value > 0));
   const uniformLoad = (sets) =>
     sets.length && sets.every((set) => set.load === sets[0].load) ? sets[0].load : null;
-  const profile = (e) => JSON.stringify([e.id, e.loadBasis, e.conditions || ""]);
+  const barIds = new Set(["ex-rowing-barre", "ex-curl-biceps-a-la-barre-ez",
+    "ex-curl-biceps-au-pupitre-avec-barre-ez", "ex-magic-triceps-a-la-barre-ez",
+    "ex-barre-au-front-front-extension", "ex-spider-curl-a-la-barre-ez", "ex-souleve-de-terre-roumain"]);
+  const bar = (e) => e?.loadBasis === "total" && barIds.has(e.id);
+  const plates = (e) => bar(e) && e.loadMode === "plates";
+  const profile = (e) => JSON.stringify([e.id, e.loadBasis, e.conditions || "", ...(plates(e) ? ["plates"] : [])]);
   const protocol = (e) => JSON.stringify([profile(e), e.target, e.restSeconds, e.perSide, e.sets.length]);
   const allRecorded = (e) => e.sets.every((set) => !set.skipped && repsPresent(set.reps));
 
@@ -25,16 +30,18 @@ const FitnessUsage = (() => {
 
   function seed(e, rows, historical, increment) {
     const occurred = rows.filter((row) => row.id === e.id && row.loadBasis === e.loadBasis &&
-      row.perSide === e.perSide && row.conditions === e.conditions &&
+      row.perSide === e.perSide && row.conditions === e.conditions && plates(row) === plates(e) &&
       row.sets.some((set) => !set.skipped && repsPresent(set.reps)))
       .sort((a, b) => a.finishedAt - b.finishedAt);
     const matches = occurred.filter((row) => protocol(row) === protocol(e));
     const latest = matches.at(-1), lastActual = occurred.at(-1);
-    const established = matches.findLast((row) => row.attempt?.next);
-    let planned = established?.attempt.next;
+    const established = matches.findLast((row) => row.attempt?.next ||
+      (allRecorded(row) && uniformLoad(row.sets) !== null && row.sets.every((set) => set.reps >= maximum(row))));
+    const attempt = established && currentAttempt(established, increment);
+    let planned = attempt?.next;
     if (planned?.awaitingLoad && increment > 0)
-      planned = assess(established, established.attempt.objective, increment).next;
-    else if (planned && ["non_atteint", "partiel"].includes(established.attempt.status))
+      planned = assess(established, attempt.objective, increment).next;
+    else if (planned && ["non_atteint", "partiel"].includes(attempt.status))
       planned = heldObjective(established, planned.objective, planned.reps);
     const source = lastActual ? "séance" : historical?.date ? "archive" : historical?.kg ? "repère" : "";
     const measuredLoad = (row) => uniformLoad(row.sets.filter((set) => repsPresent(set.reps)));
@@ -75,27 +82,34 @@ const FitnessUsage = (() => {
       objective: goal, reps: values, load: weight, awaitingLoad,
     });
     const targetValues = (goal) => e.sets.map(() => goal);
-    const result = (status, proposal) => ({ objective, status, next: proposal });
+    const result = (status, proposal, reference) => ({ objective, status, next: proposal, rule: 2,
+      ...(reference ? { reference } : {}) });
     if (!allRecorded(e) || load === null)
       return result("partiel", heldObjective(e, objective, recorded));
-    if (objective.load === null || load > objective.load) {
-      const goal = { load, reps: minimum(e) };
-      return result(objective.load === null ? "initiale" : "recalibrage", next(goal, recorded));
-    }
+    const reference = objective.load === null ? "initiale" : load > objective.load ? "recalibrage" : null;
     const lowest = Math.min(...recorded);
-    if (load !== objective.load || lowest < objective.reps)
+    if (!reference && (load !== objective.load || lowest < objective.reps))
       return result("non_atteint", heldObjective(e, objective, recorded));
-    if (lowest >= maximum(e) && e.loadBasis !== "bodyweight") {
+    if (lowest >= maximum(e)) {
+      if (e.loadBasis === "bodyweight")
+        return result("atteint", next({ load, reps: maximum(e) }, targetValues(maximum(e))), reference);
       const higher = Number.isFinite(increment) && increment > 0
         ? Math.round((load + increment) * 1000) / 1000 : null;
       if (higher > load) {
         const goal = { load: higher, reps: minimum(e) };
-        return result("atteint", next(goal, targetValues(goal.reps)));
+        return result("atteint", next(goal, targetValues(goal.reps)), reference);
       }
-      return result("atteint", next({load, reps: maximum(e)}, recorded, load, true));
+      return result("atteint", next({load, reps: maximum(e)}, targetValues(maximum(e)), load, true), reference);
     }
+    if (reference) return result(reference, next({ load, reps: minimum(e) }, recorded), reference);
     const goal = { load, reps: Math.min(maximum(e), lowest + 1) };
-    return result("atteint", next(goal, targetValues(goal.reps)));
+    return result("non_atteint", next(goal, targetValues(goal.reps)));
+  }
+
+  function currentAttempt(e, increment) {
+    if (e.attempt?.rule === 2) return e.attempt;
+    if (!e.sets.some((set) => !set.skipped && repsPresent(set.reps))) return null;
+    return assess(e, e.attempt?.objective || { load: null, reps: minimum(e) }, increment);
   }
 
   function analysisRows(rows) {
@@ -112,7 +126,7 @@ const FitnessUsage = (() => {
         if (!engine.comparable(row, row) || uniformLoad(row.sets) === null)
           return { row, badges, trend: "Données insuffisantes" };
         const atLeastMinimum = row.sets.every((set) => set.reps >= minimum(row));
-        if (row.attempt?.status === "atteint") badges.push("Objectif atteint");
+        if (currentAttempt(row)?.status === "atteint") badges.push("Objectif atteint");
         if (previous.length) {
           const last = previous.at(-1);
           const comparison = engine.compare(row, last);
@@ -197,6 +211,26 @@ const FitnessUsage = (() => {
       sum + (item.completedAt === null ? 0 : item.completedAt - item.startedAt - item.seconds * 1000), 0);
   }
 
+  const warmupLimit = 300000;
+  function warmupElapsed(warmup, now) {
+    return Math.min(warmupLimit, warmup.elapsed +
+      (warmup.since === null ? 0 : Math.max(0, now - warmup.since)));
+  }
+
+  function changeWarmup(warmup, action, now) {
+    const elapsed = warmupElapsed(warmup, now);
+    if (warmup.endedAt !== null) return;
+    if (action === "run" && warmup.since === null && elapsed < warmupLimit) warmup.since = now;
+    if (action === "pause" || action === "reset" || action === "continue") {
+      warmup.elapsed = action === "reset" ? 0 : elapsed;
+      warmup.since = null;
+      if (action === "continue") warmup.endedAt = now;
+    }
+  }
+
+  const warmupExcluded = (h, end) => h.warmup ?
+    Math.max(0, (h.warmup.endedAt ?? end) - h.startedAt - warmupElapsed(h.warmup, end)) : 0;
+
   function durations(h, end = h.finishedAt) {
     const timestamp = (time, fallback) => {
       if (!time) return fallback;
@@ -208,9 +242,10 @@ const FitnessUsage = (() => {
     const stop = timestamp(h.reportedEnd, end);
     const waiting = measuredWaiting(h);
     const total = stop - start;
-    if (!Number.isFinite(total) || waiting < 0 || total < waiting || stop < start)
+    const excluded = warmupExcluded(h, end);
+    if (!Number.isFinite(total) || waiting < 0 || total < waiting + excluded || stop < start)
       throw Error("Horaires incompatibles avec l’attente mesurée. Corrigez le début et la fin.");
-    return { total, waiting, effective: total - waiting };
+    return { total, waiting, effective: total - waiting - excluded };
   }
 
   function durationLabel(milliseconds) {
@@ -254,7 +289,8 @@ const FitnessUsage = (() => {
     });
   }
 
-  return { qualities, minimum, maximum, uniformLoad, profile, protocol, allRecorded,
-    seed, assess, analysisRows, transitionSeconds, pending, remainingExercise, selectNext, redirect, startTransition,
-    countdown, resume, durations, durationLabel, measuredWaiting, validAttempt, validTransitions };
+  return { qualities, minimum, maximum, uniformLoad, profile, protocol, allRecorded, bar, plates,
+    seed, assess, currentAttempt, analysisRows, transitionSeconds, pending, remainingExercise, selectNext, redirect, startTransition,
+    countdown, resume, durations, durationLabel, measuredWaiting, validAttempt, validTransitions,
+    warmupLimit, warmupElapsed, changeWarmup, warmupExcluded };
 })();

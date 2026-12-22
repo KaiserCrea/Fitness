@@ -150,10 +150,19 @@ function verifyCycle(s) {
     )
       fail();
     if (h.transitions !== undefined && !FitnessUsage.validTransitions(h)) fail();
+    if (h.warmup !== undefined) {
+      const w = h.warmup;
+      if (!w || !Number.isInteger(w.elapsed) || w.elapsed < 0 || w.elapsed > FitnessUsage.warmupLimit ||
+          typeof w.notified !== "boolean" ||
+          (w.since !== null && (!Number.isInteger(w.since) || w.since < h.startedAt)) ||
+          (w.endedAt === null ? h !== s.draft : w.since !== null || !Number.isInteger(w.endedAt) ||
+            w.endedAt - h.startedAt < w.elapsed || (h.finishedAt !== undefined && w.endedAt > h.finishedAt))) fail();
+    }
     if (h.durations !== undefined) {
       const { total, waiting, effective } = h.durations ?? {};
       if (h === s.draft || ![total, waiting, effective].every((n) => Number.isInteger(n) && n >= 0) ||
-          total !== waiting + effective || waiting !== FitnessUsage.measuredWaiting(h)) fail();
+          total !== waiting + effective + FitnessUsage.warmupExcluded(h, h.finishedAt) ||
+          waiting !== FitnessUsage.measuredWaiting(h)) fail();
     }
     for (const k of ["reportedStart", "reportedEnd"])
       if (
@@ -309,6 +318,9 @@ function verifyCycle(s) {
         )
           fail();
         if (e.attempt !== undefined && !FitnessUsage.validAttempt(e.attempt, e)) fail();
+        if (e.loadMode !== undefined && (!FitnessUsage.bar(e) || e.loadMode !== "plates")) fail();
+        if (e.inputLoadMode !== undefined && (h !== s.draft || !FitnessUsage.bar(e) ||
+            !["total", "plates"].includes(e.inputLoadMode))) fail();
         for (const x of e.sets)
           if (
             !x ||
@@ -327,6 +339,9 @@ function verifyCycle(s) {
   if (s.loadSteps !== undefined && (!s.loadSteps || typeof s.loadSteps !== "object" ||
     Array.isArray(s.loadSteps) || Object.values(s.loadSteps).some((v) =>
       !Number.isFinite(v) || v <= 0))) fail();
+  if (s.barModes !== undefined && (!s.barModes || typeof s.barModes !== "object" || Array.isArray(s.barModes) ||
+    Object.entries(s.barModes).some(([id, mode]) => !FitnessUsage.bar({ id, loadBasis: "total" }) ||
+      !["total", "plates"].includes(mode)))) fail();
   if (s.sleep !== undefined && (!s.sleep || typeof s.sleep !== "object" ||
     Array.isArray(s.sleep) || Object.entries(s.sleep).some(([date, night]) =>
       !Fit.date(date) || !night ||

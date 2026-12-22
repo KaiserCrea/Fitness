@@ -235,8 +235,11 @@ const FitnessInsights = (() => {
     progressRows,
     proposals,
     loadLabel,
+    nextObjective,
+    referenceLabel,
     today,
   }) {
+    const unitFor = (e) => FitnessUsage.plates(e) ? "kg de disques par côté" : bases[e.loadBasis];
     const ui = {
       pview: "overview",
       pp: "all",
@@ -379,9 +382,6 @@ const FitnessInsights = (() => {
       const distr=labels.map((name)=>({name,pct:exercises.length?100*exercises.filter((e)=>legacyGroup(e)===name).length/exercises.length:0}));
       const scoped = progressRows().filter(isComplete)
         .filter((o) => buckets.some((r) => inRange(o.date, r)));
-      const activity = new Set([...archiveRows().map((row) => row.date), ...data().visits,
-        ...data().logs.map((row) => row.date)]);
-      const attendance = weeklyObjective(activity, buckets, today());
       const stage=Fit.week(data().start,today(),data().calendar);
       const cycle=stage<0?"En attente d’activation":stage>12?"Cycle terminé":"Cycle G - Semaine "+stage;
       const minutes=Math.round(Fit.sum(current.map((h)=>duration(h)||0)));
@@ -399,7 +399,7 @@ const FitnessInsights = (() => {
           [exercises.length, "Exercices<br>effectués", "chart"],
           [
             Math.floor(minutes/60)+"h "+String(minutes%60).padStart(2,"0"),
-            "Temps total",
+            "Durée d’entraînement",
             "clock",
           ],
           [
@@ -421,8 +421,7 @@ const FitnessInsights = (() => {
         `<div class="overview-section-head duration-heading"><h2>Évolution du temps d’entraînement</h2><span>${ui.op==="week"?"Semaine "+isoWeekInfo(anchor).week+" / "+isoWeekInfo(isoWeekInfo(anchor).year+"-12-28").week:ui.op==="month"?"Par semaine · mois sélectionné":"Par mois · année sélectionnée"}</span></div>`+
         `<div class="overview-panel duration-panel">${overviewDurationBars(trainingDurationSeries(ui.op,anchor),ui.op==="week"?anchor:"")}</div>`+
         '<div class="overview-section-head"><h2>Répartition par groupe musculaire</h2></div>' +
-        `<div class="overview-panel">${overviewDonut(distr, exercises.length)}</div>` +
-        compactStats([[attendance.percent === null ? "—" : attendance.percent + " %", "Atteinte de l’objectif hebdomadaire"]])
+        `<div class="overview-panel">${overviewDonut(distr, exercises.length)}</div>`
       );
     }
     function isoWeekInfo(value) {
@@ -601,12 +600,12 @@ function overviewDurationBars(series,selectedAnchor=''){
           ? `<div class="field"><label>Protocole<select data-insight-date="protocol"><option value="">Dernier protocole</option>${samples
               .map(
                 (o) =>
-                  `<option value="${esc(o.sessionId)}" ${o.sessionId === ui.protocol ? "selected" : ""}>${esc([bases[o.loadBasis], o.target, `${o.restSeconds} s`, o.conditions, formatDate(o.date)].filter(Boolean).join(" · "))}</option>`,
+                  `<option value="${esc(o.sessionId)}" ${o.sessionId === ui.protocol ? "selected" : ""}>${esc([unitFor(o), o.target, `${o.restSeconds} s`, o.conditions, formatDate(o.date)].filter(Boolean).join(" · "))}</option>`,
               )
               .join("")}</select></label></div>`
           : "") +
         (last
-          ? `<p class="tiny muted">Unité pour ce protocole · ${esc(bases[last.loadBasis])}</p>`
+          ? `<p class="tiny muted">Unité pour ce protocole · ${esc(unitFor(last))}</p>`
           : "") +
         body +
         bySession
@@ -1013,7 +1012,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         ${annual ? `<h3>${y}</h3>` : `<button type="button" class="calendar-month-title" data-do="${set("cal", "year")}" aria-label="Afficher le calendrier annuel ${y}">${d.toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" })}</button>`}
         <button data-do="${set("cs", 1)}" aria-label="Période suivante du calendrier">›</button></div>${grid}</section>`;
     }
-    function history(controls, recap) {
+    function history(recap) {
       const anchor = ui.ha || today(),
         rows = [...archiveRows(), ...data().logs],
         visits = data().visits;
@@ -1029,10 +1028,9 @@ function overviewDurationBars(series,selectedAnchor=''){
         return (
           button(set("record", ""), "Retour à l’historique") +
           card(
-            `<h2>${esc(record.freeName || label(record.code))}</h2><p>${formatDate(record.date)} · ${duration(record) ? formatMinutes(duration(record)) : "Durée non renseignée"}</p>` +
-              (record.durations ? `<div class="metrics saved-durations">${[["total", "Durée totale"],
-                ["waiting", "Attente supplémentaire"], ["effective", "Durée effective"]]
-                .map(([key, caption]) => `<div class="metric"><b>${FitnessUsage.durationLabel(record.durations[key])}</b><span>${caption}</span></div>`).join("")}</div>` : "") +
+            `<h2>${esc(record.freeName || label(record.code))}</h2><p>${formatDate(record.date)}</p>` +
+              `<p>Durée d’entraînement · ${record.durations ? FitnessUsage.durationLabel(record.durations.effective) :
+                duration(record) === null ? "—" : formatMinutes(duration(record))}</p>` +
               record.exercises.map((e, i) => {
                 const state = exerciseStatus(e);
                 const skipped = state === "Non réalisé";
@@ -1041,7 +1039,10 @@ function overviewDurationBars(series,selectedAnchor=''){
                   <span class="gold">${String(i + 1).padStart(2, "0")}</span> <b>${esc(e.name)}</b>
                   <span class="history-exercise-status">${esc(status)}</span>
                   ${skipped || !series(e) ? "" :
-                    `<p>${esc(series(e))}</p><small>${esc(bases[e.loadBasis])} · ${e.restSeconds} s${e.conditions ? " · " + esc(e.conditions) : ""}</small>`}
+                    `<p>${esc(series(e))}</p><small>${e.restSeconds} s${e.conditions ? " · " + esc(e.conditions) : ""}</small>
+                    ${referenceLabel(e) && state === "Objectif atteint" ? `<p>${esc(referenceLabel(e))}</p>` : ""}
+                    ${nextObjective(e) ? `<p class="tiny muted">Prochain objectif · ${esc(nextObjective(e))}</p>` : ""}
+                    ${FitnessUsage.bar(e) ? button(`correctBarLoad:${record.sessionId}:${i}`, "Corriger la charge") : ""}`}
                   </div>`;
               }).join("") +
               (record.cardio ? recap(record) : ""),
@@ -1091,7 +1092,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         periodNav("ha",ui.hp,anchor)+
         `<div class="history-grid">
           <div><b>${selected.length}</b><span>Séances Fitness</span></div>
-          <div><b>${formatMinutes(Fit.sum(known))}</b><span>Durée totale connue</span></div>
+          <div><b>${formatMinutes(Fit.sum(known))}</b><span>Durée d’entraînement</span></div>
           <div><b>${avg===null?"—":formatMinutes(avg)}</b><span>Durée moyenne / séance</span></div>
           <div data-weekly-objective><b>${objective.percent===null?"—":objective.percent+" %"}</b><span>Atteinte de l’objectif hebdomadaire</span></div>
           <div><b>${completedGoals}</b><span>Semaines avec objectif atteint</span></div>
@@ -1101,7 +1102,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         card(
           "<h2>Graphique d’activité</h2>" +
             tabs(
-              { count: "Séances", visits: "Visites", duration: "Durée" },
+              { count: "Séances", visits: "Visites", duration: "Durée d’entraînement" },
               "hm",
               "filter-row",
             ) +
@@ -1127,8 +1128,7 @@ function overviewDurationBars(series,selectedAnchor=''){
               `<h3>${yr} · ${a.days} jours</h3>${a.sessions} séances Fitness · ${a.visits} visites Basic-Fit`,
             );
           })
-          .join("")}</div>` +
-        controls();
+          .join("")}</div>`;
     }
     return {
       change,

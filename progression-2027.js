@@ -37,6 +37,7 @@
         "target",
         "conditions",
       ].every((k) => a[k] === b[k]) &&
+      (a.loadMode || "total") === (b.loadMode || "total") &&
       a.sets.length === b.sets.length
     );
   }

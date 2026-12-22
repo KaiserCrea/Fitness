@@ -652,7 +652,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v80"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v81"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -818,7 +818,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v80"></script>'
+          ? '<script src="./app.js?v=2027-v81"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -859,7 +859,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v80"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v81"));
   },
 );
 
@@ -1294,4 +1294,61 @@ test("V80 : changer de famille après un retour en arrière et ne déduire qu’
   assert.equal(U.resume(reopened, 120000), null);
   assert(U.validTransitions(reopened));
   assert.deepEqual(U.durations(reopened, 200000), { total: 200000, waiting: 4000, effective: 196000 });
+});
+
+test("Phase 2 : seuls deux exercices de la G2.1 du 22 décembre atteignent le plafond", () => {
+  const U = FitnessUsage;
+  const reported = [[12,12,11,10], [10,10,10], [12,12,12], [15,12,11],
+    [10,8,8,8], [15,15,15], [12,10,10], [20,20,18]];
+  const rows = E.createDraft("G2A").exercises.map((exercise, index) => {
+    const load = exercise.loadBasis === "bodyweight" ? 0 : 30;
+    return { ...exercise, sets: reported[index].map((reps) => ({ load, reps })) };
+  });
+  const results = rows.map((row) => U.assess(row, { load: row.sets[0].load, reps: U.minimum(row) }, 2));
+  assert.deepEqual(results.flatMap((item,i) => item.status === "atteint" ? [i] : []), [2,5]);
+  const first = U.assess(rows[2], { load: null, reps: U.minimum(rows[2]) });
+  assert.equal(first.reference, "initiale");
+  assert.equal(first.status, "atteint");
+  assert.equal(first.next.awaitingLoad, true);
+  assert.equal(U.assess(rows[0], { load: 31, reps: 8 }, 2).next.load, 31);
+  const legacy = { ...rows[0], attempt: { ...results[0], status: "atteint" } };
+  delete legacy.attempt.rule;
+  const snapshot = structuredClone(legacy);
+  assert.equal(U.currentAttempt(legacy).status, "non_atteint");
+  assert.deepEqual(legacy, snapshot);
+  const firstMax = { ...rows[2], finishedAt: 1 };
+  firstMax.attempt = U.assess(firstMax, { load: 30, reps: U.maximum(firstMax) }, 2);
+  for (let i=0; i<3; i++) assert.equal(U.seed(rows[2], [firstMax], null, 2).objective.load, 32);
+});
+
+test("Phase 2 : disques par côté distincts du total dans les profils et les comparaisons", () => {
+  const U = FitnessUsage;
+  const exercise = E.createDraft("G2A").exercises[1];
+  const previous = { ...exercise, programId:"2027", exerciseId:exercise.id, sessionId:"ancien",
+    finishedAt:1000, sets:exercise.sets.map(() => ({ load:27.5, reps:10 })) };
+  const side = { ...previous, sessionId:"nouveau", finishedAt:2000, loadMode:"plates" };
+  assert.equal(U.bar(previous), true);
+  assert.equal(U.bar(E.createDraft("G2A").exercises[3]), false);
+  assert.notEqual(U.profile(previous), U.profile(side));
+  assert.equal(P.compare(previous, side), "incomparable");
+  assert.equal(U.seed(side,[previous],null,2).objective.load, null);
+  const mastered = { ...side, sets:side.sets.map((set) => ({ ...set, reps:U.maximum(side) })) };
+  assert.equal(U.assess(mastered, {load:27.5,reps:U.maximum(side)}, 1.25).next.load, 28.75);
+  assert.equal(U.assess(mastered, {load:27.5,reps:U.maximum(side)}).next.awaitingLoad, true);
+});
+
+test("Phase 2 : échauffement suspendu, verrouillage, remise à zéro et durée effective", () => {
+  const U = FitnessUsage;
+  const warmup = { elapsed:0, since:null, endedAt:null, notified:false };
+  U.changeWarmup(warmup, "run", 30000);
+  U.changeWarmup(warmup, "pause", 90000);
+  assert.equal(U.warmupElapsed(warmup, 135000), 60000);
+  U.changeWarmup(warmup, "reset", 140000);
+  assert.equal(U.warmupElapsed(warmup, 160000), 0);
+  U.changeWarmup(warmup, "run", 180000);
+  assert.equal(U.warmupElapsed(JSON.parse(JSON.stringify(warmup)), 500000), 300000);
+  U.changeWarmup(warmup, "continue", 510000);
+  const session = { startedAt:0, finishedAt:1110000, warmup,
+    transitions:[{ startedAt:600000, seconds:90, completedAt:710000 }] };
+  assert.deepEqual(U.durations(session), { total:1110000, waiting:20000, effective:880000 });
 });

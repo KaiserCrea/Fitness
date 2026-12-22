@@ -97,15 +97,73 @@ dialog.fitness-overlay::backdrop {
   scroll-margin: 8px 0 calc(var(--nav-h) + var(--safe-bottom) + 8px);
 }
 .transition-card button { padding: 8px; }
+.transition-card button:disabled {
+  color: #b8b2a7;
+  background: #282826;
+  border-color: #494641;
+  opacity: 1;
+  box-shadow: none;
+}
+.transition-card.is-waiting button:not(:disabled) {
+  color: #171208;
+  background: linear-gradient(180deg, #ffe18d, #e5b34a);
+  border-color: #ffe298;
+  box-shadow: 0 0 10px #e8b94d35;
+}
 .transition-card.is-waiting #transition-clock { color: #f2cf72; }
 .transition-card #transition-clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.finish-card .workout-durations { display: grid; gap: 4px; }
-.workout-durations div { display: grid; }
-.workout-durations b, .saved-durations .metric b { font-size: clamp(16px, 4.7vw, 22px); }
+.phase2-finish-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.phase2-finish-heading > :last-child { text-align: right; }
+.finish-card .workout-durations { display: grid; gap: 4px; margin: 12px 0; }
+.finish-card .workout-durations span { font-size: inherit; }
+.finish-card .bilan { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.phase2-warmup { text-align: center; }
+.phase2-warmup #warmup-clock { font-size: 40px; font-variant-numeric: tabular-nums; }
+.phase2-warmup > .block { margin-top: 8px; }
 
-@media (max-width: 360px) {
-  .finish-card .finish-head { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .finish-card .finish-head > :last-child { grid-column: 1 / -1; }
+.phase2-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.phase2-pair b { display: block; }
+.phase2-recovery { margin: 8px 0; }
+.phase2-references { padding: 3px 0; }
+.phase2-references summary { cursor: pointer; color: var(--gold); }
+.phase2-series { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.phase2-series label { margin-bottom: 4px; }
+.phase2-series input { padding-inline: 5px; text-align: center; }
+.phase2-series .field { min-width: 0; }
+@media (max-width: 340px) {
+  .phase2-series { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.program-home :is(.program-grid, .complement-grid) .program-card .variant-row {
+  display: flex;
+  justify-content: center !important;
+  align-items: center;
+  inset-inline: 8px !important;
+  bottom: 8px !important;
+  gap: clamp(3px, 1vw, 7px) !important;
+}
+.program-home :is(.program-grid, .complement-grid) .program-card .variant-row button {
+  flex: 0 1 36px !important;
+  min-width: 0;
+  width: 36px !important;
+  height: 32px !important;
+  padding: 0 !important;
+  font-size: clamp(9px, 2.5vw, 12px) !important;
+}
+.program-home :is(.program-grid, .complement-grid) .program-card .variant-row button.on {
+  background: #2a2519 !important;
+  border: 1px solid #b29456 !important;
+  color: #f3d581 !important;
+  box-shadow: none !important;
 }
 
 .analysis-badges {

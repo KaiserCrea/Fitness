@@ -210,6 +210,8 @@ const Sync = (() => {
         if (!a.length) continue;
         sets_total += a.length;
         sets_by_muscle[e.muscle] = (sets_by_muscle[e.muscle] || 0) + a.length;
+        // Sync V1 has no plate-only load basis. Do not send it as a total bar load.
+        if (e.loadMode === "plates") continue;
         tonnage_kg += Fit.sum(
           a.map(
             (x) =>
