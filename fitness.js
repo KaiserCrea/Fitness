@@ -88,12 +88,15 @@ window.runFitness = async function ({
     engine.plan(Math.max(0, Math.min(12, s.start ? week() : 1)));
   const completedOn = (code, date = today()) =>
     s.logs.findLast((entry) => entry.code === code && entry.date === date);
+  const sunday = () => engine.isSunday(today());
+  const completedThisWeek = (code) => s.logs.some((entry) => entry.code === code && entry.week === week());
   const canStart = (code) =>
     !s.draft &&
     s.start &&
     week() >= 0 &&
     week() <= 12 &&
-    (code === "LIBRE" || (plan().includes(code) && !completedOn(code)));
+    (code === "LIBRE" || (engine.allowedSessions(week(), today()).includes(code) &&
+      !completedOn(code) && !(sunday() && code.startsWith("G") && completedThisWeek(code))));
   const label = (x) =>
     x
       ?.replace(/^LIBRE$/, "Séance libre")
@@ -228,13 +231,8 @@ window.runFitness = async function ({
     date: h.date,
     code: h.code,
   });
-  const complete = (e) => e.sets.every((x) => x.reps !== null);
   const observations = () =>
     s.logs.flatMap((h) => h.exercises.map((e) => obs(h, e)));
-  const prior = () =>
-    observations()
-      .filter(complete)
-      .sort((a, b) => a.finishedAt - b.finishedAt);
   const badgeText = (a) =>
     [a.badge, a.trend, a.advice]
       .map((k) => words[k])
@@ -351,14 +349,12 @@ window.runFitness = async function ({
       return (
         tabs +
         '<h2 class="section-title">Paramètres</h2>' +
-        controls() +
+        controls() + annualBackupReminder() +
         card(
           "<h3>Cycle G</h3><p>Cycle de 12 semaines · alternance des variantes 1 et 2.</p>" +
             (s.start
               ? `<p>Départ le ${E(s.start)}.</p>`
               : btn("tabToday", "Choisir le lundi de départ")) +
-            btn("check", "Sommeil") +
-            (s.start ? btn("free", "Séance libre") : "") +
             btn(
               "voice",
               voice
@@ -370,8 +366,10 @@ window.runFitness = async function ({
       );
     return (
       tabs +
-      `<div class="program-home"><div class="row-between"><h2 class="section-title">Cycle principal G</h2><span class="tiny muted cycle-order">G1 → G2 → G3 ${icon("rotate")}</span></div>
-      <div class="program-grid">${[1, 2, 3]
+      `<div class="program-home phase3-program">
+      <div class="card cycle-info"><div><span>Semaine actuelle</span><b>${s.start ? Math.max(0, Math.min(12, week())) + " / 12" : "À activer"}</b></div>
+      <div><span>Progression du cycle</span><div class="progress-track"><i style="width:${s.start ? Math.min(100, (Math.max(0, week() - 1) * 100) / 12) : 0}%"></i></div></div><span class="tiny muted cycle-order">G1 → G2 → G3</span></div>
+      <h2 class="section-title">Cycle principal G</h2><div class="program-grid">${[1, 2, 3]
         .map((n) =>
           programGCard(n)
             .replace(n === 3 ? "<br>Abdos" : "__", "")
@@ -382,8 +380,7 @@ window.runFitness = async function ({
         )
         .join("")}</div>
       <h2 class="section-title">Séances complémentaires</h2><div class="complement-grid">${programCompCard("ATHLÉTIQUE", ["A", "B", "C", "D"], p[3]?.at(-1) || "A")}${programCompCard("FULL MIX", ["1", "2"], "1")}</div>
-      <div class="card cycle-info"><div><span>Semaine actuelle</span><b>${s.start ? Math.max(0, Math.min(12, week())) + " / 12" : "À activer"}</b></div>
-      <div><span>Progression du cycle</span><div class="progress-track"><i style="width:${s.start ? Math.min(100, (Math.max(0, week() - 1) * 100) / 12) : 0}%"></i></div></div></div></div>`
+      </div>`
     );
   }
   const verifiedMedia = {
@@ -522,17 +519,25 @@ window.runFitness = async function ({
     const { objective, awaitingLoad } = attempt.next;
     return `${e.sets.length} × ${objective.reps} · ${loadLabel(objective.load, e)}${awaitingLoad ? " · Palier à configurer" : ""}`;
   }
+  const repList = (reps) => reps.some((rep) => rep !== null && rep !== undefined && rep !== "")
+    ? reps.map((rep) => rep === "" ? "—" : rep ?? "—").join(" / ") : "";
+  const goalLabel = (e, goal) => `${e.sets.length} × ${goal.reps} · ${loadLabel(goal.load, e)}`;
   function activeExerciseCard(e, i, code, current, hasTransition) {
     const status = exerciseStatus(e);
     const attempt = attemptFor(e);
-    const performed = e.sets.filter((set) => set.reps !== null).map((set) => set.reps).join(" / ");
+    const performed = repList(e.sets.map((set) => set.reps));
+    const pending = status ? null : workoutValues(e, code);
+    const proposedLoad = pending ? parseWorkoutLoad(String(pending.load), pending.edited) : null;
     const resolved = ["Réussi", "Objectif atteint"].includes(status) ? "Réussi" :
       ["Échoué", "Objectif non atteint"].includes(status) ? "Échoué" : "";
     return `<article class="exercise-card ${current === i ? "current" : ""}" data-workout-card="${i}">
       ${thumb(e.id, true, code)}
       <div class="ex-info"><div class="ex-name"><span class="inline-no">${i + 1}.</span> ${E(e.name)}</div>
         <div class="ex-sub">${E(FitnessInsights.groupOf(e))} · ${prescription(e)}</div>
-        <div class="ex-ref">${performed ? `Aujourd’hui : ${E(performed)}` : E(exerciseReference(e, code))}</div>
+        ${performed ? `<div class="ex-ref" data-workout-actual>Réalisé · ${E(series(e))}</div>` : ""}
+        ${pending ? `<div class="ex-ref" data-card-goal>Objectif · ${E(goalLabel(pending.edited, pending.target))}</div>
+          ${repList(pending.reps) || pending.model.proposal.load !== pending.target.load
+            ? `<div class="ex-ref" data-card-proposal>Prérempli · ${E(repList(pending.reps) || "—")}${proposedLoad !== null ? ` · ${E(loadLabel(proposedLoad, pending.edited))}` : ""}</div>` : ""}` : ""}
         ${attempt ? `<div class="ex-ref" data-next-objective>Prochain objectif · ${E(nextObjective(e))}</div>` : ""}
         ${attempt?.reference && attempt.status === "atteint" ? `<div class="tiny muted">${attemptWords[attempt.reference]}</div>` : ""}
       </div>
@@ -551,23 +556,30 @@ window.runFitness = async function ({
     const kg = Number(match[2]) * (match[1] && basis === "total" ? 2 : 1);
     return kg > 0 && Number.isFinite(kg) ? kg : null;
   }
+  const parseWorkoutLoad = (raw, e) => enteredLoad(raw, FitnessUsage.bar(e) ?
+    (FitnessUsage.plates(e) ? "plates" : "bar_total") : e.loadBasis);
   function editorLoad(e) {
     if (e.loadBasis === "bodyweight") return { common: "", mixed: false };
     const loads = e.sets.map((set) => set.input?.kg ?? set.load)
       .filter((load) => load !== null && load !== undefined);
-    const distinct = new Set(loads.map((load) => enteredLoad(String(load), e.loadBasis) ?? load));
+    const distinct = new Set(loads.map((load) => parseWorkoutLoad(String(load), e) ?? load));
     return { common: distinct.size === 1 ? loads[0] : "", mixed: distinct.size > 1, hasValues: loads.length > 0 };
   }
-  function exerciseEditor(e, i) {
+  function workoutValues(e, code) {
     const currentMode = e.loadMode || "total", inputMode = e.inputLoadMode || currentMode;
     const edited = withMode(e, inputMode);
     const modeChanged = inputMode !== currentMode;
-    const model = proposals(edited, s.draft.code);
+    const model = proposals(edited, code);
     const saved = e.sets.some((set) => set.reps !== null);
-    const { common, mixed, hasValues } = editorLoad(e);
+    const { common, mixed, hasValues } = editorLoad(edited);
     const target = (!modeChanged && (e.goal || e.attempt?.objective)) || model.objective;
-    const value = modeChanged && !e.sets.some((set) => set.input?.kg !== undefined) ? "" :
+    const load = modeChanged && !e.sets.some((set) => set.input?.kg !== undefined) ? "" :
       hasValues || saved ? common : model.proposal.load;
+    const reps = e.sets.map((set,j) => set.input?.rep ?? (saved ? set.reps : model.proposal.reps[j]));
+    return { edited, inputMode, model, saved, mixed, target, load, reps };
+  }
+  function exerciseEditor(e, i) {
+    const { edited, inputMode, model, saved, mixed, target, load: value, reps } = workoutValues(e, s.draft.code);
     const next = FitnessUsage.selectNext(s.draft, i);
     const transition = next === null ? "—" : FitnessUsage.transitionSeconds(e, s.draft.exercises[next]) + " s";
     const showLast = model.source && model.last.length;
@@ -582,7 +594,7 @@ window.runFitness = async function ({
       <h3 id="editor-heading">Saisie des performances</h3>
       <p><b>${E(e.name)}</b></p>
       <div class="phase2-pair rep-target-callout"><span>Prescription <b>${e.sets.length} × ${E(e.target)}${e.perSide ? " / côté" : ""}</b></span>
-        <span data-workout-goal>Objectif <b>${e.sets.length} × ${target.reps} · ${E(loadLabel(target.load, edited))}</b></span></div>
+        <span data-workout-goal>Objectif <b>${E(goalLabel(edited, target))}</b></span></div>
       <div class="phase2-pair phase2-recovery tiny muted"><span>Repos entre séries <b>${e.restSeconds} s</b></span><span>Avant l’exercice suivant <b>${transition}</b></span></div>
       ${showLast || showProposal || model.indicative ? `<details class="phase2-references"><summary>Informations précédentes</summary><p class="tiny muted workout-charge-references">
         ${showLast ? `<span data-last-performance>
@@ -595,7 +607,7 @@ window.runFitness = async function ({
       ${load}
       <div class="phase2-series">${e.sets.map((set, j) =>
         `<div class="field"><label for="workout-reps-${j}">Série ${j + 1}</label>
-          <input id="workout-reps-${j}" data-set-reps="${j}" data-field="rep:${i}:${j}" inputmode="numeric" type="number" min="0" max="999" value="${E(set.input?.rep ?? (saved ? set.reps : model.proposal.reps[j]))}"></div>`,
+          <input id="workout-reps-${j}" data-set-reps="${j}" data-field="rep:${i}:${j}" inputmode="numeric" type="number" min="0" max="999" value="${E(reps[j])}"></div>`,
       ).join("")}</div>
       <p class="tiny muted">Un champ vide indique une série non renseignée.</p>
       <div class="modal-actions">${btn("closeExercise", "Annuler")}${btn("recordExercise:" + i, "Enregistrer", true)}</div>
@@ -607,7 +619,7 @@ window.runFitness = async function ({
     const modeChanged = mode !== (e.loadMode || "total");
     const edited = withMode(e, mode);
     const raw = value("load:" + index);
-    const common = enteredLoad(raw, FitnessUsage.bar(e) ? (mode === "plates" ? "plates" : "bar_total") : e.loadBasis);
+    const common = parseWorkoutLoad(raw, edited);
     const requiresLoad = e.loadBasis !== "bodyweight";
     if (requiresLoad && raw.trim() && common === null) throw Error("Indiquez une charge valide.");
     const previous = e.attempt || e.result || e.sets.some((set) => set.reps !== null);
@@ -618,7 +630,7 @@ window.runFitness = async function ({
       const reps = Number(rep);
       if (!Number.isInteger(reps) || reps < 0 || reps > 999)
         throw Error("Saisissez entre 0 et 999 répétitions.");
-      const load = requiresLoad ? common ?? (modeChanged ? null : enteredLoad(String(set.input?.kg || set.load), e.loadBasis)) : 0;
+      const load = requiresLoad ? common ?? (modeChanged ? null : parseWorkoutLoad(String(set.input?.kg || set.load), edited)) : 0;
       if (load === null) throw Error("Indiquez la charge réellement utilisée.");
       return { reps, load };
     });
@@ -716,75 +728,39 @@ window.runFitness = async function ({
       ${session?`<div class="session-code">${E(label(session))}</div><div class="session-groups">${E(sessionGroups(session))}</div>`:""}</div>
       <button class="cycle-chip waiting-cycle-chip" data-do="tabProgram" aria-label="Réglages du cycle G"><b>Cycle G</b><span>${E(status)}</span></button>`;
   }
-  const complementCategories = {
-    ath: {name:"Athlétique", matches:(code)=>code?.startsWith("ATHLÉTIQUE")},
-    fm: {name:"Full Mix", matches:(code)=>code?.startsWith("FULL MIX")},
-  };
-  function complementarySelector() {
-    return `<section class="today-complement-picker"><h2 class="section-title">Séances complémentaires</h2><div class="today-complement-compact">
-      ${Object.entries(complementCategories).map(([key,group])=>{
-        const count=plan().filter(group.matches).length;
-        return count?`<button type="button" class="today-complement-card" data-do="complement:${key}"><b>${E(group.name)}</b><span>${count} séance${count===1?"":"s"} · Choisir</span>${icon("chevron")}</button>`:"";
-      }).join("")}</div></section>`;
-  }
+  const availableChoices = () => s.start && week() >= 0 && week() <= 12
+    ? engine.allowedSessions(week(), today()).filter(canStart) : [];
   function home() {
-    const rawDate=new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
-    const date=rawDate.charAt(0).toUpperCase()+rawDate.slice(1);
-    const currentWeek=week();
-    const available=s.start&&currentWeek>=0&&currentWeek<=12;
-    const planned=available?plan():[];
-    const code=planned[(new Date().getDay()+6)%7];
-    const main=planned.filter((item)=>item?.startsWith("G"));
-    const completed=new Set(s.logs.filter((log)=>log.week===currentWeek).map((log)=>log.code));
-    const finished = code && completedOn(code);
-    const showComplements=!finished&&!!code&&main.length>0&&main.every((item)=>completed.has(item));
-    const title=s.start?(currentWeek>12?"Cycle terminé":"Semaine "+Math.max(0,currentWeek)):"À activer";
-    const hero=waitingTodayHeader(date,showComplements?"":code,title);
-    if(showComplements)return hero+complementarySelector();
-    let action="", heading="", instructions="";
-    if(!s.start) {
-      heading="Fitness";
-      instructions="Le cycle de 12 semaines commence le lundi de votre choix. Importez votre sauvegarde et vos visites avant d’activer le programme.";
-      action=Fit.isMonday(today())?btn("start","Activer le cycle",true):"<p>Activation possible le lundi.</p>";
-    } else if(currentWeek<0) {
-      heading="Cycle à venir";
-      instructions="Vérifiez la date du téléphone.";
-    } else if(currentWeek>12) {
-      heading="Cycle terminé";
-      action=btn("check","Sommeil",true);
-    } else if(finished) {
-      heading="Séance terminée";
-      instructions=label(code)+" · Enregistrée dans l’historique";
-      action=btn("viewRecord:"+finished.sessionId,"Consulter la séance",true);
-    } else if(code) {
-      const canceled=dismissed?.date===today()&&dismissed.code===code;
-      heading=canceled?"Séance annulée":"Prêt à s’entraîner";
-      instructions=canceled?label(code)+" reste la prochaine séance prévue. Le cycle n’a pas avancé.":"Ouvrez votre prochaine séance pour commencer.";
-      action=btn("detail:"+code,"Ouvrir "+label(code),true);
-    } else {
-      heading="Repos";
-      instructions="Récupération";
-    }
-    return hero+`<div class="card cancelled-session-card"><div><h2 class="section-title" style="margin:0">${E(heading)}</h2>
-      ${instructions?`<div class="small muted">${E(instructions)}</div>`:""}</div>${action}</div>`;
-  }
-  function homeExtras() {
-    const latest=prior().at(-1);
-    const status = latest ? words[FITNESS_PROGRESSION_2027.analyze(latest, prior()).badge] : "";
-    const attendance=Fit.weeklyAttendance(s,today());
-    return `<aside aria-label="Suivi du programme">
-      ${card(`<h3>Assiduité · ${attendance.days}/7 jours</h3>${attendance.sessions} séances Fitness · ${attendance.visits} visites Basic-Fit`)}
-      ${scheduleView()}${annualBackupReminder()}
-      ${status?card(`<h3>Dernier badge</h3><p>${E(latest.name)} · ${E(status)}</p>`):""}
-      <div class="today-complement-compact">${[["tabProgram","Programme"],["tabProgress","Progression"],["tabHistory","Historique"]]
-        .map(([a,t])=>`<button class="today-complement-card" data-do="${a}"><b>${t}</b>${icon("chevron")}</button>`).join("")}</div></aside>`;
-  }
-  function scheduleView() {
-    if(!s.start)return card(`<p>${s.archive.history.length} séances archivées · ${s.visits.length} visites importées</p>`);
-    if(week()<0||week()>12)return "";
-    return complementarySelector()+
-      card(plan().map((c,i)=>`<p>${["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"][i]} · ${c?btn("detail:"+c,label(c)+(s.logs.some((h)=>h.week===week()&&h.code===c)?" ✓":"")):"Repos"}</p>`).join(""))+
-      btn("check","Sommeil")+btn("free","Séance libre");
+    const date = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const currentWeek = week();
+    const available = s.start && currentWeek >= 0 && currentWeek <= 12;
+    const code = available ? plan()[(new Date().getDay()+6)%7] : null;
+    const finished = code ? completedOn(code) : available && s.logs.findLast((h) => h.date === today());
+    const title = s.start ? (currentWeek > 12 ? "Cycle terminé" : "Semaine " + Math.max(0, currentWeek)) : "À activer";
+    const hero = waitingTodayHeader(date.charAt(0).toUpperCase()+date.slice(1), code || finished?.code, title);
+    let action = "", heading = "", instructions = "";
+    if (!s.start) {
+      heading = "Fitness";
+      instructions = "Le cycle de 12 semaines commence le lundi de votre choix.";
+      action = Fit.isMonday(today()) ? btn("start", "Activer le cycle", true) : "<p>Activation possible le lundi.</p>";
+    } else if (currentWeek < 0) {
+      heading = "Cycle à venir";
+      instructions = "Vérifiez la date du téléphone.";
+    } else if (currentWeek > 12) heading = "Cycle terminé";
+    else if (finished) {
+      heading = "Séance terminée";
+      instructions = (finished.freeName || label(finished.code)) + " · Enregistrée dans l’historique";
+      action = btn("viewRecord:" + finished.sessionId, "Consulter la séance", true);
+    } else if (code) {
+      const canceled = dismissed?.date === today() && dismissed.code === code;
+      heading = canceled ? "Séance annulée" : "Prêt à s’entraîner";
+      action = btn("detail:" + code, "Ouvrir " + label(code), true);
+    } else heading = "Repos recommandé";
+    const choose = availableChoices().some((choice) => choice !== code)
+      ? btn("chooseSession", "Choisir une séance", !action) : "";
+    return hero + `<div class="card cancelled-session-card"><div><h2 class="section-title">${E(heading)}</h2>
+      ${instructions ? `<div class="small muted">${E(instructions)}</div>` : ""}</div>
+      ${action || choose ? `<div class="phase3-home-actions">${action}${choose}</div>` : ""}</div>`;
   }
 
   const levels = Object.fromEntries(A.difficulty.map((x) => [x, x]));
@@ -1249,7 +1225,7 @@ window.runFitness = async function ({
                     ? insights.progress()
                     : insights.history(recap);
     document.body.classList.toggle("lock-program-home", programHome);
-    app.innerHTML = `<main class="app ${programHome ? "app-program-home" : waiting ? "app-today-waiting" : ""}"><section class="screen ${screenClass}">${headerMarkup}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section>${waiting?homeExtras():""}</main>`;
+    app.innerHTML = `<main class="app ${programHome ? "app-program-home" : waiting ? "app-today-waiting" : ""}"><section class="screen ${screenClass}">${headerMarkup}${error ? card(E(error) + btn("export", "Exporter")) : ""}${body}</section></main>`;
     const guideCard = $(".v2418-guide-card");
     if (guideCard) {
       guideCard.scrollTop = guideScroll;
@@ -1383,23 +1359,37 @@ window.runFitness = async function ({
       )
     );
   }
+  let planForm;
   function freePlanEditor() {
-    const p = (s.freePlans || []).find((x) => x.id === freePlanEdit);
-    return (
-      btn("back", "Retour") +
-      card(
-        "<h2>Séance éphémère</h2>" +
-          field("Nom", "planName", p?.name || "", "text") +
-          `<div class="library-section">${Object.values(engine.catalog)
-            .sort((a, b) => a.name.localeCompare(b.name, "fr"))
-            .map(
-              (e) =>
-                `<label class="history-row"><input type="checkbox" data-plan-exercise value="${E(e.id)}" ${p?.ids.includes(e.id) ? "checked" : ""}> ${E(e.name)}</label>`,
-            )
-            .join("")}</div>` +
-          btn("savePlan", "Enregistrer", true),
-      )
-    );
+    if (planForm?.id !== freePlanEdit) {
+      const saved = (s.freePlans || []).find((x) => x.id === freePlanEdit);
+      planForm = { id: freePlanEdit, name: saved?.name || "", ids: [...(saved?.ids || [])],
+        prescriptions: structuredClone(saved?.prescriptions || {}),
+        groups: new Set(saved?.ids.map((id) => FitnessInsights.groupOf(engine.catalog[id])) || []), stage: "groups" };
+    }
+    const form = planForm;
+    const title = form.id === "new" ? "Créer une séance éphémère" : "Modifier la séance éphémère";
+    const groups = [...new Set(Object.values(engine.catalog).map(FitnessInsights.groupOf))];
+    if (form.stage === "groups") return btn("back", "Retour") + card(`<h2>${title}</h2>
+      <p>Choisissez les groupes musculaires à afficher.</p><div class="ephemeral-group-picks">${groups.map((g) =>
+        `<label class="ephemeral-pick"><input type="checkbox" data-plan-group value="${E(g)}" ${form.groups.has(g) ? "checked" : ""}><span>${E(g)}</span></label>`).join("")}</div>
+      ${btn("planExercises", "Choisir les exercices", true)}`);
+    const available = Object.values(engine.catalog).filter((e) => form.groups.has(FitnessInsights.groupOf(e)))
+      .sort((a,b) => a.name.localeCompare(b.name, "fr"));
+    return card(`<h2>Exercices de la séance</h2>${field("Nom de la séance", "planName", form.name, "text", 'maxlength="80"')}
+      <div class="option-list">${available.map((e) => `<label class="option-row ephemeral-ex-option phase3-plan-option">
+        ${thumb(e.id, false)}<span><b>${E(e.name)}</b><small>${E(FitnessInsights.groupOf(e))}</small></span>
+        <input type="checkbox" data-plan-exercise value="${E(e.id)}" ${form.ids.includes(e.id) ? "checked" : ""}></label>`).join("")}</div>
+      ${form.ids.map((id,i) => {
+        const e = engine.catalog[id], config = form.prescriptions[id] || e;
+        return `<div class="phase3-plan-picked"><div class="row-between"><b>${i+1}. ${E(e.name)}</b><div class="ephemeral-order-tools">
+          <button type="button" class="backlink" data-do="movePlan:${i}:-1" aria-label="Monter ${E(e.name)}" ${i === 0 ? "disabled" : ""}>↑</button>
+          <button type="button" class="backlink" data-do="movePlan:${i}:1" aria-label="Descendre ${E(e.name)}" ${i === form.ids.length-1 ? "disabled" : ""}>↓</button>
+          <button type="button" class="backlink" data-do="removePlanExercise:${i}" aria-label="Retirer ${E(e.name)}">×</button></div></div>
+          <div class="param-grid">${[["Séries","sets",1,16],["Rép. min.","minReps",1,999],["Rép. max.","maxReps",1,999],["Repos (s)","restSeconds",1,120]].map(([label,key,min,max]) =>
+            `<label class="field">${label}<input type="number" inputmode="numeric" min="${min}" max="${max}" data-plan-config="${key}" data-exercise-id="${E(id)}" value="${E(config[key])}"></label>`).join("")}</div></div>`;
+      }).join("")}
+      <div class="modal-actions">${btn("planGroups", "Retour aux groupes")}${btn("savePlan", "Enregistrer", true)}</div>`);
   }
   function displayTime(stamp) {
     return new Date(stamp).toLocaleTimeString("fr-FR", {
@@ -1517,6 +1507,13 @@ window.runFitness = async function ({
         e.conditions = params.conditions;
       }
       if (FitnessUsage.bar(e) && s.barModes?.[e.id] === "plates") e.loadMode = "plates";
+      const custom = preset?.prescriptions?.[e.id];
+      if (custom) {
+        e.customPrescription = { ...custom };
+        e.target = `${custom.minReps}–${custom.maxReps}`;
+        e.restSeconds = custom.restSeconds;
+        e.sets = Array.from({length:custom.sets}, () => ({ reps:null, load:null }));
+      }
     }
     if (h.cardio) {
       const previous = s.logs
@@ -1820,20 +1817,17 @@ window.runFitness = async function ({
         leave();
         render();
         return;
-      case "complement": {
-        const group=complementCategories[i];
-        if(!group)return;
-        const dialog=document.createElement("dialog");
-        dialog.className="modal workout-times";
-        dialog.innerHTML=`<h3>Choisir une séance ${E(group.name)}</h3><div class="today-complement-modal-options">
-          ${plan().filter(group.matches).map((code)=>{
-            const record=s.logs.filter((h)=>h.code===code).at(-1);
-            return `<button type="button" class="today-complement-option" data-do="detail:${E(code)}"><b>${E(label(code))}</b>
-            <span>${record?"Dernière réalisation : "+E(record.date):"Jamais réalisée"}</span>${icon("chevron")}</button>`;
-          }).join("")}</div><div class="modal-actions">${btn("close","Retour")}</div>`;
-        dialog.onclose=()=>dialog.remove();
-        app.append(dialog);
-        dialog.showModal();
+      case "chooseSession": {
+        const options = availableChoices();
+        openOverlay("chooseSession", `<div class="modal"><h3>Choisir une séance</h3>
+          <div class="today-complement-modal-options">${[
+            [sunday() ? "Séances G à rattraper" : "Cycle principal G", (code) => code.startsWith("G")],
+            ["Athlétique", (code) => code.startsWith("ATHLÉTIQUE")],
+            ["Full Mix", (code) => code.startsWith("FULL MIX")],
+          ].map(([title, matches]) => {
+            const group = options.filter(matches);
+            return group.length ? `<h4>${E(title)}</h4><div class="phase3-home-actions">${group.map((code) => btn("detail:"+code,label(code))).join("")}</div>` : "";
+          }).join("")}</div><div class="modal-actions">${btn("close", "Retour")}</div></div>`);
         return;
       }
       case "detail":
@@ -2047,6 +2041,7 @@ window.runFitness = async function ({
         break;
       }
       case "editPlan":
+        planForm = null;
         freePlanEdit = i;
         detail = "freePlan";
         render();
@@ -2057,16 +2052,41 @@ window.runFitness = async function ({
         openSleep({ code: "LIBRE", preset });
         return;
       }
+      case "planGroups":
+      case "planExercises":
+        if (a === "planExercises" && !planForm.groups.size && !planForm.ids.length)
+          throw Error("Choisissez un groupe musculaire.");
+        planForm.stage = a === "planGroups" ? "groups" : "exercises";
+        render();
+        return;
+      case "movePlan": {
+        const from = Number(i), to = from + Number(j);
+        if (!planForm?.ids[from] || !planForm.ids[to]) return;
+        [planForm.ids[from],planForm.ids[to]] = [planForm.ids[to],planForm.ids[from]];
+        render();
+        return;
+      }
+      case "removePlanExercise":
+        planForm.ids.splice(Number(i),1);
+        render();
+        return;
       case "savePlan": {
-        const ids = all("[data-plan-exercise]:checked").map((el) => el.value);
-        const name = value("planName").trim();
+        const { ids } = planForm;
+        const name = planForm.name.trim();
         if (!name || name.length > 80 || !ids.length)
           throw Error(
             "Indiquez un nom de 1 à 80 caractères et choisissez au moins un exercice.",
           );
+        const prescriptions = Object.fromEntries(ids.filter((id) => planForm.prescriptions[id]).map((id) => [id,planForm.prescriptions[id]]));
+        if (!Object.values(prescriptions).every(engine.validPrescription))
+          throw Error("Vérifiez les séries, la plage de répétitions et le repos (1 à 120 s).");
         const existing = (s.freePlans || []).find((x) => x.id === freePlanEdit);
-        if (existing) Object.assign(existing, { name, ids });
-        else (s.freePlans ??= []).push({ id: crypto.randomUUID(), name, ids });
+        const saved = { name, ids: [...ids], ...(Object.keys(prescriptions).length ? { prescriptions } : {}) };
+        if (existing) {
+          delete existing.prescriptions;
+          Object.assign(existing, saved);
+        } else (s.freePlans ??= []).push({ id: crypto.randomUUID(), ...saved });
+        planForm = null;
         detail = "";
         break;
       }
@@ -2445,6 +2465,17 @@ window.runFitness = async function ({
     if (committing) return;
     const el = ev.target,
       k = el.dataset.field;
+    if (el.hasAttribute("data-plan-group")) {
+      if (el.checked) planForm.groups.add(el.value);
+      else planForm.groups.delete(el.value);
+      return;
+    }
+    if (el.hasAttribute("data-plan-exercise")) {
+      if (el.checked) planForm.ids.push(el.value);
+      else planForm.ids = planForm.ids.filter((id) => id !== el.value);
+      render();
+      return;
+    }
     if (k === "sleepDate") {
       const dialog = $('dialog[data-overlay="sleep"]');
       if (!sleepStart && Fit.date(el.value) && el.value <= today()) dialog.innerHTML = sleepForm(el.value, false);
@@ -2499,6 +2530,13 @@ window.runFitness = async function ({
   app.addEventListener("input", (ev) => {
     if (committing) return;
     const el = ev.target;
+    if (el.dataset.field === "planName") { planForm.name = el.value; return; }
+    if (el.dataset.planConfig) {
+      const id = el.dataset.exerciseId, e = engine.catalog[id];
+      const config = (planForm.prescriptions[id] ??= { sets:e.sets, minReps:e.minReps, maxReps:e.maxReps, restSeconds:e.restSeconds });
+      config[el.dataset.planConfig] = el.valueAsNumber;
+      return;
+    }
     const [kind, i, j] = (el.dataset.field || "").split(":");
     if (!s.draft?.exercises[i]) return;
     if (kind === "load") {

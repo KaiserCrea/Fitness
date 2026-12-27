@@ -45,7 +45,8 @@ def run(browser, baseline, sculptex, directory):
           await store.save(verifyCycle(state), true);
           return state;
         }''')
-        page = upgrade(page, origin, '2026-12-22', versions, FITNESS, 81, errors)
+        release = int((FITNESS / 'sw.js').read_text().split('const RELEASE = ')[1].split(';')[0])
+        page = upgrade(page, origin, '2026-12-22', versions, FITNESS, release, errors)
         assert snapshot(page) == seed
         assert not page.locator('[data-warmup]').count()
         editor = page.locator('dialog[data-workout-editor][open]')
@@ -58,7 +59,8 @@ def run(browser, baseline, sculptex, directory):
         expect(page.locator('[data-do="cancelConfirmed"]')).to_have_count(0)
 
         f_tab(page,'history')
-        history = page.locator('.history-session-row[data-do]')
+        f_action(page,'insight:day:2026-12-22')
+        history = page.locator('.calendar-day-details .history-session-row[data-do]')
         history.first.click()
         assert page.locator('.history-exercise-status').get_by_text('Objectif atteint',exact=True).count() == 2
         expect(page.get_by_text('Durée d’entraînement ·',exact=False)).to_be_visible()
@@ -260,6 +262,7 @@ def verify_bar_progression(browser, sculptex):
 
         def historical_objective(label):
             f_tab(page, 'history')
+            f_action(page, 'insight:day:2026-12-25')
             f_action(page, f'insight:record:{records["plates"]}')
             expect(page.locator('.history-row').filter(has_text='Rowing barre').get_by_text(label,exact=True)).to_be_visible()
 
@@ -278,6 +281,7 @@ def verify_bar_progression(browser, sculptex):
         f_tab(page, 'progress')
         f_action(page, 'insight:pview:analysis')
         expect(page.get_by_text('Prochain objectif · ' + next_goal,exact=True)).to_be_visible()
+        go_day(page, '2027-01-04')
         f_tab(page, 'program')
         f_action(page, 'detail:G2A')
         page.locator('[data-do="begin:G2A"]').click()

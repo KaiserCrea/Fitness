@@ -102,7 +102,10 @@ function verifyCycle(s) {
           Array.isArray(p.ids) &&
           p.ids.length > 0 &&
           new Set(p.ids).size === p.ids.length &&
-          p.ids.every((id) => Object.hasOwn(FITNESS_ENGINE_2027.catalog, id)),
+          p.ids.every((id) => Object.hasOwn(FITNESS_ENGINE_2027.catalog, id)) &&
+          (p.prescriptions === undefined || (p.prescriptions && typeof p.prescriptions === "object" &&
+            !Array.isArray(p.prescriptions) && Object.entries(p.prescriptions).every(([id, value]) =>
+              p.ids.includes(id) && FITNESS_ENGINE_2027.validPrescription(value)))),
       ) ||
       new Set(s.freePlans.map((p) => p.id)).size !== s.freePlans.length
     )
@@ -144,7 +147,7 @@ function verifyCycle(s) {
       !s.start ||
       h.date < s.start ||
       (s.calendar && Fit.week(s.start, h.date, s.calendar) !== h.week) ||
-      (!FITNESS_ENGINE_2027.plan(h.week).includes(h.code) &&
+      (!FITNESS_ENGINE_2027.allowedSessions(h.week, h.date).includes(h.code) &&
         h.code !== "LIBRE") ||
       !h.code
     )
@@ -299,15 +302,18 @@ function verifyCycle(s) {
         fail();
       if (!plan || plan.length !== h.exercises.length) fail();
       h.exercises.forEach((e, i) => {
+        const custom = e?.customPrescription;
+        if (custom !== undefined && (h.code !== "LIBRE" || !FITNESS_ENGINE_2027.validPrescription(custom))) fail();
+        const prescription = custom || plan[i];
         if (
           !e ||
           e.name !== plan[i].name ||
-          e.target !== plan[i].minReps + "–" + plan[i].maxReps ||
+          e.target !== prescription.minReps + "–" + prescription.maxReps ||
           e.perSide !== plan[i].perSide ||
           e.muscle !== plan[i].muscle ||
           e.id !== plan[i].id ||
           !Array.isArray(e.sets) ||
-          e.sets.length !== plan[i].sets ||
+          e.sets.length !== prescription.sets ||
           !["machine", "total", "per_hand", "bodyweight"].includes(
             e.loadBasis,
           ) ||

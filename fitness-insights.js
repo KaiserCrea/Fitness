@@ -1111,25 +1111,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         ) +
         card(
           '<div class="section-title" style="margin:0 0 4px">Résultats hebdomadaires</div>'+weeklyResults
-        ) +
-        card(
-          "<h2>Séances de la période</h2>" +
-            selected
-              .slice()
-              .sort((a, b) => b.date.localeCompare(a.date))
-              .map(historyRow)
-              .join(""),
-        ) +
-        `<div class="panel">${years
-          .slice()
-          .reverse()
-          .map((yr) => {
-            const a = Fit.attendance(data(), yr);
-            return card(
-              `<h3>${yr} · ${a.days} jours</h3>${a.sessions} séances Fitness · ${a.visits} visites Basic-Fit`,
-            );
-          })
-          .join("")}</div>`;
+        );
     }
     return {
       change,

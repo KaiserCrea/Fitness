@@ -42,6 +42,18 @@
       null,
     ];
   }
+  const isSunday = (date) => new Date(date + "T12:00:00Z").getUTCDay() === 0;
+  function allowedSessions(week, date) {
+    const planned = plan(week).filter(Boolean);
+    if (!isSunday(date) || week === 0) return planned;
+    return [...new Set([...planned, ...["A", "B", "C", "D"].map((letter) => "ATHLÉTIQUE " + letter)])];
+  }
+  function validPrescription(p) {
+    return p && Number.isInteger(p.sets) && p.sets >= 1 && p.sets <= 16 &&
+      Number.isInteger(p.minReps) && Number.isInteger(p.maxReps) && p.minReps >= 1 &&
+      p.minReps <= p.maxReps && p.maxReps <= 999 && Number.isInteger(p.restSeconds) &&
+      p.restSeconds >= 1 && p.restSeconds <= 120;
+  }
   function occurrence(code, id) {
     return sessions[code]?.find((e) => e.id === id) || null;
   }
@@ -94,6 +106,9 @@
   root.FITNESS_ENGINE_2027 = Object.freeze({
     sessions: Object.freeze(sessions),
     plan,
+    isSunday,
+    allowedSessions,
+    validPrescription,
     catalog: Object.freeze(catalog),
     freeDraft,
     occurrence,

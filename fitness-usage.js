@@ -46,7 +46,10 @@ const FitnessUsage = (() => {
     const load = e.loadBasis === "bodyweight" ? 0 :
       (latest ? measuredLoad(latest) : historical?.kg) ?? null;
     const archivedReps = historical?.reps;
-    const actual = latest?.sets.map((set) => set.reps) || archivedReps || [];
+    // A reference from another prescription can inform the charge without
+    // filling a different number of sets in the current exercise.
+    const actual = latest?.sets.map((set) => set.reps) ||
+      (archivedReps?.length === e.sets.length ? archivedReps : []);
     // Older records have no stored objective. Base the first prescription on
     // their highest observed series, only when all series are comparable.
     const comparable = latest ? allRecorded(latest) && measuredLoad(latest) !== null :
@@ -60,7 +63,7 @@ const FitnessUsage = (() => {
       source,
       date: lastActual?.date || historical?.date,
       code: lastActual?.code,
-      last: lastActual?.sets.map((set) => set.reps) || actual,
+      last: lastActual?.sets.map((set) => set.reps) || archivedReps || actual,
       load: lastActual ? measuredLoad(lastActual) : load,
       objective,
       proposal: {

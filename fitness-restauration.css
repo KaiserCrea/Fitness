@@ -202,3 +202,59 @@ dialog.fitness-overlay::backdrop {
   gap: 7px;
 }
 .sleep-step select { min-width: 0; text-align: center; }
+
+.phase3-home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-start;
+}
+.today-waiting-screen .cancelled-session-card .section-title { margin: 0; }
+.today-waiting-screen .phase3-home-actions { justify-content: flex-end; }
+.today-waiting-screen .phase3-home-actions .btn { padding-inline: 9px; }
+.phase3-program .cycle-info {
+  display: grid;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px 12px;
+  margin: 6px 0 10px;
+}
+.phase3-program .cycle-info > :first-child { border-right: 1px solid #6c5835; }
+.phase3-program .cycle-info > :last-child { white-space: nowrap; }
+.phase3-program > .section-title {
+  position: relative;
+  padding-bottom: 7px;
+  margin-bottom: 8px;
+  color: #f2d89e;
+}
+.phase3-program > .section-title::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, #f8d67b, #9f773d55 58%, transparent 90%);
+  box-shadow: -2px 0 5px #f4c46c44;
+}
+.phase3-program .complement-grid .comp-card .code { font-size: clamp(14px, 4.5vw, 23px); }
+.phase3-program .complement-grid .comp-card .groups { max-width: 90%; }
+.phase3-plan-option { grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.phase3-plan-option .thumb { width: 44px; height: 44px; }
+.phase3-plan-option small { display: block; }
+.phase3-plan-picked { margin: 8px 0; padding: 8px; border: 1px solid #6c5835; border-radius: 8px; }
+.phase3-plan-picked .ephemeral-order-tools { flex-shrink: 0; }
+.phase3-plan-picked .row-between { gap: 6px; }
+@media (max-width: 340px) {
+  .phase3-program .cycle-info { grid-template-columns: minmax(0,.8fr) minmax(0,1.3fr); }
+  .phase3-program .cycle-info > :last-child { grid-column: 2; }
+  .today-waiting-screen .phase3-home-actions { justify-content: flex-start; }
+}
+.app.app-program-home:has(.phase3-program) { padding-bottom: calc(var(--nav-h) + var(--safe-bottom)) !important; }
+.app.app-program-home .program-home-screen > .phase3-program {
+  flex: 0 0 auto !important;
+  justify-content: flex-start !important;
+  gap: 7px !important;
+  padding-bottom: 6px !important;
+}
+.app.app-program-home .phase3-program > :is(.cycle-info, .section-title) { margin-top: 4px !important; }

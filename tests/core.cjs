@@ -652,7 +652,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v81"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v82"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -818,7 +818,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v81"></script>'
+          ? '<script src="./app.js?v=2027-v82"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -859,7 +859,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v81"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v82"));
   },
 );
 
@@ -1400,4 +1400,27 @@ test("barre : l’incrément configuré après le plafond aligne bilan et séanc
   assert.deepEqual(U.seed(exercise, [alreadyResolved], null, 1.25).objective, target);
   const total = { ...exercise, loadMode: undefined };
   assert.equal(U.seed(total, [completed], null, 2).objective.load, null);
+});
+
+test("V82 : le dimanche ajoute les choix complémentaires sans déplacer la rotation", () => {
+  const normal = E.plan(1);
+  assert.deepEqual(E.allowedSessions(1,"2026-12-26"), normal.filter(Boolean));
+  assert.deepEqual(E.allowedSessions(1,"2026-12-27"), [
+    "G1A", "G2A", "G3A", "ATHLÉTIQUE A", "FULL MIX 1", "FULL MIX 2",
+    "ATHLÉTIQUE B", "ATHLÉTIQUE C", "ATHLÉTIQUE D",
+  ]);
+  assert.equal(E.plan(2)[0], "G1B");
+  assert.equal(Fit.week("2026-12-21","2026-12-27","civil-monday"), 1);
+  assert.equal(Fit.week("2026-12-21","2026-12-28","civil-monday"), 2);
+});
+
+test("V82 : quatre séries archivées ne remplissent pas les trois séries de FM1", () => {
+  const id = E.createDraft("G1A").exercises[0].id;
+  const fm = E.createDraft("FULL MIX 1").exercises.find((e) => e.id === id);
+  const model = FitnessUsage.seed(fm, [], {kg:30, reps:[12,12,12,10], level:"indicative"});
+  assert.deepEqual(model.last, [12,12,12,10]);
+  assert.deepEqual(model.proposal, {load:30, reps:[null,null,null]});
+  const observed = {...fm, finishedAt:2, sets:[12,12,11].map(reps=>({load:30,reps}))};
+  observed.attempt = FitnessUsage.assess(observed,{load:30,reps:12});
+  assert.deepEqual(FitnessUsage.seed(fm,[observed]).proposal, {load:30,reps:[12,12,11]});
 });
