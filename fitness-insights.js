@@ -110,6 +110,8 @@ const FitnessInsights = (() => {
     parse(d).toLocaleDateString("fr-FR", { timeZone: "UTC" });
   const maxLoad = (o) => Math.max(...o.sets.map((set) => set.load));
   const reps = (o) => Fit.sum(o.sets.map((set) => set.reps));
+  const barNumber = (n) => n.toLocaleString("fr-FR", { maximumFractionDigits: 3 });
+  const chartLoadUnit = (o) => FitnessUsage.plates(o) ? "kg/côté" : FitnessUsage.bar(o) ? "kg total" : "kg";
   function comparableSeries(rows, selected) {
     const engine = FITNESS_PROGRESSION_2027;
     const sorted = rows
@@ -129,16 +131,18 @@ const FitnessInsights = (() => {
       if(i){
         const previous=ordered[i-1];
         const result=engine.compare(current,previous);
-        const sameLoads=current.sets.every((set,j)=>set.load===previous.sets[j].load);
-        if(sameLoads)index*=reps(current)/reps(previous);
+        if(result==="incomparable")gap=true;
+        else if(current.sets.every((set,j)=>set.load===previous.sets[j].load))index*=reps(current)/reps(previous);
         else if(result==="progression_charge"||result==="en_retrait"){
           index*=mean(current.sets.map((set,j)=>set.load/previous.sets[j].load));
         }else gap=true;
         if(!gap)comparisons++;
       }
-      const loads=current.sets.map((set)=>round(set.load));
+      const bar=FitnessUsage.bar(current);
+      const loads=current.sets.map((set)=>bar ? set.load : round(set.load));
+      const format=bar ? barNumber : String;
       const load = current.loadBasis==="bodyweight" ? "PDC" :
-        (new Set(loads).size===1?String(loads[0]):Math.min(...loads)+"–"+Math.max(...loads))+" kg";
+        (new Set(loads).size===1?format(loads[0]):format(Math.min(...loads))+"–"+format(Math.max(...loads)))+" "+chartLoadUnit(current);
       return {x:current.date,y:index,labelText:load,r:current.sets.map((set)=>set.reps).join("/"),gap};
     });
     return {points,comparisons};
@@ -504,41 +508,34 @@ function overviewDurationBars(series,selectedAnchor=''){
     }
     function detail(e) {
       const rows = dataForProgress().filter((o) => o.id === e.id);
-      const samples = [
-        ...new Map(
-          rows.map((o) => [
-            JSON.stringify([
-              o.loadBasis,
-              o.restSeconds,
-              o.perSide,
-              o.target,
-              o.conditions,
-              o.sets.length,
-            ]),
-            o,
-          ]),
-        ).values(),
-      ];
+      const samples = [...new Map(rows.filter(isComplete)
+        .sort((a, b) => a.finishedAt - b.finishedAt)
+        .map((o) => [FitnessUsage.protocol(o), o])).values()];
       const selected = comparableSeries(rows, ui.protocol);
       const last = selected.at(-1),
         first = selected[0];
       const h = performanceHeroProfile(e.id, e);
       const src = media(e.id).image || "assets/hero-progress-v20.jpg";
       const nonBody = last?.loadBasis !== "bodyweight";
+      const bar = FitnessUsage.bar(last);
       const changeLabel = (value) =>
         value > 0 ? "+" + round(value) : String(round(value));
+      const chargeLabel = (load, delta = false) => {
+        if (!bar) return (delta ? changeLabel(load) : load) + " kg";
+        return (delta && load > 0 ? "+" : "") + barNumber(load) + " " + unitFor(last);
+      };
       const verdict = last ? analyze(last, rows, []) : null;
       const combined=progressionCurve(selected);
       const evolution=`<div class="chart performance-chart" tabindex="0" role="region" aria-label="Graphique de performance, défilement horizontal si nécessaire">
         ${performanceLineChart(combined.points,"Évolution de performance, charges et séries réalisées")}</div>
         <div class="tiny muted">L’indice part de 100. Les charges et les répétitions apparaissent ensemble. Une rupture indique une transition écartée par le moteur.</div>`+
         compactStats([
-          [nonBody&&selected.length>1?changeLabel(maxLoad(last)-maxLoad(first))+" kg":"—","Évolution charge"],
+          [nonBody&&selected.length>1?chargeLabel(maxLoad(last)-maxLoad(first),true):"—","Évolution charge"],
           [selected.length>1&&last.sets.every((set,i)=>set.load===first.sets[i].load)?changeLabel(reps(last)-reps(first))+" rép.":"—","Évolution répétitions"],
           [verdict ? ({"progression_charge":"Progression","progression_reps":"Progression","maintien":"Stable","en_retrait":"En retrait"})[verdict.badge] || "—" : "—","Tendance"],
         ])+
         `<details class="card"><summary>Courbes séparées</summary>${chart("Évolution des charges",
-          nonBody?selected.map((o)=>({x:o.date,y:maxLoad(o),labelText:maxLoad(o)+" kg"})):[])}
+          nonBody?selected.map((o)=>({x:o.date,y:maxLoad(o),labelText:(bar ? barNumber(maxLoad(o)) : maxLoad(o))+" "+chartLoadUnit(o)})):[])}
           ${chart("Évolution des répétitions",selected.map((o)=>({x:o.date,y:reps(o),r:o.sets.map((x)=>x.reps).join("/")})))}</details>`;
       const body =
         ui.ps === "history"
@@ -557,7 +554,7 @@ function overviewDurationBars(series,selectedAnchor=''){
                 [selected.length, "Séances comparables"],
                 [
                   nonBody && selected.length
-                    ? Math.max(...selected.map(maxLoad)) + " kg"
+                    ? chargeLabel(Math.max(...selected.map(maxLoad)))
                     : "—",
                   "Charge maximale",
                 ],
@@ -706,8 +703,12 @@ function overviewDurationBars(series,selectedAnchor=''){
         latestByProtocol.set(e.id, {row: e, trend: "Calibration"});
       const badges = new Map();
       for (const {row, badges: names} of inPeriod) {
-        for (const name of names) badges.set(JSON.stringify([row.sessionId, row.id, name]),
-          {name, text: row.name, date: row.date});
+        for (const name of names) {
+          const unit = FitnessUsage.bar(row) && ["Record personnel", "Nouveau palier de charge"].includes(name)
+            ? " · " + unitFor(row) : "";
+          badges.set(JSON.stringify([row.sessionId, row.id, name]),
+            {name, text: row.name + unit, date: row.date});
+        }
       }
       const active = new Set([...data().visits, ...archiveRows().map((row) => row.date),
         ...data().logs.map((row) => row.date)]);

@@ -39,9 +39,7 @@ const FitnessUsage = (() => {
       (allRecorded(row) && uniformLoad(row.sets) !== null && row.sets.every((set) => set.reps >= maximum(row))));
     const attempt = established && currentAttempt(established, increment);
     let planned = attempt?.next;
-    if (planned?.awaitingLoad && increment > 0)
-      planned = assess(established, attempt.objective, increment).next;
-    else if (planned && ["non_atteint", "partiel"].includes(attempt.status))
+    if (planned && ["non_atteint", "partiel"].includes(attempt.status))
       planned = heldObjective(established, planned.objective, planned.reps);
     const source = lastActual ? "séance" : historical?.date ? "archive" : historical?.kg ? "repère" : "";
     const measuredLoad = (row) => uniformLoad(row.sets.filter((set) => repsPresent(set.reps)));
@@ -107,9 +105,11 @@ const FitnessUsage = (() => {
   }
 
   function currentAttempt(e, increment) {
-    if (e.attempt?.rule === 2) return e.attempt;
+    const stored = e.attempt;
+    if (stored?.rule === 2 &&
+        (!stored.next.awaitingLoad || !Number.isFinite(increment) || increment <= 0)) return stored;
     if (!e.sets.some((set) => !set.skipped && repsPresent(set.reps))) return null;
-    return assess(e, e.attempt?.objective || { load: null, reps: minimum(e) }, increment);
+    return assess(e, stored?.objective || { load: null, reps: minimum(e) }, increment);
   }
 
   function analysisRows(rows) {

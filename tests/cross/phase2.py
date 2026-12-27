@@ -199,6 +199,104 @@ def run(browser, baseline, sculptex, directory):
         print('OK V80 → phase 2 et brouillon, phases du chrono, reprise hors ligne, calcul de durée, correction G2.1, sauvegarde et Sculptex V34.')
 
 
+def verify_bar_progression(browser, sculptex):
+    with serve(FITNESS, sculptex) as (origin, _, _), browser.new_context(
+        viewport={'width':390,'height':844}, is_mobile=True, has_touch=True, timezone_id='Europe/Paris',
+    ) as context:
+        page = start_page(context, 'Fitness', origin, '2026-12-21')
+        ready(page, 'Fitness')
+        f_action(page, 'start')
+        records = page.evaluate('''async () => {
+          const store = await cycleStore(), state = await store.read();
+          function record(date, hour, load, reps, mode) {
+            const t = Date.parse(date + `T${hour}:00:00+01:00`);
+            const h = FITNESS_SESSION_2027.start('G2A', t);
+            const e = h.exercises[1];
+            if (mode === 'plates') e.loadMode = mode;
+            reps.forEach((value,i) => FITNESS_SESSION_2027.record(h,1,i,value,load,t+i*1000));
+            h.exercises.forEach((exercise,i) => exercise.sets.forEach((set,j) => {
+              if (set.reps === null) FITNESS_SESSION_2027.skip(h,i,j);
+            }));
+            e.attempt = FitnessUsage.assess(e,{load,reps:FitnessUsage.maximum(e)});
+            return {...FITNESS_SESSION_2027.finish(h,t+60000), date, week:1};
+          }
+          const old = record('2026-12-22','11',50,[10,10,10]);
+          const total = record('2026-12-23','11',52.5,[11,11,11]);
+          const partial = record('2026-12-24','12',70,[10]);
+          const side = record('2026-12-24','11',26.25,[10,10,10],'plates');
+          const reached = record('2026-12-25','11',27.5,[12,12,12],'plates');
+          state.logs = [old,total,side,partial,reached];
+          state.barModes = {'ex-rowing-barre':'plates'};
+          await store.save(verifyCycle(state));
+          return {total:total.sessionId,partial:partial.sessionId,plates:reached.sessionId};
+        }''')
+        go_day(page, '2026-12-27')
+        original_logs = snapshot(page)['logs']
+        assert original_logs[-1]['exercises'][1]['attempt']['next']['awaitingLoad']
+        f_tab(page, 'progress')
+        f_action(page, 'insight:pview:performance')
+        f_action(page, 'insight:pd:ex-rowing-barre')
+        protocols = page.locator('[data-insight-date="protocol"]')
+        expect(protocols.locator('option')).to_have_count(3)
+        assert protocols.locator(f'option[value="{records["partial"]}"]').count() == 0
+        for mode, labels, maximum, unit in [
+            ('total', ['50 kg total','52,5 kg total'], '52,5', 'kg au total'),
+            ('plates', ['26,25 kg/côté','27,5 kg/côté'], '27,5', 'kg de disques par côté'),
+        ]:
+            protocols.select_option(records[mode])
+            expect(page.locator('.performance-chart-svg').first.locator('.chart-label')).to_have_text(labels)
+            page.get_by_text('Courbes séparées',exact=True).click()
+            expect(page.locator('.performance-chart-svg').nth(1).locator('.chart-label')).to_have_text(labels)
+            f_action(page, 'insight:ps:stats')
+            expect(page.get_by_text(maximum + ' ' + unit,exact=True)).to_be_visible()
+            expect(page.locator('.metric').filter(has_text='Séances comparables').locator('b')).to_have_text('2')
+            f_action(page, 'insight:ps:evolution')
+
+        f_action(page, 'insight:pd:')
+        f_action(page, 'insight:pview:analysis')
+        badges = page.locator('[data-badge]').filter(has_text='Record personnel')
+        expect(badges.filter(has_text='kg au total')).to_have_count(1)
+        expect(badges.filter(has_text='kg de disques par côté')).to_have_count(1)
+
+        def historical_objective(label):
+            f_tab(page, 'history')
+            f_action(page, f'insight:record:{records["plates"]}')
+            expect(page.locator('.history-row').filter(has_text='Rowing barre').get_by_text(label,exact=True)).to_be_visible()
+
+        historical_objective('Prochain objectif · 3 × 12 · 2 × 27,5 kg (55 kg de disques hors barre) · Palier à configurer')
+        f_tab(page, 'program')
+        f_action(page, 'detail:G2A')
+        page.locator('.session-row').filter(has_text='Rowing barre').get_by_role('button',name='Fiche technique').click()
+        sheet = page.locator('dialog[data-overlay="sheet"]')
+        expect(sheet.locator('[data-field="sheetMode"]')).to_have_value('plates')
+        sheet.locator('[data-field="sheetStep"]').fill('1.25')
+        sheet.locator('[data-do="saveSheet"]').click()
+        expect(sheet).to_have_count(0)
+        next_goal = '3 × 8 · 2 × 28,75 kg (57,5 kg de disques hors barre)'
+        historical_objective('Prochain objectif · ' + next_goal)
+
+        f_tab(page, 'progress')
+        f_action(page, 'insight:pview:analysis')
+        expect(page.get_by_text('Prochain objectif · ' + next_goal,exact=True)).to_be_visible()
+        f_tab(page, 'program')
+        f_action(page, 'detail:G2A')
+        page.locator('[data-do="begin:G2A"]').click()
+        page.locator('[data-do="skipSleep"]').click()
+        page.locator('[data-do="warmup:continue"]').click()
+        for reopen in range(2):
+            page.locator('[data-do="exercise:1"]').click()
+            editor = page.locator('dialog[data-workout-editor="1"][open]')
+            expect(editor.locator('[data-workout-goal]')).to_contain_text(next_goal)
+            expect(editor.locator('[data-field="load:1"]')).to_have_value('28.75')
+            assert [field.input_value() for field in editor.locator('[data-set-reps]').all()] == ['8'] * 3
+            page.keyboard.press('Escape')
+            expect(editor).to_have_count(0)
+            if reopen == 0:
+                page.reload(wait_until='domcontentloaded')
+        assert snapshot(page)['logs'] == original_logs
+        print('OK total et disques par côté accessibles séparément, unités des courbes et des records, incrément tardif identique dans l’historique, Analyse et la prochaine séance.')
+
+
 if __name__ == '__main__':
     cli = ArgumentParser()
     cli.add_argument('--v80', type=Path, required=True)
@@ -209,3 +307,4 @@ if __name__ == '__main__':
         args.captures.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw, pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox']) as browser:
         run(browser,args.v80.resolve(),args.sculptex.resolve(),args.captures)
+        verify_bar_progression(browser,args.sculptex.resolve())

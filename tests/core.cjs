@@ -1352,3 +1352,52 @@ test("Phase 2 : échauffement suspendu, verrouillage, remise à zéro et durée 
     transitions:[{ startedAt:600000, seconds:90, completedAt:710000 }] };
   assert.deepEqual(U.durations(session), { total:1110000, waiting:20000, effective:880000 });
 });
+
+test("barre : la courbe conserve les deux unités et ne relie pas des modes incompatibles", () => {
+  const exercise = E.createDraft("G2A").exercises[1];
+  const row = (day, load, loadMode) => ({
+    ...exercise, loadMode, date: `2026-12-${day}`, finishedAt: day,
+    programId: "2027", exerciseId: exercise.id, sessionId: String(day),
+    sets: exercise.sets.map(() => ({ load, reps: 12 })),
+  });
+  const rows = [row(22, 27.5), row(23, 30), row(24, 27.5, "plates"), row(25, 28.75, "plates")];
+  const totals = FitnessInsights.comparableSeries(rows, "23");
+  const plates = FitnessInsights.comparableSeries(rows, "25");
+  assert.deepEqual(totals.map((entry) => entry.sessionId), ["22", "23"]);
+  assert.deepEqual(plates.map((entry) => entry.sessionId), ["24", "25"]);
+  assert.deepEqual(FitnessInsights.progressionCurve(totals).points.map((point) => point.labelText),
+    ["27,5 kg total", "30 kg total"]);
+  assert.deepEqual(FitnessInsights.progressionCurve(plates).points.map((point) => point.labelText),
+    ["27,5 kg/côté", "28,75 kg/côté"]);
+  const unrelated = FitnessInsights.progressionCurve([rows[0], rows[2]]);
+  assert.equal(unrelated.comparisons, 0);
+  assert.equal(unrelated.points.at(-1).gap, true);
+});
+
+test("barre : l’incrément configuré après le plafond aligne bilan et séance suivante sans cumul", () => {
+  const U = FitnessUsage;
+  const exercise = { ...E.createDraft("G2A").exercises[1], loadMode: "plates" };
+  const completed = { ...exercise, finishedAt: 1,
+    sets: exercise.sets.map(() => ({ load: 27.5, reps: U.maximum(exercise) })) };
+  const objective = { load: 27.5, reps: U.maximum(exercise) };
+  completed.attempt = U.assess(completed, objective);
+  const original = structuredClone(completed);
+  assert.equal(U.currentAttempt(completed).next.awaitingLoad, true);
+  assert.equal(U.currentAttempt(completed, Infinity).next.awaitingLoad, true);
+  assert.equal(U.seed(exercise, [completed]).awaitingLoad, true);
+  const target = { load: 28.75, reps: U.minimum(exercise) };
+  for (let reopen = 0; reopen < 3; reopen++) {
+    const history = U.currentAttempt(completed, 1.25);
+    const next = U.seed(exercise, [completed], null, 1.25);
+    assert.deepEqual(history.next.objective, target);
+    assert.deepEqual(next.objective, target);
+    assert.equal(history.next.awaitingLoad, false);
+    assert.deepEqual(next.proposal.reps, history.next.reps);
+  }
+  assert.deepEqual(completed, original);
+  const alreadyResolved = { ...completed, attempt: U.assess(completed, objective, 1.25) };
+  assert.deepEqual(U.currentAttempt(alreadyResolved, 1.25).next.objective, target);
+  assert.deepEqual(U.seed(exercise, [alreadyResolved], null, 1.25).objective, target);
+  const total = { ...exercise, loadMode: undefined };
+  assert.equal(U.seed(total, [completed], null, 2).objective.load, null);
+});
