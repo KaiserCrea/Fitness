@@ -722,18 +722,24 @@ window.runFitness = async function ({
   }
   const availableChoices = () => s.start && week() >= 0 && week() <= 12
     ? engine.allowedSessions(week(), today()).filter(canStart) : [];
-  function sessionChoiceMarkup() {
-  const options = availableChoices(), fresh = options.filter(code=>!completedOn(code)), repeated = options.filter(code=>completedOn(code));
-  const groups = [
-    [sunday() ? "Séances G à rattraper" : "Cycle principal G", fresh.filter(code=>code.startsWith("G"))],
-    ["Athlétique", fresh.filter(code=>code.startsWith("ATHLÉTIQUE"))],
-    ["Full Mix", fresh.filter(code=>code.startsWith("FULL MIX"))],
-    ["Refaire une séance aujourd’hui", repeated],
-  ];
-  return `<div class="modal"><h3>Choisir une séance</h3><div class="today-complement-modal-options">${groups.map(([title,codes])=>
-    codes.length?`<h4>${E(title)}</h4><div class="phase3-home-actions">${codes.map(code=>btn("detail:"+code,(completedOn(code)?"Refaire ":"")+label(code))).join("")}</div>`:"").join("")}
-    ${canStart("LIBRE")&&(s.freePlans||[]).length?`<h4>Séances personnalisées</h4><div class="phase3-home-actions">${s.freePlans.map(p=>btn("openPlan:"+p.id,p.name)).join("")}</div>`:""}
-    </div><div class="modal-actions">${btn("close","Retour")}</div></div>`;
+  function sessionChoiceMarkup(){
+  const options=availableChoices(),fresh=options.filter(code=>!completedOn(code)),repeated=options.filter(code=>completedOn(code));
+  const recommended=plan()[3];
+  const choice=(code,repeat=false)=>{
+    const ath=code.startsWith("ATHLÉTIQUE"), fm=code.startsWith("FULL MIX"), preferred=ath&&code===recommended;
+    const desc=ath?"":fm?"Séance complète":sessionGroups(code).replaceAll(" / "," · ");
+    return `<button type="button" class="phase5-choice${preferred?" is-recommended":""}${repeat?" is-repeat":""}" data-do="detail:${E(code)}"${preferred?' aria-label="'+E((repeat?"Refaire ":"")+label(code)+" · Séance prévue cette semaine")+'"':""}>
+      ${repeat?icon("rotate"):""}<span><b class="phase5-choice-code">${E((repeat?"Refaire ":"")+label(code))}</b>${desc?`<small>${E(desc)}</small>`:""}</span>${repeat?icon("chevron"):""}</button>`;
+  };
+  const group=(title,codes,extra="",kind="")=>codes.length?`<section class="phase5-choice-section"><h4>${E(title)}</h4><div class="phase5-choice-grid ${kind}">${codes.map(code=>choice(code,kind==="phase5-repeat-grid")).join("")}</div>${extra}</section>`:"";
+  const athletic=fresh.filter(code=>code.startsWith("ATHLÉTIQUE")).sort((a,b)=>a.localeCompare(b,"fr"));
+  const personalized=canStart("LIBRE")&&(s.freePlans||[]).length?`<section class="phase5-choice-section"><h4>Séances personnalisées</h4><div class="phase5-choice-grid">${s.freePlans.map(p=>`<button type="button" class="phase5-choice" data-do="openPlan:${E(p.id)}"><span><b class="phase5-choice-code">${E(p.name)}</b><small>${p.ids.length} exercice(s)</small></span></button>`).join("")}</div></section>`:"";
+  return `<div class="modal phase5-session-picker"><h3>Choisir une séance</h3><div class="phase5-choice-sections">
+    ${group(sunday()?"Séances G à rattraper":"Cycle principal G",fresh.filter(code=>code.startsWith("G")))}
+    ${group("Athlétique",athletic,recommended?`<p class="phase5-choice-note"><i></i>${E(label(recommended))} · Séance prévue cette semaine</p>`:"","phase5-ath-grid")}
+    ${group("Full Mix",fresh.filter(code=>code.startsWith("FULL MIX")))}
+    ${personalized}${group("Séance déjà réalisée",repeated,"","phase5-repeat-grid")}
+    </div><div class="phase5-picker-footer">${btn("close","Retour")}</div></div>`;
 }
   function home() {
     const date = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -763,10 +769,13 @@ window.runFitness = async function ({
     } else heading = "Repos recommandé";
     const choose = (availableChoices().some((choice) => finished || choice !== code) ||
       (canStart("LIBRE") && (s.freePlans || []).length))
-      ? btn("chooseSession", "Choisir une séance", !action) : "";
-    return hero + `<div class="card cancelled-session-card${finished ? " phase4-completed" : ""}"><div><h2 class="section-title">${E(heading)}</h2>
+      ? btn("chooseSession", finished ? "Choisir une autre séance" : "Choisir une séance", !action) : "";
+    if (finished && canStart(finished.code) && finished.code !== "LIBRE") {
+      action = btn("detail:" + finished.code, "Refaire " + label(finished.code));
+    }
+    return hero + `<div class="card cancelled-session-card${finished ? " phase4-completed phase5-completed" : ""}"><div>${finished ? '<span class="phase5-completed-icon" aria-hidden="true">'+icon("check")+'</span>' : ""}<h2 class="section-title">${E(heading)}</h2>
       ${instructions ? `<div class="small muted">${E(instructions)}</div>` : ""}</div>
-      ${action || choose ? `<div class="phase3-home-actions">${action}${choose}</div>` : ""}</div>`;
+      ${action || choose ? `<div class="phase3-home-actions">${finished ? choose+action : action+choose}</div>` : ""}</div>`;
   }
 
   const levels = Object.fromEntries(A.difficulty.map((x) => [x, x]));
@@ -1186,11 +1195,11 @@ window.runFitness = async function ({
                 year: "numeric",
               })
             : tab === "program"
-              ? "Organisation des Séances"
+              ? "Organisation des séances"
               : tab === "history"
-                ? "Suivi du parcours"
+                ? "Historique des séances"
                 : tab === "progress"
-                  ? "Suivi des Performances"
+                  ? "Suivi des performances"
                   : s.start && week() > 0
                     ? "Semaine " + Math.min(week(), 12) + " / 12"
                     : "Cycle G",
@@ -1205,8 +1214,8 @@ window.runFitness = async function ({
                     ? "session-hero-g2"
                     : "")
             : tab === "program"
-              ? "program-header"
-              : "compact",
+              ? "program-header phase5-main-header"
+              : (tab === "history" || tab === "progress") ? "compact phase5-main-header" : "compact",
         );
     headerMarkup = headerMarkup.replace(
       /<button class="cycle-chip".*?<\/button>/,

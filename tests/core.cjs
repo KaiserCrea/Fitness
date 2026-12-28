@@ -552,6 +552,7 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
   stores.set("fitness-2027-v82", make(new Map()));
   stores.set("fitness-2027-v82-final", make(new Map()));
   stores.set("fitness-2027-v83-final", make(new Map()));
+  stores.set("fitness-2027-v84-final", make(new Map()));
   const caches = {
     keys: async () => [...stores.keys()],
     open: async (k) => {
@@ -587,6 +588,7 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
   assert(stores.has("sculptex-v1"));
   assert(stores.has("fitness-2027-v82-final"));
   assert(stores.has("fitness-2027-v83-final"));
+  assert(stores.has("fitness-2027-v84-final"));
 });
 
 test("V71 : un échec de copie conserve aussi le cache historique", async () => {
@@ -657,7 +659,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v83"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v84"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -823,7 +825,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v83"></script>'
+          ? '<script src="./app.js?v=2027-v84"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -864,7 +866,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v83"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v84"));
   },
 );
 
@@ -1407,9 +1409,11 @@ test("barre : l’incrément configuré après le plafond aligne bilan et séanc
   assert.equal(U.seed(total, [completed], null, 2).objective.load, null);
 });
 
-test("V82 : le dimanche ajoute les choix complémentaires sans déplacer la rotation", () => {
+test("V84 : les quatre ATH sont accessibles sans déplacer la rotation", () => {
   const normal = E.plan(1);
-  assert.deepEqual(E.allowedSessions(1,"2026-12-26"), normal.filter(Boolean));
+  assert.deepEqual(E.allowedSessions(1,"2026-12-26"), [
+    ...normal.filter(Boolean), "ATHLÉTIQUE B", "ATHLÉTIQUE C", "ATHLÉTIQUE D"
+  ]);
   assert.deepEqual(E.allowedSessions(1,"2026-12-27"), [
     "G1A", "G2A", "G3A", "ATHLÉTIQUE A", "FULL MIX 1", "FULL MIX 2",
     "ATHLÉTIQUE B", "ATHLÉTIQUE C", "ATHLÉTIQUE D",
@@ -1542,4 +1546,18 @@ test("V83 : états de tendance sans confondre comparaison et tendance persistant
   assert.equal(presentation({badge:"en_retrait",trend:"regression_persistante"},true)[2],"Régression");
   assert.equal(presentation(null,true)[2],"Référence");
   assert.equal(presentation(null,false)[2],"À calibrer");
+});
+
+test("V84 : choix ATH tous les jours et rotation indépendante", () => {
+  for(let week=1;week<=12;week++){
+    const expected="ATHLÉTIQUE "+"ABCD"[(week-1)%4];
+    assert.equal(E.plan(week)[3],expected);
+    for(const day of ["2026-12-28","2026-12-29","2026-12-30","2026-12-31","2027-01-01","2027-01-02","2027-01-03"]){
+      for(const letter of "ABCD") assert(E.canStartSession(week,day,"ATHLÉTIQUE "+letter,[]));
+      assert(!E.canStartSession(week,day,"ATHLÉTIQUE Z",[]));
+      assert.equal(E.plan(week)[3],expected);
+    }
+  }
+  assert(!E.canStartSession(13,"2027-03-15","ATHLÉTIQUE A",[]));
+  assert(!E.canStartSession(0,"2026-12-20","ATHLÉTIQUE A",[]));
 });

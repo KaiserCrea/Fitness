@@ -1,4 +1,4 @@
-"""Recette mobile V83 sur données fictives avec les applications réelles."""
+"""Recette mobile V84 sur données fictives avec les applications réelles."""
 from argparse import ArgumentParser
 from pathlib import Path
 import re
@@ -38,8 +38,8 @@ def run(browser, baseline, sculptex, captures):
           await store.save(verifyCycle(state));
           return state;
         }''')
-        page = upgrade(page, origin, '2026-12-27', versions, FITNESS, 83, errors,
-                       cache_name='fitness-2027-v83-final')
+        page = upgrade(page, origin, '2026-12-27', versions, FITNESS, 84, errors,
+                       cache_name='fitness-2027-v84-final')
         assert snapshot(page) == seed
         f_action(page, 'cancel')
         expect(page.get_by_text('Repos recommandé', exact=True)).to_be_visible()
@@ -119,7 +119,7 @@ def run(browser, baseline, sculptex, captures):
         expect(page.get_by_role('heading',name='G2.1',exact=True)).to_be_visible()
         f_tab(page,'today')
         f_action(page,'chooseSession')
-        expect(picker.locator('[data-do="detail:G2A"]')).to_have_text('Refaire G2.1')
+        expect(picker.locator('[data-do="detail:G2A"] .phase5-choice-code')).to_have_text('Refaire G2.1')
         f_action(page,'detail:FULL MIX 1')
         expect(page.locator('[data-program-goal]').first).to_have_text('3 × 12 · 120 s')
         page.locator('[data-do="begin:FULL MIX 1"]').click()
@@ -155,7 +155,21 @@ def run(browser, baseline, sculptex, captures):
         f_tab(page,'today')
         assert not page.get_by_text('Consulter la séance',exact=True).count()
         f_action(page,'chooseSession')
-        expect(page.locator('[data-overlay=chooseSession] [data-do="detail:G1B"]')).to_have_text('Refaire G1.2')
+        expect(page.locator('[data-overlay=chooseSession] [data-do="detail:G1B"] .phase5-choice-code')).to_have_text('Refaire G1.2')
+        expect(page.locator('.phase5-session-picker .phase5-ath-grid button')).to_have_count(4)
+        expect(page.locator('.phase5-ath-grid .is-recommended .phase5-choice-code')).to_have_text('ATH2')
+        for width in (320,390,430):
+            page.set_viewport_size({'width':width,'height':844})
+            assert page.locator('.phase5-session-picker').evaluate('e => e.scrollWidth <= e.clientWidth+1')
+            shot('v84-choix-'+str(width))
+        page.set_viewport_size({'width':390,'height':844})
+        f_action(page,'detail:ATHLÉTIQUE D')
+        f_action(page,'begin:ATHLÉTIQUE D')
+        f_action(page,'warmup:continue')
+        assert snapshot(page)['draft']['code'] == 'ATHLÉTIQUE D'
+        assert snapshot(page)['draft']['week'] == 2
+        f_action(page,'cancel')
+        f_action(page,'chooseSession')
         f_action(page,'detail:G1B')
         expect(page.locator('[data-do="begin:G1B"]')).to_have_text('Recommencer')
         f_action(page,'begin:G1B')
@@ -172,6 +186,16 @@ def run(browser, baseline, sculptex, captures):
         expect(page.locator('.calendar-day-details .history-session-row[data-do]')).to_have_count(2)
         assert not page.locator('.calendar-stats').count()
         assert not page.locator('[data-do="insight:hm:visits"]').count()
+        # Headings are DOM text, with identical font and position on all three tabs.
+        sizes=[]
+        for tab, subtitle in [('program','Organisation des séances'),('progress','Suivi des performances'),('history','Historique des séances')]:
+            f_tab(page,tab)
+            header=page.locator('.phase5-main-header')
+            expect(header.locator('.subtitle')).to_have_text(subtitle)
+            expect(header.locator('h1')).to_be_visible()
+            sizes.append(header.evaluate('e=>[e.getBoundingClientRect().height,getComputedStyle(e.querySelector("h1")).fontSize,getComputedStyle(e.querySelector(".header__content")).bottom]'))
+            shot('v84-entete-'+tab)
+        assert sizes[0] == sizes[1] == sizes[2], sizes
         f_tab(page,'program')
         for width in (320,390,430):
             page.set_viewport_size({'width':width,'height':844})
@@ -237,7 +261,7 @@ def run(browser, baseline, sculptex, captures):
         expect(page.get_by_text('Séance fictive',exact=True)).to_have_count(0)
         assert snapshot(page)['logs'][-1]['freeName'] == 'Séance fictive'
         assert not errors, errors
-        print('OK migration V81, dimanche et rotation, calendrier, FM1, Programme 320/390/430, modèles personnalisés, sauvegardes visibles, hors connexion et Sculptex V34.')
+        print('OK migration V83, dimanche et rotation, calendrier, FM1, Programme 320/390/430, modèles personnalisés, sauvegardes visibles, hors connexion et Sculptex V34.')
 
 
 if __name__ == '__main__':

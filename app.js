@@ -242,7 +242,7 @@ const preMigrationSnapshot=localStorage.getItem(KEY);
 let state={cycle:"A"};
 const launch=()=>{localStorage.setItem("fitness-mode","2027");location.reload()};
 {
-  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v83",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v84",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
   window.runFitness({app,esc,header,icon,groupLabel,prepareSheetLayout,openFullscreenSheet,thumbnailPreviewMarkup,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
     app.textContent="Ouverture interrompue. "+e.message;
 
@@ -1200,7 +1200,7 @@ function openAthSheet(session){
 function renderProgram(){
   const groupIcon='<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3H3M16 4a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 4v3h-3"/></svg>';
   shell(`<header class="header program-header" style="--session-image:url('${headerAsset("Programme")}')">
-    <div class="header__content"><h1>Programme</h1><div class="subtitle">Organisation des Séances</div></div>
+    <div class="header__content"><h1>Programme</h1><div class="subtitle">Organisation des séances</div></div>
     </header>
     <div class="tabs program-tabs program-tabs-under" aria-label="Rubriques du programme">${["sessions","groups","manage"].map((m,i)=>`<button data-pmode="${m}" aria-pressed="${programMode===m}" class="${programMode===m?"on":""}">${[icon("dumbbell"),groupIcon,icon("settings")][i]}<span>${["Séances","Groupes","Paramètres"][i]}</span></button>`).join("")}</div>
     ${programMode==="sessions"?programSessions():programMode==="groups"?programGroups():programManage()}`,programMode==="sessions"?"program-home-screen":"program-scroll-screen");
@@ -1907,7 +1907,7 @@ function openHeightModal(){openModal(`<h3>Taille</h3><p>Elle sert uniquement au 
 function renderProgress(){
   if(progressionView==="history")progressionView="overview";
   const body=progressionView==="overview"?renderProgressOverview():progressionView==="measurements"?renderMeasurements():renderProgressPerformance();
-  shell(`${header("Progression","Suivi des Performances","","compact")}${body}`,"progress-screen");
+  shell(`${header("Progression","Suivi des performances","","compact")}${body}`,"progress-screen");
   $$('[data-prog-view]').forEach(b=>b.onclick=()=>{progressionView=b.dataset.progView;persistUI();history.pushState(navState(),"");render();});
   $$("[data-prog-period]").forEach(b=>b.onclick=()=>{progressionPeriod=b.dataset.progPeriod;persistUI();history.pushState(navState(),"");render();});
   $$('[data-overview-period]').forEach(b=>b.onclick=()=>{overviewPeriod=b.dataset.overviewPeriod;persistUI();history.pushState(navState(),"");render();});
@@ -2134,7 +2134,7 @@ function renderHistory(){
   const scoped=historyScope(historyPeriod,historyYear),hs=scoped.history,old=scoped.old;
   const total=hs.reduce((a,h)=>a+(+h.duration||0),0),count=hs.length+old.reduce((a,w)=>a+(+w.count||0),0);
   const weekDur=weeklyDurations(hs),weekCounts=weeklySessionCounts(hs,old),best=Math.max(...Object.values(weekDur),0),knownDurations=hs.map(h=>Number(h.duration)).filter(n=>Number.isFinite(n)&&n>0),avgSession=knownDurations.length?formatAverageSession(knownDurations):"—",attendance=attendancePct(historyYear,hs,old);
-  shell(`${header("Historique","Suivi du parcours","","compact")}
+  shell(`${header("Historique","Historique des séances","","compact")}
     <div class="progress-home-tabs history-home-tabs">${[["week","Semaine"],["month","Mois"],["year","Année"],["all","Toutes"]].map(([p,l])=>`<button data-hperiod="${p}" class="${historyPeriod===p?"on":""}">${l}</button>`).join("")}</div>
     <div class="history-year"><button id="prev-year">‹</button><button class="history-period-title" id="history-period-picker">${esc(scoped.label)}</button><button id="next-year">›</button></div>${historyIsCurrentPeriod()?"":'<button class="today-period-btn" id="history-today">Aujourd’hui</button>'}
     <div class="history-grid">
@@ -3121,5 +3121,5 @@ render();
 if(isPageReload)requestAnimationFrame(()=>window.scrollTo({top:reloadScrollY,left:0,behavior:"auto"}));
 else if(view.type==="root")restoreTabScroll(tab);
 showBackupReminder();
-if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v83",{updateViaCache:"none"}).catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v84",{updateViaCache:"none"}).catch(()=>{});
 })();

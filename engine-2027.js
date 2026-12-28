@@ -45,7 +45,8 @@
   const isSunday = (date) => new Date(date + "T12:00:00Z").getUTCDay() === 0;
   function allowedSessions(week, date) {
     const planned = plan(week).filter(Boolean);
-    if (!isSunday(date) || week === 0) return planned;
+    // The weekly plan is a recommendation; manual ATH choices are independent.
+    if (week === 0) return planned;
     return [...new Set([...planned, ...["A", "B", "C", "D"].map((letter) => "ATHLÉTIQUE " + letter)])];
   }
   function canStartSession(week,date,code,logs=[]) {
