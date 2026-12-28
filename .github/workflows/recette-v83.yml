@@ -14,3 +14,39 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/core.cjs
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: c7f3d19872a770c43905b33466d12f14cd44e7b7
+          path: baseline-v82
+      - uses: actions/checkout@v4
+        with:
+          repository: KaiserCrea/sculptex
+          ref: 83b568dcd3bdc490f5b68b0b4459b82f23686349
+          path: sculptex-v34
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: Recette mobile isolée
+        run: |
+          PYTHONPATH=tests/cross python - <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from phase3 import run
+          captures = Path('captures-v83').resolve()
+          captures.mkdir(exist_ok=True)
+          with sync_playwright() as pw, pw.chromium.launch(args=['--no-sandbox']) as browser:
+              run(browser, Path('baseline-v82').resolve(), Path('sculptex-v34').resolve(), captures)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-v83
+          path: captures-v83/
+          if-no-files-found: ignore
