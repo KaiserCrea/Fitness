@@ -1,0 +1,52 @@
+name: Recette V84
+on:
+  push:
+    branches: [fitness-recette-v84]
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/core.cjs
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: f04afc403e337a759f0241eb709084acc78187f5
+          path: baseline-v83
+      - uses: actions/checkout@v4
+        with:
+          repository: KaiserCrea/sculptex
+          ref: f2cd028a859879aa5dd95f709ba66de31852e298
+          path: sculptex-v35
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: Recette mobile isolée
+        run: |
+          PYTHONPATH=tests/cross python - <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from phase3 import run
+          captures = Path('captures-v84').resolve()
+          captures.mkdir(exist_ok=True)
+          with sync_playwright() as pw, pw.chromium.launch(args=['--no-sandbox']) as browser:
+              run(browser, Path('baseline-v83').resolve(), Path('sculptex-v35').resolve(), captures)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-v84
+          path: captures-v84/
+          if-no-files-found: ignore
