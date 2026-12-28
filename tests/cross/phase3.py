@@ -170,7 +170,7 @@ def run(browser, baseline, sculptex, captures):
         assert snapshot(page)['draft']['week'] == 2
         f_action(page,'cancel')
         f_action(page,'chooseSession')
-        f_action(page,'detail:G1B')
+        page.locator('[data-overlay=chooseSession] [data-do="detail:G1B"]').click()
         expect(page.locator('[data-do="begin:G1B"]')).to_have_text('Recommencer')
         f_action(page,'begin:G1B')
         f_action(page,'warmup:continue')
