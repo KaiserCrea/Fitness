@@ -7,6 +7,8 @@ const FitnessUsage = (() => {
   const repsPresent = (value) => Number.isInteger(value) && value >= 0 && value <= 999;
   const validLoad = (value, e) => value === null ||
     (Number.isFinite(value) && (e.loadBasis === "bodyweight" ? value === 0 : value > 0));
+  const validGoal = (goal, e) => goal && Number.isInteger(goal.reps) &&
+    goal.reps >= minimum(e) && goal.reps <= maximum(e) && validLoad(goal.load, e);
   const uniformLoad = (sets) =>
     sets.length && sets.every((set) => set.load === sets[0].load) ? sets[0].load : null;
   const barIds = new Set(["ex-rowing-barre", "ex-curl-biceps-a-la-barre-ez",
@@ -77,6 +79,10 @@ const FitnessUsage = (() => {
   }
 
   function assess(e, objective, increment) {
+    if (!validGoal(objective, e)) objective = {
+      load: validLoad(objective?.load, e) ? objective.load : null,
+      reps: Number.isInteger(objective?.reps) ? Math.min(maximum(e), Math.max(minimum(e), objective.reps)) : minimum(e),
+    };
     const load = uniformLoad(e.sets);
     const recorded = e.sets.map((set) => set.reps);
     const next = (goal, values, weight = goal.load, awaitingLoad = false) => ({
@@ -102,17 +108,29 @@ const FitnessUsage = (() => {
       }
       return result("atteint", next({load, reps: maximum(e)}, targetValues(maximum(e)), load, true), reference);
     }
-    if (reference) return result(reference, next({ load, reps: minimum(e) }, recorded), reference);
-    const goal = { load, reps: Math.min(maximum(e), lowest + 1) };
+    const goal = { load, reps: Math.min(maximum(e), Math.max(minimum(e), lowest + 1)) };
+    if (reference) return result(reference, next(goal, recorded), reference);
     return result("non_atteint", next(goal, targetValues(goal.reps)));
   }
 
   function currentAttempt(e, increment) {
     const stored = e.attempt;
-    if (stored?.rule === 2 &&
-        (!stored.next.awaitingLoad || !Number.isFinite(increment) || increment <= 0)) return stored;
     if (!e.sets.some((set) => !set.skipped && repsPresent(set.reps))) return null;
-    return assess(e, stored?.objective || { load: null, reps: minimum(e) }, increment);
+    const load = uniformLoad(e.sets);
+    // Keep an already acquired palier anchored to the measured load. A pending
+    // palier uses the current equipment increment when it becomes available.
+    const priorStep = stored?.rule === 2 && stored.status === "atteint" && !stored.next?.awaitingLoad &&
+      load !== null && validGoal(stored.next?.objective, e) && stored.next.objective.reps === minimum(e) &&
+      stored.next.objective.load === stored.next.load && stored.next.load > load
+        ? stored.next.load - load : null;
+    if (!stored && load !== null && allRecorded(e) && e.sets.some((set) => set.reps < maximum(e))) {
+      // Older records carry a training reference, without a recorded goal.
+      const reps = Math.max(minimum(e), ...e.sets.map((set) => set.reps));
+      const result = assess(e, null, increment);
+      return { ...result, next: heldObjective(e, { load, reps: Math.min(maximum(e), reps) },
+        e.sets.map((set) => set.reps)) };
+    }
+    return assess(e, stored?.objective, priorStep ?? increment);
   }
 
   function analysisRows(rows) {
@@ -262,10 +280,8 @@ const FitnessUsage = (() => {
 
   function validAttempt(attempt, e) {
     if (!attempt) return false;
-    const validObjective = (goal) => goal && Number.isInteger(goal.reps) &&
-      goal.reps >= minimum(e) && goal.reps <= maximum(e) && validLoad(goal.load, e);
     return ["partiel", "initiale", "recalibrage", "atteint", "non_atteint"].includes(attempt.status) &&
-      validObjective(attempt.objective) && validObjective(attempt.next?.objective) &&
+      validGoal(attempt.objective, e) && validGoal(attempt.next?.objective, e) &&
       validLoad(attempt.next.load, e) && Array.isArray(attempt.next.reps) &&
       attempt.next.reps.length === e.sets.length &&
       attempt.next.reps.every((rep) => rep === null || repsPresent(rep)) &&
@@ -292,7 +308,7 @@ const FitnessUsage = (() => {
     });
   }
 
-  return { qualities, minimum, maximum, uniformLoad, profile, protocol, allRecorded, bar, plates,
+  return { qualities, minimum, maximum, uniformLoad, profile, protocol, allRecorded, bar, plates, validGoal,
     seed, assess, currentAttempt, analysisRows, transitionSeconds, pending, remainingExercise, selectNext, redirect, startTransition,
     countdown, resume, durations, durationLabel, measuredWaiting, validAttempt, validTransitions,
     warmupLimit, warmupElapsed, changeWarmup, warmupExcluded };

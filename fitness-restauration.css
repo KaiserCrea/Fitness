@@ -126,26 +126,18 @@ dialog.fitness-overlay::backdrop {
 .phase2-warmup #warmup-clock { font-size: 40px; font-variant-numeric: tabular-nums; }
 .phase2-warmup > .block { margin-top: 8px; }
 
-.phase2-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.phase2-pair b { display: block; }
-.phase2-pair [data-workout-goal] > b {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.phase2-recovery { margin: 8px 0; }
+.fitness-overlay[data-workout-editor] .modal { min-width: 0; overflow-wrap: anywhere; }
+.rep-target-callout.workout-prescription { flex-direction: column; gap: 3px; text-align: center; }
+.workout-prescription b,
+.workout-series-rest b { font-size: 19px; color: var(--gold); }
+.workout-series-rest { display: flex; justify-content: center; align-items: baseline; gap: 8px; margin: 10px 0; }
+.workout-series-rest span { font-size: 13px; color: #ded8cb; }
 .phase2-references { padding: 3px 0; }
 .phase2-references summary { cursor: pointer; color: var(--gold); }
-.phase2-series { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.phase2-series { display: flex; flex-wrap: wrap; gap: 6px; }
 .phase2-series label { margin-bottom: 4px; }
 .phase2-series input { padding-inline: 5px; text-align: center; }
-.phase2-series .field { min-width: 0; }
-@media (max-width: 340px) {
-  .phase2-series { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
+.phase2-series .field { flex: 1 1 calc((100% + 6px) / var(--series-columns) - 6px); min-width: 0; }
 
 .program-home :is(.program-grid, .complement-grid) .program-card .variant-row {
   display: flex;

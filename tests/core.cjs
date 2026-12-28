@@ -549,6 +549,8 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
     ),
   );
   stores.set("sculptex-v1", make(new Map()));
+  stores.set("fitness-2027-v82", make(new Map()));
+  stores.set("fitness-2027-v82-final", make(new Map()));
   const caches = {
     keys: async () => [...stores.keys()],
     open: async (k) => {
@@ -572,7 +574,7 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
   let done;
   handlers.activate({ waitUntil: (p) => (done = p) });
   await done;
-  assert.deepEqual(deleted, ["fitness-2027-v69"]);
+  assert.deepEqual(deleted, ["fitness-2027-v69", "fitness-2027-v82"]);
   assert.equal(
     await stores.get("fitness-static-images-v24185").match(img),
     "image",
@@ -582,6 +584,7 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
     undefined,
   );
   assert(stores.has("sculptex-v1"));
+  assert(stores.has("fitness-2027-v82-final"));
 });
 
 test("V71 : un échec de copie conserve aussi le cache historique", async () => {
@@ -1223,7 +1226,7 @@ test("V80 : diminutions successives, retour à la cible et recalibrage volontair
     { load: 30, reps: 12 });
   const heavier = U.assess(row(34, [10, 9, 8, 8]), next.objective, 2);
   assert.equal(heavier.status, "recalibrage");
-  assert.deepEqual(heavier.next, { objective: { load: 34, reps: 8 },
+  assert.deepEqual(heavier.next, { objective: { load: 34, reps: 9 },
     load: 34, reps: [10, 9, 8, 8], awaitingLoad: false });
 });
 
@@ -1423,4 +1426,80 @@ test("V82 : quatre séries archivées ne remplissent pas les trois séries de FM
   const observed = {...fm, finishedAt:2, sets:[12,12,11].map(reps=>({load:30,reps}))};
   observed.attempt = FitnessUsage.assess(observed,{load:30,reps:12});
   assert.deepEqual(FitnessUsage.seed(fm,[observed]).proposal, {load:30,reps:[12,12,11]});
+});
+
+test("V82 : objectifs intermédiaires calculés au minimum réalisé pour chaque prescription", () => {
+  const U = FitnessUsage;
+  const exercise = E.createDraft("G1A").exercises[0];
+  const sets = (reps, load) => reps.map((reps) => ({ reps, load }));
+  const history = [];
+  for (const [actual, reps, load] of [
+    [[8,8,8,8],9,30], [[9,9,8,8],9,30], [[9,9,9,9],10,30], [[10,10,10,9],10,30],
+    [[11,11,11,11],12,30], [[12,12,12,11],12,30], [[12,12,12,12],8,32],
+  ]) {
+    const goal = U.seed(exercise, history, { kg: 30 }, 2).objective;
+    const row = { ...exercise, sets: sets(actual, 30), finishedAt: history.length + 1 };
+    row.attempt = U.assess(row, goal, 2);
+    history.push(row);
+    assert.deepEqual(U.seed(exercise, history, null, 2).objective, { load, reps });
+    assert.equal(row.attempt.status === "atteint", load === 32);
+  }
+  for (const [min, max, start] of [[10,12,10],[10,15,12],[12,15,13],[15,20,16],[20,40,27],[41,50,48]]) {
+    const item = { ...exercise, target: min + "–" + max, sets: sets([start,start,start],30) };
+    const first = U.assess(item, { load:null, reps:min }, 2);
+    assert.equal(first.status, "initiale");
+    assert.deepEqual(first.next.objective, { load:30, reps:start+1 });
+    for (const [actual, expected] of [
+      [[start+1,start+1,start], {load:30,reps:start+1}],
+      [[max,max,max-1], {load:30,reps:max}],
+      [[max,max,max], {load:32,reps:min}],
+    ]) assert.deepEqual(U.assess({ ...item, sets:sets(actual,30) },
+      { load:30, reps:actual[0] }, 2).next.objective, expected);
+  }
+});
+
+test("V82 : plafond dépassé, palier différé et historique intact", () => {
+  const U = FitnessUsage;
+  const drill = { ...E.createDraft("G2A").exercises[1], id:"ex-curl-biceps-au-pupitre-avec-barre-ez" };
+  const target = { load:25, reps:12 };
+  for (const [actual, mastered] of [
+    [[13,13,13],true], [[13,13,12],true], [[13,13,11],false],
+    [[12,12,12],true], [[12,12,11],false],
+  ]) {
+    const row = { ...drill, target:"8–12", finishedAt:1, sets:actual.map((reps) => ({ reps, load:25 })) };
+    row.attempt = U.assess(row, target);
+    const snapshot = structuredClone(row);
+    assert.deepEqual(row.attempt.next.objective, target);
+    assert.equal(row.attempt.next.awaitingLoad, mastered);
+    for (let i=0; i<3; i++)
+      assert.deepEqual(U.seed(row, [row], null, 2.5).objective, mastered ? {load:27.5,reps:8} : target);
+    assert.deepEqual(row, snapshot);
+    if (mastered) {
+      const acquired = { ...row, attempt:U.assess(row,target,2.5) };
+      assert.deepEqual(U.currentAttempt(acquired, 5).next.objective, { load:27.5,reps:8 });
+    }
+  }
+});
+
+test("V82 : autocontrôle des objectifs hérités et isolation des prescriptions et charges", () => {
+  const U = FitnessUsage;
+  const exercise = E.createDraft("G1A").exercises[0];
+  const fm = E.createDraft("FULL MIX 1").exercises[0];
+  const row = { ...exercise, sets:[10,10,10,10].map((reps) => ({reps,load:30})), finishedAt:1,
+    attempt:{rule:2,status:"initiale",objective:{load:null,reps:8},
+      next:{objective:{load:30,reps:8},load:30,reps:[10,10,10,10],awaitingLoad:false}} };
+  const original = JSON.stringify(row);
+  assert.deepEqual(U.currentAttempt(row).next.objective, { load:30,reps:11 });
+  assert.deepEqual(U.seed(exercise,[row]).objective, { load:30,reps:11 });
+  assert.deepEqual(U.seed(fm,[row]).proposal, { load:null,reps:[null,null,null] });
+  assert.equal(JSON.stringify(row),original);
+  const invalid = { ...row, attempt:{ ...row.attempt, objective:{load:30,reps:25}} };
+  assert.deepEqual(U.currentAttempt(invalid).next.objective, { load:30,reps:12 });
+  const bar = E.createDraft("G2A").exercises[1];
+  const side = { ...bar, loadMode:"plates", finishedAt:2,
+    sets:bar.sets.map(() => ({load:27.5,reps:U.maximum(bar)})) };
+  side.attempt = U.assess(side, { load:27.5, reps:U.maximum(bar) }, 1.25);
+  assert.deepEqual(U.seed(bar,[side]).objective, {load:null,reps:U.minimum(bar)});
+  assert.deepEqual(U.seed(side,[side]).objective, {load:28.75,reps:U.minimum(bar)});
+  assert.deepEqual(U.seed({ ...side, loadBasis:"per_hand" },[side]).objective, {load:null,reps:U.minimum(bar)});
 });

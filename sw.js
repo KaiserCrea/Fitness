@@ -1,5 +1,5 @@
 const RELEASE = 82;
-const CACHE = "fitness-2027-v" + RELEASE;
+const CACHE = "fitness-2027-v" + RELEASE + "-final";
 const IMAGE_CACHE = "fitness-static-images-v24185";
 const CORE = [
   "./index.html",
@@ -86,7 +86,7 @@ function fitnessImage(url) {
 function olderRelease(key) {
   const match = /^fitness-2027-v(\d+)$/.exec(key);
   return match
-    ? Number(match[1]) < RELEASE
+    ? Number(match[1]) <= RELEASE
     : /^fitness-v24-(?:18|19|20|21|22|23|24|25)-/.test(key);
 }
 function validResponse(url, response) {

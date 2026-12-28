@@ -747,8 +747,8 @@ function overviewDurationBars(series,selectedAnchor=''){
           : "À mesurer à la charge cible";
         return card(`<h3>Dernière performance</h3><b>${esc(from.name)}</b><div class="tiny muted">${formatDate(from.date)} · ${esc(label(from.code))}</div>
           <p>${esc(load === null ? "Charges variées" : loadLabel(load, from))} · ${esc(actual.join(" / "))} rép.</p>
-          <p>Prochain objectif · ${model.awaitingLoad ? "Palier à déterminer" :
-            esc(from.sets.length + " × " + goal.reps + " · " + loadLabel(goal.load, from))}</p>
+          <p>Prochain objectif · ${esc(from.sets.length + " × " + goal.reps +
+            (from.perSide ? " / côté" : "") + " · " + loadLabel(goal.load, from))}${model.awaitingLoad ? " · Palier à configurer" : ""}</p>
           <p class="tiny muted">Écart restant · ${esc(model.awaitingLoad ? "À mesurer après choix du palier" : remaining)}</p>
           ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, [], nutrition())))}</p></details>` : ""}`);
       })() : card("<h3>Dernière performance</h3><p>Aucun relevé sur cette période.</p>");

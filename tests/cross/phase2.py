@@ -288,9 +288,11 @@ def verify_bar_progression(browser, sculptex):
         page.locator('[data-do="skipSleep"]').click()
         page.locator('[data-do="warmup:continue"]').click()
         for reopen in range(2):
+            card_goal = page.locator('[data-workout-card="1"] [data-card-goal]')
+            expect(card_goal).to_contain_text('3 × 8 · 120 s')
+            expect(card_goal).to_contain_text('2 × 28,75 kg (57,5 kg de disques hors barre)')
             page.locator('[data-do="exercise:1"]').click()
             editor = page.locator('dialog[data-workout-editor="1"][open]')
-            expect(editor.locator('[data-workout-goal]')).to_contain_text(next_goal)
             expect(editor.locator('[data-field="load:1"]')).to_have_value('28.75')
             assert [field.input_value() for field in editor.locator('[data-set-reps]').all()] == ['8'] * 3
             page.keyboard.press('Escape')

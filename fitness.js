@@ -488,21 +488,24 @@ window.runFitness = async function ({
   const loadLabel = (load, e) => e.loadBasis === "bodyweight" ? "Poids du corps" :
     load === null ? "À calibrer" : FitnessUsage.plates(e) ?
       `2 × ${load.toLocaleString("fr-FR")} kg (${(2 * load).toLocaleString("fr-FR")} kg de disques hors barre)` : load + " " + bases[e.loadBasis];
+  const repTarget = (e, reps) => `${e.sets.length} × ${reps}${e.perSide ? " / côté" : ""}`;
+  const goalLoadLabel = (e, goal, awaitingLoad) =>
+    loadLabel(goal.load, e) + (awaitingLoad ? " · Palier à configurer" : "");
   function exerciseReference(e, code) {
     const row = FitnessUsage.bar(e) && !s.draft && s.barModes?.[e.id] === "plates" ? withMode(e, "plates") : e;
     const model = proposals(row, code);
     return loadLabel(model.proposal.load, row) +
       (model.indicative && model.proposal.load !== null ? " · repère indicatif" : "");
   }
-  function prescription(e) {
-    return `${e.sets.length} × ${E(e.target)} ${e.perSide ? "/ côté" : ""} · ${e.restSeconds} s`;
-  }
   function exercise(e, i, code) {
+    const row = FitnessUsage.bar(e) ? withMode(e, s.barModes?.[e.id]) : e;
+    const { objective, indicative, awaitingLoad } = proposals(row, code);
     return `<div class="session-row">
       ${thumb(e.id, true, code)}<div class="session-copy">
       <div class="ex-name"><span class="inline-no">${i + 1}.</span> ${E(e.name)}</div>
-      <div class="ex-sub">${E(FitnessInsights.groupOf(e))} · ${E(e.note)} ${E(exerciseReference(e, code))}</div>
-      <div class="program-prescription">${prescription(e)}</div></div>
+      <div class="ex-sub">${E(FitnessInsights.groupOf(e))}${e.note ? " · " + E(e.note) : ""}</div>
+      <div class="program-prescription" data-program-goal>${E(repTarget(row, objective.reps))} · ${row.restSeconds} s</div>
+      <div class="ex-sub">${E(goalLoadLabel(row, objective, awaitingLoad))}${indicative && objective.load !== null ? " · repère indicatif" : ""}</div></div>
       <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche technique">${icon("chevron")}</button></div>`;
   }
   const attemptWords = {
@@ -517,11 +520,10 @@ window.runFitness = async function ({
     const attempt = attemptFor(e);
     if (!attempt) return "";
     const { objective, awaitingLoad } = attempt.next;
-    return `${e.sets.length} × ${objective.reps} · ${loadLabel(objective.load, e)}${awaitingLoad ? " · Palier à configurer" : ""}`;
+    return `${repTarget(e, objective.reps)} · ${goalLoadLabel(e, objective, awaitingLoad)}`;
   }
   const repList = (reps) => reps.some((rep) => rep !== null && rep !== undefined && rep !== "")
     ? reps.map((rep) => rep === "" ? "—" : rep ?? "—").join(" / ") : "";
-  const goalLabel = (e, goal) => `${e.sets.length} × ${goal.reps} · ${loadLabel(goal.load, e)}`;
   function activeExerciseCard(e, i, code, current, hasTransition) {
     const status = exerciseStatus(e);
     const attempt = attemptFor(e);
@@ -533,12 +535,12 @@ window.runFitness = async function ({
     return `<article class="exercise-card ${current === i ? "current" : ""}" data-workout-card="${i}">
       ${thumb(e.id, true, code)}
       <div class="ex-info"><div class="ex-name"><span class="inline-no">${i + 1}.</span> ${E(e.name)}</div>
-        <div class="ex-sub">${E(FitnessInsights.groupOf(e))} · ${prescription(e)}</div>
+        <div class="ex-sub">${E(FitnessInsights.groupOf(e))}</div>
         ${performed ? `<div class="ex-ref" data-workout-actual>Réalisé · ${E(series(e))}</div>` : ""}
-        ${pending ? `<div class="ex-ref" data-card-goal>Objectif · ${E(goalLabel(pending.edited, pending.target))}</div>
-          ${repList(pending.reps) || pending.model.proposal.load !== pending.target.load
-            ? `<div class="ex-ref" data-card-proposal>Prérempli · ${E(repList(pending.reps) || "—")}${proposedLoad !== null ? ` · ${E(loadLabel(proposedLoad, pending.edited))}` : ""}</div>` : ""}` : ""}
-        ${attempt ? `<div class="ex-ref" data-next-objective>Prochain objectif · ${E(nextObjective(e))}</div>` : ""}
+        ${pending ? `<div class="ex-ref" data-card-goal>${E(repTarget(pending.edited, pending.target.reps))} · ${e.restSeconds} s<br>${E(goalLoadLabel(pending.edited, pending.target, pending.model.awaitingLoad))}</div>
+          ${repList(pending.reps)
+            ? `<div class="ex-ref" data-card-proposal>Prérempli · ${E(repList(pending.reps))}${proposedLoad !== null && proposedLoad !== pending.target.load ? ` · ${E(loadLabel(proposedLoad, pending.edited))}` : ""}</div>` : ""}` : ""}
+        ${attempt ? `<div class="ex-ref" data-next-objective>Prochain objectif · ${E(repTarget(e, attempt.next.objective.reps))} · ${e.restSeconds} s<br>${E(goalLoadLabel(e, attempt.next.objective, attempt.next.awaitingLoad))}</div>` : ""}
         ${attempt?.reference && attempt.status === "atteint" ? `<div class="tiny muted">${attemptWords[attempt.reference]}</div>` : ""}
       </div>
       <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche technique">${icon("chevron")}</button>
@@ -572,16 +574,15 @@ window.runFitness = async function ({
     const model = proposals(edited, code);
     const saved = e.sets.some((set) => set.reps !== null);
     const { common, mixed, hasValues } = editorLoad(edited);
-    const target = (!modeChanged && (e.goal || e.attempt?.objective)) || model.objective;
-    const load = modeChanged && !e.sets.some((set) => set.input?.kg !== undefined) ? "" :
+    const previousGoal = e.attempt?.objective || e.goal;
+    const target = !modeChanged && FitnessUsage.validGoal(previousGoal, edited) ? previousGoal : model.objective;
+    const load = modeChanged && !e.sets.some((set) => set.input?.kg !== undefined) ? (saved ? "" : model.proposal.load) :
       hasValues || saved ? common : model.proposal.load;
     const reps = e.sets.map((set,j) => set.input?.rep ?? (saved ? set.reps : model.proposal.reps[j]));
     return { edited, inputMode, model, saved, mixed, target, load, reps };
   }
   function exerciseEditor(e, i) {
-    const { edited, inputMode, model, saved, mixed, target, load: value, reps } = workoutValues(e, s.draft.code);
-    const next = FitnessUsage.selectNext(s.draft, i);
-    const transition = next === null ? "—" : FitnessUsage.transitionSeconds(e, s.draft.exercises[next]) + " s";
+    const { edited, inputMode, model, saved, mixed, load: value, reps } = workoutValues(e, s.draft.code);
     const showLast = model.source && model.last.length;
     const showProposal = !saved && e.loadBasis !== "bodyweight" && model.proposal.load !== null;
     const load = e.loadBasis === "bodyweight" ? "" :
@@ -593,9 +594,8 @@ window.runFitness = async function ({
     return `<dialog class="modal-overlay fitness-overlay" aria-labelledby="editor-heading" data-workout-editor="${i}"><div class="modal" tabindex="-1" autofocus>
       <h3 id="editor-heading">Saisie des performances</h3>
       <p><b>${E(e.name)}</b></p>
-      <div class="phase2-pair rep-target-callout"><span>Prescription <b>${e.sets.length} × ${E(e.target)}${e.perSide ? " / côté" : ""}</b></span>
-        <span data-workout-goal>Objectif <b>${E(goalLabel(edited, target))}</b></span></div>
-      <div class="phase2-pair phase2-recovery tiny muted"><span>Repos entre séries <b>${e.restSeconds} s</b></span><span>Avant l’exercice suivant <b>${transition}</b></span></div>
+      <div class="rep-target-callout workout-prescription"><span>Prescription</span><b data-workout-prescription>${E(repTarget(e, e.target))}</b></div>
+      <div class="workout-series-rest"><span>Repos entre séries</span><b>${e.restSeconds} s</b></div>
       ${showLast || showProposal || model.indicative ? `<details class="phase2-references"><summary>Informations précédentes</summary><p class="tiny muted workout-charge-references">
         ${showLast ? `<span data-last-performance>
         ${model.source === "archive" ? "Archive" : "Dernière réalisation"}${model.date ? " · " + E(model.date) : ""}${model.code ? " · " + E(label(model.code)) : ""} · ${E(model.last.map((rep)=>rep ?? "—").join(" / "))}
@@ -605,7 +605,7 @@ window.runFitness = async function ({
         ${model.indicative ? '<br>Charge proposée d’après un repère indicatif.' : ""}</p></details>` : ""}
       ${model.awaitingLoad ? '<p class="tiny muted">Prochain palier à déterminer.</p>' : ""}
       ${load}
-      <div class="phase2-series">${e.sets.map((set, j) =>
+      <div class="phase2-series" style="--series-columns:${Math.min(4, e.sets.length)}">${e.sets.map((set, j) =>
         `<div class="field"><label for="workout-reps-${j}">Série ${j + 1}</label>
           <input id="workout-reps-${j}" data-set-reps="${j}" data-field="rep:${i}:${j}" inputmode="numeric" type="number" min="0" max="999" value="${E(reps[j])}"></div>`,
       ).join("")}</div>
@@ -617,13 +617,12 @@ window.runFitness = async function ({
     const e = h.exercises[index];
     const mode = e.inputLoadMode || e.loadMode || "total";
     const modeChanged = mode !== (e.loadMode || "total");
-    const edited = withMode(e, mode);
+    const { edited, target: objective } = workoutValues(e, h.code);
     const raw = value("load:" + index);
     const common = parseWorkoutLoad(raw, edited);
     const requiresLoad = e.loadBasis !== "bodyweight";
     if (requiresLoad && raw.trim() && common === null) throw Error("Indiquez une charge valide.");
     const previous = e.attempt || e.result || e.sets.some((set) => set.reps !== null);
-    const objective = (!modeChanged && (e.goal || e.attempt?.objective)) || proposals(edited, h.code).objective;
     const entries = e.sets.map((set, j) => {
       const rep = value("rep:" + index + ":" + j);
       if (!rep.trim()) return null;
@@ -1749,7 +1748,8 @@ window.runFitness = async function ({
   }
   function openExercise(index) {
     const e = s.draft.exercises[index];
-    e.goal ??= e.attempt?.objective || proposals(e, s.draft.code).objective;
+    if (!e.inputLoadMode || e.inputLoadMode === (e.loadMode || "total"))
+      e.goal = workoutValues(e, s.draft.code).target;
     exerciseOpen = index;
     rememberNavigation();
     history.pushState({ ...navState(), fitnessOverlay: "exercise" }, "");

@@ -38,7 +38,8 @@ def run(browser, baseline, sculptex, captures):
           await store.save(verifyCycle(state));
           return state;
         }''')
-        page = upgrade(page, origin, '2026-12-27', versions, FITNESS, 82, errors)
+        page = upgrade(page, origin, '2026-12-27', versions, FITNESS, 82, errors,
+                       cache_name='fitness-2027-v82-final')
         assert snapshot(page) == seed
         f_action(page, 'cancel')
         expect(page.get_by_text('Repos recommandé', exact=True)).to_be_visible()
@@ -48,6 +49,34 @@ def run(browser, baseline, sculptex, captures):
         def shot(name):
             if captures:
                 page.screenshot(path=str(captures / (name + '.png')), animations='disabled')
+
+        def verify_editor(prescription, count, rest, capture):
+            editor = page.locator('[data-workout-editor][open]')
+            expect(editor.locator('[data-workout-prescription]')).to_have_text(prescription)
+            expect(editor.locator('.workout-series-rest b')).to_have_text(rest)
+            expect(editor.locator('[data-set-reps]')).to_have_count(count)
+            expect(editor.get_by_text('Avant l’exercice suivant', exact=True)).to_have_count(0)
+            expect(editor.locator('[data-workout-goal]')).to_have_count(0)
+            for width in (320, 360, 390, 430):
+                page.set_viewport_size({'width':width, 'height':844})
+                assert editor.locator('.modal').evaluate('''modal => {
+                    const box = modal.getBoundingClientRect();
+                    const fields = [...modal.querySelectorAll('[data-set-reps]')].map(e => e.getBoundingClientRect());
+                    const prescription = modal.querySelector('.workout-prescription').getBoundingClientRect();
+                    const center = bounds => (bounds.left + bounds.right) / 2;
+                    return modal.scrollWidth <= modal.clientWidth + 1 &&
+                        Math.abs(center(prescription) - center(box)) <= 1 &&
+                        fields.every(field => field.left >= box.left && field.right <= box.right &&
+                            Math.abs(field.width - fields[0].width) <= 1 && field.top === fields[0].top);
+                }'''), (width, prescription)
+                if width == 320:
+                    shot(capture)
+                    references = editor.locator('.phase2-references summary')
+                    if references.count():
+                        references.click()
+                        assert editor.locator('.modal').evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+                        references.click()
+            page.set_viewport_size({'width':390, 'height':844})
 
         shot('01-accueil-dimanche')
         f_action(page, 'chooseSession')
@@ -71,7 +100,10 @@ def run(browser, baseline, sculptex, captures):
         page.locator('[data-do=saveSleep]').click()
         f_action(page,'warmup:continue')
         other.wait_for_function("kcInbox('recovery').some(item=>item.data.sleep_h===7.5)",polling=100)
+        open_sets(page)
+        verify_editor('4 × 8–12', 4, '120 s', '11-g21-editeur-320')
         record_sets(page,[11,10,9,8],30)
+        assert snapshot(page)['draft']['transitions'][-1]['seconds'] == 120
         f_action(page,'finish')
         page.wait_for_function("document.querySelector('[data-tab=history]').classList.contains('on')")
         current = snapshot(page)['logs'][-1]
@@ -89,20 +121,25 @@ def run(browser, baseline, sculptex, captures):
         f_action(page,'chooseSession')
         assert not picker.locator('[data-do="detail:G2A"]').count()
         f_action(page,'detail:FULL MIX 1')
+        expect(page.locator('[data-program-goal]').first).to_have_text('3 × 12 · 120 s')
         page.locator('[data-do="begin:FULL MIX 1"]').click()
         page.locator('[data-do=skipSleep]').click()
         f_action(page,'warmup:continue')
         card = page.locator('[data-workout-card="0"]')
-        expect(card.locator('[data-card-proposal]')).to_contain_text('12 / 12 / 11 · 30 kg par main')
-        expect(card.locator('[data-card-goal]')).to_contain_text('3 × 12')
+        expect(card.locator('[data-card-proposal]')).to_contain_text('12 / 12 / 11')
+        expect(card.locator('[data-card-goal]')).to_contain_text('3 × 12 · 120 s')
+        expect(card.locator('[data-card-goal]')).to_contain_text('30 kg par main')
         open_sets(page)
         editor = page.locator('[data-workout-editor][open]')
-        expect(editor.locator('[data-workout-goal]')).to_contain_text('3 × 12')
+        verify_editor('3 × 8–12', 3, '120 s', '12-fm1-editeur-320')
         assert [x.input_value() for x in editor.locator('[data-set-reps]').all()] == ['12','12','11']
         shot('03-fm1-editeur')
         record_sets(page,[12,12,11],30)
         expect(card.locator('[data-workout-actual]')).to_contain_text('12 / 12 / 11')
-        expect(card.locator('[data-next-objective]')).to_contain_text('3 × 12 · 30 kg par main')
+        expect(card.locator('[data-next-objective]')).to_contain_text('3 × 12 · 120 s')
+        expect(card.locator('[data-next-objective]')).to_contain_text('30 kg par main')
+        expect(page.locator('#exercise-transition')).to_be_visible()
+        expect(page.locator('[data-do=resumeTransition]')).to_be_disabled()
         shot('04-fm1-carte-apres-enregistrement')
         f_action(page,'cancel')
         expect(page.get_by_text('Repos recommandé',exact=True)).to_have_count(0)

@@ -20,17 +20,17 @@ def finish(page):
     return snapshot(page)["logs"][-1]
 
 
-def upgrade(page, origin, day, versions, candidate, revision, errors=None):
+def upgrade(page, origin, day, versions, candidate, revision, errors=None, cache_name=None):
     versions["Fitness"] = candidate
     update(page)
     try:
         page.wait_for_function(
-            """async revision => {
+            """async cacheName => {
               const reg = await navigator.serviceWorker.getRegistration();
-              return await caches.has("fitness-2027-v" + revision) && reg.active?.state === "activated" &&
+              return await caches.has(cacheName) && reg.active?.state === "activated" &&
                 !reg.installing && !reg.waiting;
             }""",
-            arg=revision, polling=100, timeout=45000,
+            arg=cache_name or f"fitness-2027-v{revision}", polling=100, timeout=45000,
         )
     except Exception as error:
         state = page.evaluate("""async () => {
