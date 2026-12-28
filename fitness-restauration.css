@@ -132,6 +132,10 @@ dialog.fitness-overlay::backdrop {
   gap: 8px;
 }
 .phase2-pair b { display: block; }
+.phase2-pair [data-workout-goal] > b {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .phase2-recovery { margin: 8px 0; }
 .phase2-references { padding: 3px 0; }
 .phase2-references summary { cursor: pointer; color: var(--gold); }
