@@ -1,4 +1,4 @@
-"""Recette mobile V82 sur données fictives avec les applications réelles."""
+"""Recette mobile V83 sur données fictives avec les applications réelles."""
 from argparse import ArgumentParser
 from pathlib import Path
 import re
@@ -38,8 +38,8 @@ def run(browser, baseline, sculptex, captures):
           await store.save(verifyCycle(state));
           return state;
         }''')
-        page = upgrade(page, origin, '2026-12-27', versions, FITNESS, 82, errors,
-                       cache_name='fitness-2027-v82-final')
+        page = upgrade(page, origin, '2026-12-27', versions, FITNESS, 83, errors,
+                       cache_name='fitness-2027-v83-final')
         assert snapshot(page) == seed
         f_action(page, 'cancel')
         expect(page.get_by_text('Repos recommandé', exact=True)).to_be_visible()
@@ -119,7 +119,7 @@ def run(browser, baseline, sculptex, captures):
         expect(page.get_by_role('heading',name='G2.1',exact=True)).to_be_visible()
         f_tab(page,'today')
         f_action(page,'chooseSession')
-        assert not picker.locator('[data-do="detail:G2A"]').count()
+        expect(picker.locator('[data-do="detail:G2A"]')).to_have_text('Refaire G2.1')
         f_action(page,'detail:FULL MIX 1')
         expect(page.locator('[data-program-goal]').first).to_have_text('3 × 12 · 120 s')
         page.locator('[data-do="begin:FULL MIX 1"]').click()
@@ -146,6 +146,32 @@ def run(browser, baseline, sculptex, captures):
         expect(page.get_by_text('Séance terminée',exact=True)).to_be_visible()
         go_day(page,'2026-12-28')
         expect(page.locator('[data-do="detail:G1B"]')).to_be_visible()
+        f_action(page,'detail:G1B')
+        f_action(page,'begin:G1B')
+        f_action(page,'warmup:continue')
+        record_sets(page,[8,8,8,8],30)
+        f_action(page,'finish')
+        first = snapshot(page)['logs'][-1]
+        f_tab(page,'today')
+        assert not page.get_by_text('Consulter la séance',exact=True).count()
+        f_action(page,'chooseSession')
+        expect(page.locator('[data-overlay=chooseSession] [data-do="detail:G1B"]')).to_have_text('Refaire G1.2')
+        f_action(page,'detail:G1B')
+        expect(page.locator('[data-do="begin:G1B"]')).to_have_text('Recommencer')
+        f_action(page,'begin:G1B')
+        f_action(page,'warmup:continue')
+        record_sets(page,[9,9,9,9],30)
+        f_action(page,'finish')
+        state = snapshot(page)
+        second = state['logs'][-1]
+        assert first['sessionId'] != second['sessionId']
+        assert state['logs'][-2] == first
+        assert first['date'] == second['date'] == '2026-12-28'
+        assert first['week'] == second['week'] == 2
+        f_action(page,'insight:day:2026-12-28')
+        expect(page.locator('.calendar-day-details .history-session-row[data-do]')).to_have_count(2)
+        assert not page.locator('.calendar-stats').count()
+        assert not page.locator('[data-do="insight:hm:visits"]').count()
         f_tab(page,'program')
         for width in (320,390,430):
             page.set_viewport_size({'width':width,'height':844})
@@ -168,16 +194,16 @@ def run(browser, baseline, sculptex, captures):
         assert all(page.locator(selector).count() for selector in ('#import','#verify-backup','[data-do=rollback]','[data-do=exportCSV]'))
         shot('06-parametres')
         f_action(page,'editPlan:new')
-        expect(page.get_by_role('heading',name='Créer une séance éphémère')).to_be_visible()
-        page.locator('[data-plan-group]').filter(visible=True).first.wait_for()
-        page.locator('label.ephemeral-pick').filter(has_text='Pectoraux').click()
-        f_action(page,'planExercises')
+        expect(page.get_by_role('heading',name='Créer une séance personnalisée')).to_be_visible()
         page.locator('[data-field=planName]').fill('Séance fictive')
-        choices = page.locator('[data-plan-exercise]')
-        first = choices.nth(0).get_attribute('value')
-        second = choices.nth(1).get_attribute('value')
-        choices.nth(0).check()
-        choices.nth(1).check()
+        f_action(page,'planGroup:Pectoraux')
+        choices = page.locator('[data-do^="togglePlanExercise:"]')
+        first = choices.nth(0).get_attribute('data-do').split(':',1)[1]
+        second = choices.nth(1).get_attribute('data-do').split(':',1)[1]
+        choices.nth(0).click()
+        choices.nth(1).click()
+        f_action(page,'planGroups')
+        expect(page.locator('[data-field=planName]')).to_have_value('Séance fictive')
         f_action(page,'movePlan:1:-1')
         for key,value in [('sets','2'),('minReps','6'),('maxReps','7'),('restSeconds','45')]:
             page.locator(f'[data-exercise-id="{second}"][data-plan-config="{key}"]').fill(value)
@@ -187,7 +213,6 @@ def run(browser, baseline, sculptex, captures):
         assert saved['ids'] == [second,first]
         assert len(snapshot(page)['freePlans']) == 2
         f_action(page,'editPlan:'+saved['id'])
-        f_action(page,'planExercises')
         expect(page.locator('[data-field=planName]')).to_have_value('Séance fictive')
         f_action(page,'savePlan')
         f_action(page,'openPlan:'+saved['id'])

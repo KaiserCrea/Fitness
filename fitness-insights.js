@@ -19,6 +19,17 @@ const FitnessInsights = (() => {
       return "Jambes";
     return groups.find((g) => muscle === g.toLowerCase()) || "Autres";
   };
+  function trendPresentation(result,hasHistory){
+  if(result?.trend==="stagnation")return ["flat","trendflat","Stagnation"];
+  if(result?.trend==="regression_persistante")return ["down-light","trenddown","Régression"];
+  return ({
+    progression_charge:["up-net","trendup","Progression"],
+    progression_reps:["up-light","trendup","Progression"],
+    maintien:["flat","trendflat","Stable"],
+    en_retrait:["down-light","trenddown","En retrait"],
+    charge_hors_cible:["none","target","Hors cible"],
+  })[result?.badge] || (hasHistory?["reference","flag","Référence"]:["none","target","À calibrer"]);
+}
   const civil = (date) => date.toISOString().slice(0, 10);
   const parse = (day) => new Date(day + "T12:00:00Z");
   const shift = (day, offset) =>
@@ -287,6 +298,7 @@ const FitnessInsights = (() => {
         )
         .join("")}</div>`;
     function change(key, value) {
+      if (key === "hm" && value !== "duration") value = "count";
       if (["hs", "os", "as"].includes(key)) {
         const prefix = key[0];
         const target = prefix + "a", p = ui[prefix + "p"];
@@ -456,15 +468,10 @@ function overviewDurationBars(series,selectedAnchor=''){
   const selectedWeek=selectedAnchor?Fit.monday(selectedAnchor):'';
   return `<div class="duration-bars${compactAnnual?' is-year':''}" role="${selectedAnchor?'group':'img'}" aria-label="Durées d’entraînement : ${esc(series.map(x=>x.label+', '+show(x.value)).join(' ; '))}">${series.map(x=>{const pct=x.value>0?Math.max(3,Math.round(x.value/ceil*100)):0;const valueLabel=x.value?(compactAnnual?compact(x.value):show(x.value)):"";const title=x.label+' : '+show(x.value)+(x.missing?' · '+x.missing+' séance(s) sans durée renseignée':'');const isSelected=!!x.anchor&&Fit.monday(x.anchor)===selectedWeek;const weekAttrs=x.anchor?` data-do="${set("oa",x.anchor)}" role="button" tabindex="0" aria-pressed="${isSelected?'true':'false'}"`:"";return `<div class="duration-bar-col${x.anchor?' is-clickable':''}${isSelected?' is-selected':''}"${weekAttrs} title="${esc(title)}" aria-label="${esc(title)}"><b>${esc(valueLabel)}${x.missing?'<sup title="Séances sans durée renseignée">*</sup>':''}</b><div class="duration-bar-space"><i class="${x.value?'':'duration-zero'}" style="${x.value?'height:'+pct+'%':'height:4px'}"></i></div><span>${esc(x.label)}</span></div>`;}).join('')}</div>${series.some(x=>x.missing)?'<p class="duration-data-hint">* Certaines séances sans durée ne sont pas comptées comme zéro minute.</p>':''}`;
 }
-    function trendBadge(result, count) {
-      const [key, symbol, title] = ({
-        progression_charge: ["up-net", "chart", "Progression nette"],
-        progression_reps: ["up-light", "plus", "Progression"],
-        maintien: ["flat", "grip", "Stable"],
-        en_retrait: ["down-light", "arrowleft", "En retrait"],
-      })[result?.badge] || ["none", null, count ? "Référence" : "À calibrer"];
-      return `<div class="trend ${key}"><span class="trend-icon" aria-hidden="true">${symbol ? icon(symbol) : "–"}</span><span class="trend-label">${title}</span></div>`;
-    }
+    function trendBadge(result,count){
+  const [key,symbol,title]=trendPresentation(result,count);
+  return `<div class="trend phase4-trend ${key}"><span class="trend-icon" aria-hidden="true">${icon(symbol)}</span><span class="trend-label">${esc(title)}</span></div>`;
+}
     function performanceList() {
       const rows = dataForProgress();
       const items = Object.values(FITNESS_ENGINE_2027.catalog)
@@ -1006,8 +1013,7 @@ function overviewDurationBars(series,selectedAnchor=''){
               }`
             : "Touchez une date pour consulter son activité."
         }</div>`;
-      const prefix = annual ? String(y) : anchor.slice(0, 7);
-      return `<section class="card training-calendar"><h2>Calendrier d’entraînement</h2><div class="calendar-stats"><div><span>${annual ? "Cette année" : "Ce mois-ci"}</span><b>${rows.filter((h) => h.date.startsWith(prefix)).length}</b><small>Séances Fitness</small></div><div><span>${annual ? "Cette année" : "Ce mois-ci"}</span><b>${visits.filter((day) => day.startsWith(prefix)).length}</b><small>Visites Basic-Fit</small></div></div>
+      return `<section class="card training-calendar"><h2>Calendrier d’entraînement</h2>
         ${annual ? '<button type="button" class="calendar-back-to-month" data-do="' + set("cm", "") + '">‹ Retour au mois</button>' : ""}
         <div class="calendar-month-bar ${annual ? "calendar-year-bar" : ""}"><button data-do="${set("cs", -1)}" aria-label="Période précédente du calendrier">‹</button>
         ${annual ? `<h3>${y}</h3>` : `<button type="button" class="calendar-month-title" data-do="${set("cal", "year")}" aria-label="Afficher le calendrier annuel ${y}">${d.toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" })}</button>`}
@@ -1043,7 +1049,7 @@ function overviewDurationBars(series,selectedAnchor=''){
                     `<p>${esc(series(e))}</p><small>${e.restSeconds} s${e.conditions ? " · " + esc(e.conditions) : ""}</small>
                     ${referenceLabel(e) && state === "Objectif atteint" ? `<p>${esc(referenceLabel(e))}</p>` : ""}
                     ${nextObjective(e) ? `<p class="tiny muted">Prochain objectif · ${esc(nextObjective(e))}</p>` : ""}
-                    ${FitnessUsage.bar(e) ? button(`correctBarLoad:${record.sessionId}:${i}`, "Corriger la charge") : ""}`}
+`}
                   </div>`;
               }).join("") +
               (record.cardio ? recap(record) : ""),
@@ -1103,7 +1109,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         card(
           "<h2>Graphique d’activité</h2>" +
             tabs(
-              { count: "Séances", visits: "Visites", duration: "Durée d’entraînement" },
+              { count: "Séances", duration: "Durée d’entraînement" },
               "hm",
               "filter-row",
             ) +
@@ -1120,7 +1126,7 @@ function overviewDurationBars(series,selectedAnchor=''){
       periodPicker,
       groups,
       saveUI: () => ({ ...ui }),
-      restoreUI: (state) => Object.assign(ui, state),
+      restoreUI: (state) => { Object.assign(ui,state); if (ui.hm !== "duration") ui.hm="count"; },
       resetRecord: () => {
         ui.record = "";
       },
@@ -1139,5 +1145,6 @@ function overviewDurationBars(series,selectedAnchor=''){
     weeklyObjective,
     annualWeeklyResults,
     weeklyGoal,
+    trendPresentation,
   };
 })();

@@ -65,26 +65,30 @@ def run(browser, baseline, sculptex, directory):
         assert page.locator('.history-exercise-status').get_by_text('Objectif atteint',exact=True).count() == 2
         expect(page.get_by_text('Durée d’entraînement ·',exact=False)).to_be_visible()
         assert not page.get_by_text('Attente supplémentaire',exact=True).count()
-        control = page.locator('[data-do^="correctBarLoad:"]').first
-        control.click()
-        correction = page.locator('[data-overlay="correctBarLoad"]')
-        correction.locator('[data-field="correctBarMode"]').select_option('plates')
-        assert correction.locator('[data-field="correctBarWeight"]').input_value() == ''
-        correction.locator('[data-field="correctBarWeight"]').fill('27,5')
-        capture(page,directory,'02-correction-rowing-par-cote-390')
-        correction.locator('[data-do^="saveBarLoad:"]').click()
-        expect(correction).to_have_count(0)
-        saved = snapshot(page)['logs'][0]
-        assert saved['sessionId'] == seed['logs'][0]['sessionId']
-        assert saved['exercises'][1]['loadMode'] == 'plates'
-        assert [x['load'] for x in saved['exercises'][1]['sets']] == [27.5]*3
-        assert [x['reps'] for x in saved['exercises'][1]['sets']] == [10]*3
-        assert saved['exercises'][2:] == seed['logs'][0]['exercises'][2:]
-        assert '55 kg de disques hors barre' in page.locator('.history-row').nth(1).inner_text()
-        outgoing = kind(page,'kc-sync:fitness')['records']
-        assert any(row['type']=='session' for row in outgoing)
-        assert not any(row['type']=='performance' and not row.get('deleted') and
-                       row['data']['exercise_id']=='ex-rowing-barre' for row in outgoing)
+        if release >= 83:
+            assert not page.locator('[data-do^="correctBarLoad:"]').count()
+            assert snapshot(page)['logs'][0] == seed['logs'][0]
+        else:
+            control = page.locator('[data-do^="correctBarLoad:"]').first
+            control.click()
+            correction = page.locator('[data-overlay="correctBarLoad"]')
+            correction.locator('[data-field="correctBarMode"]').select_option('plates')
+            assert correction.locator('[data-field="correctBarWeight"]').input_value() == ''
+            correction.locator('[data-field="correctBarWeight"]').fill('27,5')
+            capture(page,directory,'02-correction-rowing-par-cote-390')
+            correction.locator('[data-do^="saveBarLoad:"]').click()
+            expect(correction).to_have_count(0)
+            saved = snapshot(page)['logs'][0]
+            assert saved['sessionId'] == seed['logs'][0]['sessionId']
+            assert saved['exercises'][1]['loadMode'] == 'plates'
+            assert [x['load'] for x in saved['exercises'][1]['sets']] == [27.5]*3
+            assert [x['reps'] for x in saved['exercises'][1]['sets']] == [10]*3
+            assert saved['exercises'][2:] == seed['logs'][0]['exercises'][2:]
+            assert '55 kg de disques hors barre' in page.locator('.history-row').nth(1).inner_text()
+            outgoing = kind(page,'kc-sync:fitness')['records']
+            assert any(row['type']=='session' for row in outgoing)
+            assert not any(row['type']=='performance' and not row.get('deleted') and
+                           row['data']['exercise_id']=='ex-rowing-barre' for row in outgoing)
         assert snapshot(page)['visits'] == seed['visits']
 
         f_tab(page, 'progress')

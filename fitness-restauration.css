@@ -254,3 +254,52 @@ dialog.fitness-overlay::backdrop {
   padding-bottom: 6px !important;
 }
 .app.app-program-home .phase3-program > :is(.cycle-info, .section-title) { margin-top: 4px !important; }
+
+/* V83 – modifications ciblées, sans changement des fonds et miniatures. */
+.today-waiting-screen .phase4-completed { display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; text-align:center; gap:12px; }
+.today-waiting-screen .phase4-completed .phase3-home-actions { width:100%; justify-content:center; }
+.today-waiting-screen .phase4-completed .phase3-home-actions .btn { max-width:100%; }
+.progress-list .trend.phase4-trend { --status-color:#b6b6b6; width:66px; min-height:60px; padding:6px 3px; gap:4px; border-radius:9px; color:var(--status-color); border-color:#6b6252; border-color:color-mix(in srgb,var(--status-color) 45%,#211e18); background:linear-gradient(145deg,#22201b,#141516); box-shadow:none; }
+.progress-list .phase4-trend.up-net,.progress-list .phase4-trend.up-light { --status-color:#e5c16e; box-shadow:inset 0 0 14px #d8a63b12; }
+.progress-list .phase4-trend.flat { --status-color:#b9a581; }
+.progress-list .phase4-trend.down-light { --status-color:#c17b70; }
+.progress-list .phase4-trend.reference { --status-color:#b6b6b6; }
+.progress-list .phase4-trend.none { --status-color:#9c9c9c; }
+.progress-list .phase4-trend .trend-icon { width:23px; height:23px; color:var(--status-color); animation:none; text-shadow:none; }
+.progress-list .phase4-trend .trend-icon .icon { width:21px; height:21px; }
+.progress-list .phase4-trend .trend-label { font-size:9px; line-height:1.2; white-space:normal; overflow-wrap:normal; }
+.phase4-plans > .btn { width:100%; }
+.phase4-plan-empty { margin:10px 0 0; text-align:center; }
+.phase4-plans .ephemeral-row { grid-template-columns:minmax(0,1fr); gap:6px; }
+.phase4-plans .ephemeral-actions { display:flex; flex-wrap:wrap; gap:5px; }
+.phase4-builder { min-width:0; }
+.phase4-builder h3.section-title { margin:16px 0 8px; }
+.phase4-builder-groups { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.phase4-builder-group,.phase4-builder-exercise { color:#ead4a2; background:linear-gradient(145deg,#222019,#141516); border:1px solid #6f5932; border-radius:10px; text-align:left; min-width:0; min-height:50px; padding:10px; display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.phase4-builder-group small,.phase4-builder-exercise small { display:block; font-size:10px; color:#b6afa1; margin-top:3px; }
+.phase4-builder-group .icon { width:15px; height:15px; flex:none; }
+.phase4-builder-toolbar { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+.phase4-builder-exercises { display:grid; gap:7px; }
+.phase4-builder-exercise { width:100%; display:grid; grid-template-columns:52px minmax(0,1fr) 48px; }
+.phase4-builder-exercise .thumb,.phase4-picked-heading .thumb { width:52px; height:52px; overflow:hidden; }
+.phase4-builder-exercise .thumb img,.phase4-picked-heading .thumb img { width:100%; height:100%; object-fit:cover; }
+.phase4-builder-exercise b,.phase4-picked-heading b { color:#eee9dc; overflow-wrap:anywhere; }
+.phase4-builder-exercise.is-chosen { border-color:#c6a253; background:linear-gradient(145deg,#302619,#171817); }
+.phase4-builder-choice { display:grid; justify-items:center; gap:1px; color:#e5c16e; }
+.phase4-builder-choice .icon { width:17px; height:17px; }
+.phase4-builder-choice small { font-size:9px; margin:0; color:inherit; }
+#phase4-plan-selection { margin-top:15px; scroll-margin-top:12px; }
+.phase4-picked-heading { display:grid; grid-template-columns:52px minmax(0,1fr) auto; gap:6px; align-items:center; }
+.phase4-plan-picked .ephemeral-order-tools { gap:3px; }
+.phase4-plan-picked .ephemeral-order-tools button { min-width:28px; min-height:36px; }
+.phase4-plan-picked .ephemeral-order-tools button:disabled { opacity:.35; }
+.phase4-plan-picked .param-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.phase4-plan-picked .param-grid input { width:100%; min-width:0; }
+@media(max-width:340px) {
+  .progress-list .trend.phase4-trend { width:61px; }
+  .progress-list .phase4-trend .trend-label { font-size:8px; }
+  .phase4-builder-exercise { grid-template-columns:44px minmax(0,1fr) 43px; padding:7px; }
+  .phase4-builder-exercise .thumb,.phase4-picked-heading .thumb { width:44px; height:44px; }
+  .phase4-picked-heading { grid-template-columns:44px minmax(0,1fr); }
+  .phase4-picked-heading .ephemeral-order-tools { grid-column:2; justify-content:flex-end; }
+}

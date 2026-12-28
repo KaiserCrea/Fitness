@@ -42,6 +42,10 @@ function icon(name){
     rotate:'<path d="M20 7v5h-5M20 12a8 8 0 1 0-2.3 5.7"/>',
     star:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>',
     plus:'<path d="M12 5v14M5 12h14"/>',
+    trendup:'<path d="m3 17 6-6 4 4 8-8M15 7h6v6"/>',
+    trenddown:'<path d="m3 7 6 6 4-4 8 8M15 17h6v-6"/>',
+    trendflat:'<path d="M3 12h18m-6-6 6 6-6 6"/>',
+    target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
     more:'<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>',
     grip:'<path d="M8 7h8M8 12h8M8 17h8"/>',
     check:'<path d="m5 12 4 4 10-10"/>',
@@ -238,7 +242,7 @@ const preMigrationSnapshot=localStorage.getItem(KEY);
 let state={cycle:"A"};
 const launch=()=>{localStorage.setItem("fitness-mode","2027");location.reload()};
 {
-  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v82",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v83",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
   window.runFitness({app,esc,header,icon,groupLabel,prepareSheetLayout,openFullscreenSheet,thumbnailPreviewMarkup,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
     app.textContent="Ouverture interrompue. "+e.message;
 
@@ -3117,5 +3121,5 @@ render();
 if(isPageReload)requestAnimationFrame(()=>window.scrollTo({top:reloadScrollY,left:0,behavior:"auto"}));
 else if(view.type==="root")restoreTabScroll(tab);
 showBackupReminder();
-if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v82",{updateViaCache:"none"}).catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v83",{updateViaCache:"none"}).catch(()=>{});
 })();

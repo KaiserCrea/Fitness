@@ -551,6 +551,7 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
   stores.set("sculptex-v1", make(new Map()));
   stores.set("fitness-2027-v82", make(new Map()));
   stores.set("fitness-2027-v82-final", make(new Map()));
+  stores.set("fitness-2027-v83-final", make(new Map()));
   const caches = {
     keys: async () => [...stores.keys()],
     open: async (k) => {
@@ -585,6 +586,7 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
   );
   assert(stores.has("sculptex-v1"));
   assert(stores.has("fitness-2027-v82-final"));
+  assert(stores.has("fitness-2027-v83-final"));
 });
 
 test("V71 : un échec de copie conserve aussi le cache historique", async () => {
@@ -655,7 +657,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v82"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v83"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -821,7 +823,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v82"></script>'
+          ? '<script src="./app.js?v=2027-v83"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -862,7 +864,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v82"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v83"));
   },
 );
 
@@ -1502,4 +1504,42 @@ test("V82 : autocontrôle des objectifs hérités et isolation des prescriptions
   assert.deepEqual(U.seed(bar,[side]).objective, {load:null,reps:U.minimum(bar)});
   assert.deepEqual(U.seed(side,[side]).objective, {load:28.75,reps:U.minimum(bar)});
   assert.deepEqual(U.seed({ ...side, loadBasis:"per_hand" },[side]).objective, {load:null,reps:U.minimum(bar)});
+});
+
+test("V83 : reprise explicite le même jour, dimanche sans faux rattrapage", () => {
+  const done = [{code:"G1B",date:"2026-12-28",week:2}];
+  assert(E.canStartSession(2,"2026-12-28","G1B",done));
+  assert(!E.canStartSession(2,"2027-01-03","G1B",done));
+  assert(E.canStartSession(2,"2027-01-03","G2B",done));
+  assert(E.canStartSession(2,"2027-01-03","ATHLÉTIQUE D",done));
+  assert(E.canStartSession(2,"2026-12-28","LIBRE",done));
+  assert(!E.canStartSession(13,"2027-03-15","LIBRE",done));
+});
+test("V83 : deux séances de même code et date, identifiants distincts et un jour d’assiduité", () => {
+  const day = "2026-12-28", stamp = Date.parse(day+"T11:00:00Z");
+  const make = (at, reps) => {
+    const h = S.start("G1B",at);
+    S.record(h,0,0,reps,30,at+1000);
+    h.exercises.forEach((e,i)=>e.sets.forEach((x,j)=>{if(x.reps===null) S.skip(h,i,j);}));
+    return {...S.finish(h,at+3600000),date:day,week:2};
+  };
+  const first=make(stamp,8), second=make(stamp+7200000,9);
+  const state={schema:1,calendar:"civil-monday",start:"2026-12-21",archive:{history:[]},archives:[],
+    logs:[first,second],visits:[],checks:[],draft:null,settings:{},strategy:{}};
+  assert.notEqual(first.sessionId,second.sessionId);
+  assert.deepEqual(verifyCycle(state).logs,[first,second]);
+  assert.deepEqual(Fit.weeklyAttendance(state,day),{days:1,sessions:2,visits:0});
+  assert.equal(first.exercises[0].sets[0].reps,8);
+  assert.equal(second.exercises[0].sets[0].reps,9);
+});
+test("V83 : états de tendance sans confondre comparaison et tendance persistante", () => {
+  const source=fs.readFileSync("fitness-insights.js","utf8");
+  const presentation=vm.runInNewContext(source+"\nFitnessInsights.trendPresentation");
+  assert.equal(presentation({badge:"progression_reps"},true)[2],"Progression");
+  assert.equal(presentation({badge:"maintien"},true)[2],"Stable");
+  assert.equal(presentation({badge:"maintien",trend:"stagnation"},true)[2],"Stagnation");
+  assert.equal(presentation({badge:"en_retrait"},true)[2],"En retrait");
+  assert.equal(presentation({badge:"en_retrait",trend:"regression_persistante"},true)[2],"Régression");
+  assert.equal(presentation(null,true)[2],"Référence");
+  assert.equal(presentation(null,false)[2],"À calibrer");
 });

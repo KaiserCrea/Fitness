@@ -89,14 +89,8 @@ window.runFitness = async function ({
   const completedOn = (code, date = today()) =>
     s.logs.findLast((entry) => entry.code === code && entry.date === date);
   const sunday = () => engine.isSunday(today());
-  const completedThisWeek = (code) => s.logs.some((entry) => entry.code === code && entry.week === week());
   const canStart = (code) =>
-    !s.draft &&
-    s.start &&
-    week() >= 0 &&
-    week() <= 12 &&
-    (code === "LIBRE" || (engine.allowedSessions(week(), today()).includes(code) &&
-      !completedOn(code) && !(sunday() && code.startsWith("G") && completedThisWeek(code))));
+    !s.draft && Boolean(s.start) && engine.canStartSession(week(), today(), code, s.logs);
   const label = (x) =>
     x
       ?.replace(/^LIBRE$/, "Séance libre")
@@ -347,7 +341,7 @@ window.runFitness = async function ({
     if (programMode === "groups") return tabs + library();
     if (programMode === "manage")
       return (
-        tabs +
+        tabs + freePlans() +
         '<h2 class="section-title">Paramètres</h2>' +
         controls() + annualBackupReminder() +
         card(
@@ -361,8 +355,7 @@ window.runFitness = async function ({
                 ? "Désactiver les instructions vocales"
                 : "Activer les instructions vocales",
             ),
-        ) +
-        freePlans()
+        )
       );
     return (
       tabs +
@@ -729,6 +722,19 @@ window.runFitness = async function ({
   }
   const availableChoices = () => s.start && week() >= 0 && week() <= 12
     ? engine.allowedSessions(week(), today()).filter(canStart) : [];
+  function sessionChoiceMarkup() {
+  const options = availableChoices(), fresh = options.filter(code=>!completedOn(code)), repeated = options.filter(code=>completedOn(code));
+  const groups = [
+    [sunday() ? "Séances G à rattraper" : "Cycle principal G", fresh.filter(code=>code.startsWith("G"))],
+    ["Athlétique", fresh.filter(code=>code.startsWith("ATHLÉTIQUE"))],
+    ["Full Mix", fresh.filter(code=>code.startsWith("FULL MIX"))],
+    ["Refaire une séance aujourd’hui", repeated],
+  ];
+  return `<div class="modal"><h3>Choisir une séance</h3><div class="today-complement-modal-options">${groups.map(([title,codes])=>
+    codes.length?`<h4>${E(title)}</h4><div class="phase3-home-actions">${codes.map(code=>btn("detail:"+code,(completedOn(code)?"Refaire ":"")+label(code))).join("")}</div>`:"").join("")}
+    ${canStart("LIBRE")&&(s.freePlans||[]).length?`<h4>Séances personnalisées</h4><div class="phase3-home-actions">${s.freePlans.map(p=>btn("openPlan:"+p.id,p.name)).join("")}</div>`:""}
+    </div><div class="modal-actions">${btn("close","Retour")}</div></div>`;
+}
   function home() {
     const date = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const currentWeek = week();
@@ -749,15 +755,16 @@ window.runFitness = async function ({
     else if (finished) {
       heading = "Séance terminée";
       instructions = (finished.freeName || label(finished.code)) + " · Enregistrée dans l’historique";
-      action = btn("viewRecord:" + finished.sessionId, "Consulter la séance", true);
+      // History is consulted only from its calendar.
     } else if (code) {
       const canceled = dismissed?.date === today() && dismissed.code === code;
       heading = canceled ? "Séance annulée" : "Prêt à s’entraîner";
       action = btn("detail:" + code, "Ouvrir " + label(code), true);
     } else heading = "Repos recommandé";
-    const choose = availableChoices().some((choice) => choice !== code)
+    const choose = (availableChoices().some((choice) => finished || choice !== code) ||
+      (canStart("LIBRE") && (s.freePlans || []).length))
       ? btn("chooseSession", "Choisir une séance", !action) : "";
-    return hero + `<div class="card cancelled-session-card"><div><h2 class="section-title">${E(heading)}</h2>
+    return hero + `<div class="card cancelled-session-card${finished ? " phase4-completed" : ""}"><div><h2 class="section-title">${E(heading)}</h2>
       ${instructions ? `<div class="small muted">${E(instructions)}</div>` : ""}</div>
       ${action || choose ? `<div class="phase3-home-actions">${action}${choose}</div>` : ""}</div>`;
   }
@@ -783,7 +790,7 @@ window.runFitness = async function ({
     const draft = engine.createDraft(code);
     if (draft) for (const e of draft.exercises)
       Object.assign(e, s.settings[code + ":" + e.id]);
-    const begin = canStart(code) ? btn("begin:" + code, "Commencer", true) : "";
+    const begin = canStart(code) ? btn("begin:" + code, completedOn(code) ? "Recommencer" : "Commencer", true) : "";
     const cover = code.startsWith("G1") ? "card-g1-maquette-finale-v24254.png" :
       code.startsWith("G2") ? "card-g2-maquette-finale-v24254.png" :
       code.startsWith("G3") ? "card-g3-official.jpg" :
@@ -1341,55 +1348,53 @@ window.runFitness = async function ({
       )
     );
   }
-  function freePlans() {
-    return (
-      '<h2 class="section-title">Séances éphémères</h2>' +
-      card(
-        btn("editPlan:new", "Ajouter une séance éphémère", true) +
-          (s.freePlans || [])
-            .map(
-              (
-                p,
-              ) => `<div class="ephemeral-row"><div><b>${E(p.name)}</b><span>${p.ids.length} exercice(s)</span></div>
-        <div class="ephemeral-actions">${canStart("LIBRE") ? btn("openPlan:" + p.id, "Démarrer") : ""}
-        ${btn("editPlan:" + p.id, "Modifier")}${btn("deletePlan:" + p.id, "Supprimer")}</div></div>`,
-            )
-            .join(""),
-      )
-    );
-  }
+  function freePlans(){
+  const plans=s.freePlans||[];
+  return '<h2 class="section-title">Séances personnalisées</h2>'+
+    `<div class="card phase4-plans">${btn("editPlan:new","Créer une séance",true)}
+    ${plans.length?plans.map(p=>`<div class="ephemeral-row"><div><b>${E(p.name)}</b><span>${p.ids.length} exercice(s)</span></div>
+      <div class="ephemeral-actions">${canStart("LIBRE")?btn("openPlan:"+p.id,"Démarrer"):""}
+      ${btn("editPlan:"+p.id,"Modifier")}${btn("deletePlan:"+p.id,"Supprimer")}</div></div>`).join(""):
+      '<p class="tiny muted phase4-plan-empty">Aucune séance personnalisée enregistrée.</p>'}</div>`;
+}
   let planForm;
-  function freePlanEditor() {
-    if (planForm?.id !== freePlanEdit) {
-      const saved = (s.freePlans || []).find((x) => x.id === freePlanEdit);
-      planForm = { id: freePlanEdit, name: saved?.name || "", ids: [...(saved?.ids || [])],
-        prescriptions: structuredClone(saved?.prescriptions || {}),
-        groups: new Set(saved?.ids.map((id) => FitnessInsights.groupOf(engine.catalog[id])) || []), stage: "groups" };
-    }
-    const form = planForm;
-    const title = form.id === "new" ? "Créer une séance éphémère" : "Modifier la séance éphémère";
-    const groups = [...new Set(Object.values(engine.catalog).map(FitnessInsights.groupOf))];
-    if (form.stage === "groups") return btn("back", "Retour") + card(`<h2>${title}</h2>
-      <p>Choisissez les groupes musculaires à afficher.</p><div class="ephemeral-group-picks">${groups.map((g) =>
-        `<label class="ephemeral-pick"><input type="checkbox" data-plan-group value="${E(g)}" ${form.groups.has(g) ? "checked" : ""}><span>${E(g)}</span></label>`).join("")}</div>
-      ${btn("planExercises", "Choisir les exercices", true)}`);
-    const available = Object.values(engine.catalog).filter((e) => form.groups.has(FitnessInsights.groupOf(e)))
-      .sort((a,b) => a.name.localeCompare(b.name, "fr"));
-    return card(`<h2>Exercices de la séance</h2>${field("Nom de la séance", "planName", form.name, "text", 'maxlength="80"')}
-      <div class="option-list">${available.map((e) => `<label class="option-row ephemeral-ex-option phase3-plan-option">
-        ${thumb(e.id, false)}<span><b>${E(e.name)}</b><small>${E(FitnessInsights.groupOf(e))}</small></span>
-        <input type="checkbox" data-plan-exercise value="${E(e.id)}" ${form.ids.includes(e.id) ? "checked" : ""}></label>`).join("")}</div>
-      ${form.ids.map((id,i) => {
-        const e = engine.catalog[id], config = form.prescriptions[id] || e;
-        return `<div class="phase3-plan-picked"><div class="row-between"><b>${i+1}. ${E(e.name)}</b><div class="ephemeral-order-tools">
-          <button type="button" class="backlink" data-do="movePlan:${i}:-1" aria-label="Monter ${E(e.name)}" ${i === 0 ? "disabled" : ""}>↑</button>
-          <button type="button" class="backlink" data-do="movePlan:${i}:1" aria-label="Descendre ${E(e.name)}" ${i === form.ids.length-1 ? "disabled" : ""}>↓</button>
-          <button type="button" class="backlink" data-do="removePlanExercise:${i}" aria-label="Retirer ${E(e.name)}">×</button></div></div>
-          <div class="param-grid">${[["Séries","sets",1,16],["Rép. min.","minReps",1,999],["Rép. max.","maxReps",1,999],["Repos (s)","restSeconds",1,120]].map(([label,key,min,max]) =>
-            `<label class="field">${label}<input type="number" inputmode="numeric" min="${min}" max="${max}" data-plan-config="${key}" data-exercise-id="${E(id)}" value="${E(config[key])}"></label>`).join("")}</div></div>`;
-      }).join("")}
-      <div class="modal-actions">${btn("planGroups", "Retour aux groupes")}${btn("savePlan", "Enregistrer", true)}</div>`);
+  function planGroupsAvailable(){
+  const groups=new Set(Object.values(engine.catalog).map(FitnessInsights.groupOf));
+  return ["Pectoraux","Dos","Épaules","Biceps","Triceps","Jambes","Abdos","Autres"].filter(g=>groups.has(g));
+}
+  function freePlanEditor(){
+  if(planForm?.id!==freePlanEdit){
+    const saved=(s.freePlans||[]).find(x=>x.id===freePlanEdit);
+    planForm={id:freePlanEdit,name:saved?.name||"",ids:[...(saved?.ids||[])],prescriptions:structuredClone(saved?.prescriptions||{}),group:""};
   }
+  const form=planForm,title=form.id==="new"?"Créer une séance personnalisée":"Modifier la séance personnalisée";
+  const available=Object.values(engine.catalog).filter(e=>FitnessInsights.groupOf(e)===form.group).sort((a,b)=>a.name.localeCompare(b.name,"fr"));
+  const catalog=form.group?
+    `<div class="phase4-builder-toolbar">${btn("planGroups","Retour aux groupes")}${btn("planSelection","Ma séance ("+form.ids.length+")")}</div>
+    <h3 class="section-title">${E(form.group)}</h3><div class="phase4-builder-exercises">${available.map(e=>{
+      const chosen=form.ids.includes(e.id);
+      return `<button type="button" class="phase4-builder-exercise${chosen?" is-chosen":""}" data-do="togglePlanExercise:${E(e.id)}" aria-pressed="${chosen}">
+        ${thumb(e.id,false)}<span><b>${E(e.name)}</b><small>${E(FitnessInsights.groupOf(e))}</small></span><span class="phase4-builder-choice">${icon(chosen?"check":"plus")}<small>${chosen?"Ajouté":"Ajouter"}</small></span></button>`;
+    }).join("")}</div>`:
+    `<h3 class="section-title">Groupes musculaires</h3><div class="phase4-builder-groups">${planGroupsAvailable().map(g=>{
+      const count=form.ids.filter(id=>FitnessInsights.groupOf(engine.catalog[id])===g).length;
+      return `<button type="button" class="phase4-builder-group" data-do="planGroup:${E(g)}"><span>${E(g)}${count?`<small>${count} sélectionné(s)</small>`:""}</span>${icon("chevron")}</button>`;
+    }).join("")}</div>`;
+  const selected=`<div id="phase4-plan-selection"><h3 class="section-title">Ma séance · ${form.ids.length} exercice(s)</h3>
+    ${form.ids.length?form.ids.map((id,i)=>{
+      const e=engine.catalog[id],config=form.prescriptions[id]||e;
+      return `<div class="phase3-plan-picked phase4-plan-picked"><div class="phase4-picked-heading">
+        ${thumb(id,false)}<b>${i+1}. ${E(e.name)}</b><div class="ephemeral-order-tools">
+        <button type="button" class="backlink" data-do="movePlan:${i}:-1" aria-label="Monter ${E(e.name)}" ${i===0?"disabled":""}>↑</button>
+        <button type="button" class="backlink" data-do="movePlan:${i}:1" aria-label="Descendre ${E(e.name)}" ${i===form.ids.length-1?"disabled":""}>↓</button>
+        <button type="button" class="backlink" data-do="removePlanExercise:${i}" aria-label="Retirer ${E(e.name)}">×</button></div></div>
+        <div class="param-grid">${[["Séries","sets",1,16],["Rép. min.","minReps",1,999],["Rép. max.","maxReps",1,999],["Repos (s)","restSeconds",1,120]].map(([label,key,min,max])=>
+          `<label class="field">${label}<input type="number" inputmode="numeric" min="${min}" max="${max}" data-plan-config="${key}" data-exercise-id="${E(id)}" value="${E(config[key])}"></label>`).join("")}</div></div>`;
+    }).join(""):'<p class="small muted">Ajoutez les exercices dans l’ordre souhaité.</p>'}</div>`;
+  return btn(form.group?"planGroups":"back","Retour")+`<div class="card phase4-builder"><h2>${title}</h2>
+    ${field("Nom de la séance","planName",form.name,"text",'maxlength="80"')}
+    ${catalog}${selected}<div class="modal-actions">${btn("savePlan","Enregistrer la séance",true)}</div></div>`;
+}
   function displayTime(stamp) {
     return new Date(stamp).toLocaleTimeString("fr-FR", {
       hour: "2-digit",
@@ -1817,31 +1822,17 @@ window.runFitness = async function ({
         leave();
         render();
         return;
-      case "chooseSession": {
-        const options = availableChoices();
-        openOverlay("chooseSession", `<div class="modal"><h3>Choisir une séance</h3>
-          <div class="today-complement-modal-options">${[
-            [sunday() ? "Séances G à rattraper" : "Cycle principal G", (code) => code.startsWith("G")],
-            ["Athlétique", (code) => code.startsWith("ATHLÉTIQUE")],
-            ["Full Mix", (code) => code.startsWith("FULL MIX")],
-          ].map(([title, matches]) => {
-            const group = options.filter(matches);
-            return group.length ? `<h4>${E(title)}</h4><div class="phase3-home-actions">${group.map((code) => btn("detail:"+code,label(code))).join("")}</div>` : "";
-          }).join("")}</div><div class="modal-actions">${btn("close", "Retour")}</div></div>`);
+      case "chooseSession":
+        openOverlay("chooseSession", sessionChoiceMarkup());
         return;
-      }
-      case "detail":
+      case "detail": {
+        const chooser = $('dialog[data-overlay="chooseSession"]');
+        if (chooser) applyOverlay(chooser);
         leave();
-        const completed = completedOn(i);
-        if (completed) {
-          tab = "history";
-          insights.change("record", completed.sessionId);
-          render();
-          return;
-        }
         detail = i;
         render();
         return;
+      }
       case "viewRecord":
         if (!s.logs.some((entry) => entry.sessionId === i)) return;
         leave();
@@ -2048,15 +2039,35 @@ window.runFitness = async function ({
         return;
       case "openPlan": {
         const preset = (s.freePlans || []).find((x) => x.id === i);
-        if (!preset) throw Error("Séance éphémère inconnue.");
+        if (!preset) throw Error("Séance personnalisée inconnue.");
+        if (!canStart("LIBRE")) return;
+        const chooser = $('dialog[data-overlay="chooseSession"]');
+        if (chooser) applyOverlay(chooser);
         openSleep({ code: "LIBRE", preset });
         return;
       }
       case "planGroups":
-      case "planExercises":
-        if (a === "planExercises" && !planForm.groups.size && !planForm.ids.length)
-          throw Error("Choisissez un groupe musculaire.");
-        planForm.stage = a === "planGroups" ? "groups" : "exercises";
+        if (!planForm) return;
+        planForm.group = "";
+        render();
+        window.scrollTo(0, 0);
+        return;
+      case "planGroup":
+        if (!planForm || !planGroupsAvailable().includes(i)) return;
+        planForm.group = i;
+        render();
+        window.scrollTo(0, 0);
+        return;
+      case "planSelection":
+        if (!planForm) return;
+        planForm.group = "";
+        render();
+        requestAnimationFrame(() => $("#phase4-plan-selection")?.scrollIntoView({block:"start"}));
+        return;
+      case "togglePlanExercise":
+        if (!planForm || !Object.hasOwn(engine.catalog,i) || FitnessInsights.groupOf(engine.catalog[i]) !== planForm.group) return;
+        if (planForm.ids.includes(i)) planForm.ids = planForm.ids.filter((id) => id !== i);
+        else planForm.ids.push(i);
         render();
         return;
       case "movePlan": {
@@ -2093,7 +2104,7 @@ window.runFitness = async function ({
       case "deletePlan":
         if (
           confirm(
-            "Retirer ce modèle de séance éphémère ? Les séances enregistrées restent dans l’historique.",
+            "Retirer ce modèle de séance personnalisée ? Les séances enregistrées restent dans l’historique.",
           )
         )
           s.freePlans = (s.freePlans || []).filter((x) => x.id !== i);
@@ -2465,17 +2476,6 @@ window.runFitness = async function ({
     if (committing) return;
     const el = ev.target,
       k = el.dataset.field;
-    if (el.hasAttribute("data-plan-group")) {
-      if (el.checked) planForm.groups.add(el.value);
-      else planForm.groups.delete(el.value);
-      return;
-    }
-    if (el.hasAttribute("data-plan-exercise")) {
-      if (el.checked) planForm.ids.push(el.value);
-      else planForm.ids = planForm.ids.filter((id) => id !== el.value);
-      render();
-      return;
-    }
     if (k === "sleepDate") {
       const dialog = $('dialog[data-overlay="sleep"]');
       if (!sleepStart && Fit.date(el.value) && el.value <= today()) dialog.innerHTML = sleepForm(el.value, false);

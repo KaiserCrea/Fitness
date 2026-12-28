@@ -48,6 +48,14 @@
     if (!isSunday(date) || week === 0) return planned;
     return [...new Set([...planned, ...["A", "B", "C", "D"].map((letter) => "ATHLÉTIQUE " + letter)])];
   }
+  function canStartSession(week,date,code,logs=[]) {
+  if (!Number.isInteger(week) || week < 0 || week > 12) return false;
+  if (code === "LIBRE") return true;
+  if (!allowedSessions(week,date).includes(code)) return false;
+  // Same-day repetition is shown as an explicit choice, not as a catch-up.
+  if (logs.some(entry=>entry.code===code && entry.date===date)) return true;
+  return !(isSunday(date) && code.startsWith("G") && logs.some(entry=>entry.code===code && entry.week===week));
+}
   function validPrescription(p) {
     return p && Number.isInteger(p.sets) && p.sets >= 1 && p.sets <= 16 &&
       Number.isInteger(p.minReps) && Number.isInteger(p.maxReps) && p.minReps >= 1 &&
@@ -108,6 +116,7 @@
     plan,
     isSunday,
     allowedSessions,
+    canStartSession,
     validPrescription,
     catalog: Object.freeze(catalog),
     freeDraft,
