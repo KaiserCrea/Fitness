@@ -36,15 +36,19 @@ const FitnessUsage = (() => {
       row.sets.some((set) => !set.skipped && repsPresent(set.reps)))
       .sort((a, b) => a.finishedAt - b.finishedAt);
     const lastActual = occurred.at(-1);
+    // Keep references for very different training prescriptions visible, but
+    // require manual calibration when the repetition ranges barely overlap.
+    const compatibleRange = !lastActual || lastActual.target === e.target ||
+      Math.min(maximum(lastActual), maximum(e)) - Math.max(minimum(lastActual), minimum(e)) >= 1;
     const sameProtocol = lastActual && protocol(lastActual) === protocol(e);
     const sameRest = lastActual && lastActual.restSeconds === e.restSeconds;
     const source = lastActual ? "séance" : historical?.date ? "archive" : historical?.kg ? "repère" : "";
     const measuredLoad = (row) => uniformLoad(row.sets.filter((set) => !set.skipped && repsPresent(set.reps)));
     const load = e.loadBasis === "bodyweight" ? 0 :
-      (lastActual ? measuredLoad(lastActual) : historical?.kg) ?? null;
+      (lastActual ? compatibleRange ? measuredLoad(lastActual) : null : historical?.kg) ?? null;
     const archivedReps = historical?.reps;
     const raw = lastActual ? lastActual.sets.map(set => set.skipped ? null : set.reps) : archivedReps || [];
-    const actual = raw.slice(0,e.sets.length);
+    const actual = compatibleRange ? raw.slice(0,e.sets.length) : [];
     const clamp = n => Math.max(minimum(e),Math.min(maximum(e),n));
     let planned;
     if(sameProtocol) {
@@ -54,7 +58,7 @@ const FitnessUsage = (() => {
       planned = attempt?.next;
       if(planned && ["non_atteint","partiel"].includes(attempt.status))
         planned = heldObjective(established,planned.objective,planned.reps);
-    } else if(lastActual && load !== null && sameRest && allRecorded(lastActual)) {
+    } else if(lastActual && compatibleRange && load !== null && sameRest && allRecorded(lastActual)) {
       // A load increase requires at least the new number of series and mastery
       // of both repetition ceilings. Increasing the series count is not mastery.
       const mastered = raw.length >= e.sets.length &&
@@ -92,7 +96,7 @@ const FitnessUsage = (() => {
         reps:planned ? planned.reps : e.sets.map((_,i)=>repsPresent(actual[i]) ? actual[i] : null),
       },
       awaitingLoad:planned?.awaitingLoad === true,
-      indicative:lastActual ? !sameRest : historical?.level === "indicative",
+      indicative:lastActual ? !sameRest || !compatibleRange : historical?.level === "indicative",
     };
   }
 
