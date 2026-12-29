@@ -105,7 +105,10 @@ def run(browser, baseline, sculptex, captures):
         f_action(page,"chooseSession:fm")
         expect(page.locator('[data-overlay=chooseSession] [data-do^="detail:FULL MIX"]')).to_have_count(2)
         f_action(page,"detail:FULL MIX 1")
-        expect(page.get_by_text('Flexions latérales avec kettlebell',exact=True)).to_be_visible()
+        row=page.locator('.session-row').filter(has_text='Flexions latérales avec kettlebell')
+        expect(row).to_have_count(1)
+        expect(row).to_contain_text('4 × 12 / côté')
+        expect(row).to_contain_text('90 s')
         assert_no_foreign_cache(page,origin)
         assert not errors,errors
         print("OK V84 -> V85, accueil, sommeil, progression, ordre, archives, offline, échanges Sculptex")
