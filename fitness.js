@@ -286,12 +286,10 @@ window.runFitness = async function ({
       <label class="field">Date du réveil<input type="date" data-field="sleepDate" max="${E(today())}"
         value="${E(date)}" ${starting ? "readonly" : ""}></label>
       <label class="field" for="sleep-duration">Durée du sommeil</label>
-      <div class="field sleep-step">
-        <button type="button" class="btn ghost" data-do="sleepStep:-30" aria-label="Retirer 30 minutes">−30 min</button>
+      <div class="field sleep-duration-full">
         <select id="sleep-duration" data-field="sleepMinutes">
           <option value="" aria-label="Durée non renseignée">—</option>${choices.map((minutes) =>
             `<option value="${minutes}" ${minutes === duration ? "selected" : ""}>${E(sleepLength(minutes))}</option>`).join("")}</select>
-        <button type="button" class="btn ghost" data-do="sleepStep:30" aria-label="Ajouter 30 minutes">+30 min</button>
       </div>
       <label class="field">Qualité<select data-field="sleepQuality">
         <option value="">Non renseignée</option>${FitnessUsage.qualities.map((quality) =>
@@ -603,6 +601,7 @@ window.runFitness = async function ({
           <input id="workout-reps-${j}" data-set-reps="${j}" data-field="rep:${i}:${j}" inputmode="numeric" type="number" min="0" max="999" value="${E(reps[j])}"></div>`,
       ).join("")}</div>
       <p class="tiny muted">Un champ vide indique une série non renseignée.</p>
+      <div class="field phase6-next-step" data-next-step hidden><label>Prochain palier : incrément matériel (kg)<input data-field="nextLoadStep:${i}" type="number" inputmode="decimal" min="0.001" step="any"></label><p class="tiny muted">Indiquez l’augmentation disponible pour cette unité de charge, ou laissez vide pour la définir plus tard. Enregistrez à nouveau pour confirmer.</p></div>
       <div class="modal-actions">${btn("closeExercise", "Annuler")}${btn("recordExercise:" + i, "Enregistrer", true)}</div>
       </div></dialog>`;
   }
@@ -627,6 +626,18 @@ window.runFitness = async function ({
       return { reps, load };
     });
     if (!entries.some(Boolean)) throw Error("Renseignez au moins une série ou choisissez Non réalisé.");
+    const ceiling = Number(edited.target.split(/[–-]/)[1]);
+    const mastered = requiresLoad && entries.every(x=>x && x.reps>=ceiling && x.load===entries[0]?.load);
+    if(mastered && !(incrementFor(edited)>0)){
+      const prompt = $("[data-next-step]");
+      if(prompt?.hidden){prompt.hidden=false;prompt.querySelector("input")?.focus();return false;}
+      const rawStep=value("nextLoadStep:"+index).trim();
+      if(rawStep){
+        const step=Number(rawStep.replace(",","."));
+        if(!Number.isFinite(step)||step<=0)throw Error("Indiquez un incrément positif.");
+        (s.loadSteps??={})[FitnessUsage.profile(edited)]=step;
+      }
+    }
     const now = Date.now();
     e.sets = entries.map((entry, j) => {
       if (!entry) return { reps: null, load: null };
@@ -642,6 +653,7 @@ window.runFitness = async function ({
     if (FitnessUsage.bar(e)) (s.barModes ??= {})[e.id] = mode;
     e.attempt = FitnessUsage.assess(e, objective, incrementFor(e));
     if (!previous) FitnessUsage.startTransition(h, index, now);
+    return true;
   }
   function transitionBanner(h, i) {
     const active = FitnessUsage.pending(h);
@@ -717,13 +729,12 @@ window.runFitness = async function ({
   function waitingTodayHeader(date,session="", status=""){
     return `<div class="today-waiting-gym" aria-hidden="true"></div>
       <div class="waiting-copy"><h1>Aujourd’hui</h1><div class="subtitle">${E(date)}</div>
-      ${session?`<div class="session-code">${E(label(session))}</div><div class="session-groups">${E(sessionGroups(session))}</div>`:""}</div>
-      <button class="cycle-chip waiting-cycle-chip" data-do="tabProgram" aria-label="Réglages du cycle G"><b>Cycle G</b><span>${E(status)}</span></button>`;
+      ${session?`<div class="session-code">${E(label(session))}</div><div class="session-groups">${E(sessionGroups(session))}</div>`:""}</div>`;
   }
   const availableChoices = () => s.start && week() >= 0 && week() <= 12
     ? engine.allowedSessions(week(), today()).filter(canStart) : [];
-  function sessionChoiceMarkup(){
-  const options=availableChoices(),fresh=options.filter(code=>!completedOn(code)),repeated=options.filter(code=>completedOn(code));
+  function sessionChoiceMarkup(kind=""){
+  const options=availableChoices().filter(code=>kind==="ath"?code.startsWith("ATHLÉTIQUE"):kind==="fm"?code.startsWith("FULL MIX"):true),fresh=options.filter(code=>!completedOn(code)),repeated=options.filter(code=>completedOn(code));
   const recommended=plan()[3];
   const choice=(code,repeat=false)=>{
     const ath=code.startsWith("ATHLÉTIQUE"), fm=code.startsWith("FULL MIX"), preferred=ath&&code===recommended;
@@ -733,8 +744,8 @@ window.runFitness = async function ({
   };
   const group=(title,codes,extra="",kind="")=>codes.length?`<section class="phase5-choice-section"><h4>${E(title)}</h4><div class="phase5-choice-grid ${kind}">${codes.map(code=>choice(code,kind==="phase5-repeat-grid")).join("")}</div>${extra}</section>`:"";
   const athletic=fresh.filter(code=>code.startsWith("ATHLÉTIQUE")).sort((a,b)=>a.localeCompare(b,"fr"));
-  const personalized=canStart("LIBRE")&&(s.freePlans||[]).length?`<section class="phase5-choice-section"><h4>Séances personnalisées</h4><div class="phase5-choice-grid">${s.freePlans.map(p=>`<button type="button" class="phase5-choice" data-do="openPlan:${E(p.id)}"><span><b class="phase5-choice-code">${E(p.name)}</b><small>${p.ids.length} exercice(s)</small></span></button>`).join("")}</div></section>`:"";
-  return `<div class="modal phase5-session-picker"><h3>Choisir une séance</h3><div class="phase5-choice-sections">
+  const personalized=!kind&&canStart("LIBRE")&&(s.freePlans||[]).length?`<section class="phase5-choice-section"><h4>Séances personnalisées</h4><div class="phase5-choice-grid">${s.freePlans.map(p=>`<button type="button" class="phase5-choice" data-do="openPlan:${E(p.id)}"><span><b class="phase5-choice-code">${E(p.name)}</b><small>${p.ids.length} exercice(s)</small></span></button>`).join("")}</div></section>`:"";
+  return `<div class="modal phase5-session-picker"><h3>${kind==="ath"?"Choisir une séance Athlétique":kind==="fm"?"Choisir une séance Full Mix":"Choisir une séance"}</h3><div class="phase5-choice-sections">
     ${group(sunday()?"Séances G à rattraper":"Cycle principal G",fresh.filter(code=>code.startsWith("G")))}
     ${group("Athlétique",athletic,recommended?`<p class="phase5-choice-note"><i></i>${E(label(recommended))} · Séance prévue cette semaine</p>`:"","phase5-ath-grid")}
     ${group("Full Mix",fresh.filter(code=>code.startsWith("FULL MIX")))}
@@ -745,10 +756,24 @@ window.runFitness = async function ({
     const date = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const currentWeek = week();
     const available = s.start && currentWeek >= 0 && currentWeek <= 12;
-    const code = available ? plan()[(new Date().getDay()+6)%7] : null;
-    const finished = code ? completedOn(code) : available && s.logs.findLast((h) => h.date === today());
-    const title = s.start ? (currentWeek > 12 ? "Cycle terminé" : "Semaine " + Math.max(0, currentWeek)) : "À activer";
-    const hero = waitingTodayHeader(date.charAt(0).toUpperCase()+date.slice(1), code || finished?.code, title);
+    const dayIndex=(new Date().getDay()+6)%7;
+    const weekly=available ? plan() : [];
+    const primary=weekly.slice(0,3).filter(Boolean);
+    const pendingMain=primary.find(code=>!s.logs.some(h=>h.code===code&&h.week===currentWeek));
+    const todayLog=available && s.logs.findLast(h=>h.date===today());
+    const mainComplete=available && !pendingMain;
+    const dateTitle=date.charAt(0).toUpperCase()+date.slice(1);
+    if(mainComplete){
+      const choices=availableChoices();
+      const groups=[["ath","Athlétique",choices.filter(c=>c.startsWith("ATHLÉTIQUE"))],
+        ["fm","Full Mix",choices.filter(c=>c.startsWith("FULL MIX"))]].filter(([, , codes])=>codes.length);
+      if(groups.length) return waitingTodayHeader(dateTitle)+
+        `<section class="today-complement-picker"><h2 class="section-title">Séances complémentaires</h2><div class="today-complement-compact">${groups.map(([kind,name,codes])=>`<button type="button" class="today-complement-card" data-do="chooseSession:${kind}"><b>${E(name)}</b><span>${codes.length} séances · Choisir</span>${icon("chevron")}</button>`).join("")}</div></section>`;
+    }
+    const code = pendingMain || weekly[dayIndex] || null;
+    const finished = pendingMain && todayLog && primary.indexOf(pendingMain)>dayIndex ? todayLog :
+      !pendingMain && (code?completedOn(code):todayLog);
+    const hero = waitingTodayHeader(dateTitle, finished?.code || code);
     let action = "", heading = "", instructions = "";
     if (!s.start) {
       heading = "Fitness";
@@ -767,12 +792,8 @@ window.runFitness = async function ({
       heading = canceled ? "Séance annulée" : "Prêt à s’entraîner";
       action = btn("detail:" + code, "Ouvrir " + label(code), true);
     } else heading = "Repos recommandé";
-    const choose = (availableChoices().some((choice) => finished || choice !== code) ||
-      (canStart("LIBRE") && (s.freePlans || []).length))
-      ? btn("chooseSession", finished ? "Choisir une autre séance" : "Choisir une séance", !action) : "";
-    if (finished && canStart(finished.code) && finished.code !== "LIBRE") {
-      action = btn("detail:" + finished.code, "Refaire " + label(finished.code));
-    }
+    const choose = "";
+    // A completed primary workout is not repeated by default; no chooser before G1–G3.
     return hero + `<div class="card cancelled-session-card${finished ? " phase4-completed phase5-completed" : ""}"><div>${finished ? '<span class="phase5-completed-icon" aria-hidden="true">'+icon("check")+'</span>' : ""}<h2 class="section-title">${E(heading)}</h2>
       ${instructions ? `<div class="small muted">${E(instructions)}</div>` : ""}</div>
       ${action || choose ? `<div class="phase3-home-actions">${finished ? choose+action : action+choose}</div>` : ""}</div>`;
@@ -1832,7 +1853,7 @@ window.runFitness = async function ({
         render();
         return;
       case "chooseSession":
-        openOverlay("chooseSession", sessionChoiceMarkup());
+        openOverlay("chooseSession", sessionChoiceMarkup(i));
         return;
       case "detail": {
         const chooser = $('dialog[data-overlay="chooseSession"]');
@@ -1974,7 +1995,7 @@ window.runFitness = async function ({
         return;
       }
       case "recordExercise":
-        recordExercise(h, +i);
+        if(!recordExercise(h, +i)) return;
         if (history.state?.fitnessOverlay === "exercise") rememberNavigation();
         exerciseOpen = -1;
         break;
@@ -2138,15 +2159,6 @@ window.runFitness = async function ({
       case "check":
         openSleep();
         return;
-      case "sleepStep": {
-        const duration = number("sleepMinutes");
-        const direction = Number(i);
-        if (duration === null && direction < 0) return;
-        const steps = (duration ?? 0) / sleepStep;
-        const initial = (direction > 0 ? Math.floor(steps) : Math.ceil(steps)) * sleepStep;
-        $("#sleep-duration").value = Math.max(0, Math.min(maxSleep, initial + direction));
-        return;
-      }
       case "saveSleep":
       case "skipSleep": {
         const plan = sleepStart;

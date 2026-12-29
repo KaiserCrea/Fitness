@@ -116,7 +116,8 @@ function verifyCycle(s) {
     if (
       !(code === "LIBRE"
         ? FITNESS_ENGINE_2027.catalog[id]
-        : FITNESS_ENGINE_2027.occurrence(code, id)) ||
+        : (FITNESS_ENGINE_2027.occurrence(code, id) ||
+          FITNESS_ENGINE_2027.legacySessions[code]?.find(e => e.id === id))) ||
       !["bodyweight", "per_hand", "machine", "total"].includes(v.loadBasis) ||
       !Number.isInteger(v.restSeconds) ||
       v.restSeconds < 1 ||
@@ -289,10 +290,7 @@ function verifyCycle(s) {
         )
           fail();
     } else {
-      const plan =
-        h.code === "LIBRE"
-          ? h.exercises.map((e) => FITNESS_ENGINE_2027.catalog[e.id])
-          : FITNESS_ENGINE_2027.sessions[h.code];
+      const plan = FITNESS_ENGINE_2027.savedPlan(h);
       if (
         h.code === "LIBRE" &&
         (!plan.length ||

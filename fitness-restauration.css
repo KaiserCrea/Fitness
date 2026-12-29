@@ -360,3 +360,13 @@ dialog.fitness-overlay::backdrop {
   box-shadow:none!important; z-index:1!important; pointer-events:none;
 }
 @media(max-width:365px) { .screen > .header.premium-header.phase5-main-header h1 { font-size:31px; } }
+
+/* V85 phase 6 : ancienne carte premium, sans toucher aux images. Les cartes de choix réutilisent app.css. */
+.today-waiting-screen .cancelled-session-card {
+  background:linear-gradient(105deg,rgba(31,22,11,.58) 0%,rgba(7,6,5,.63) 44%,rgba(8,7,6,.63) 100%);
+  border:1px solid rgba(255,214,131,.95);
+  -webkit-backdrop-filter:blur(5px) saturate(1.06);backdrop-filter:blur(5px) saturate(1.06);
+  box-shadow:inset 0 1px 0 rgba(255,231,168,.15),0 0 9px rgba(255,194,91,.38),0 0 16px rgba(235,150,45,.22);
+}
+.sleep-duration-full select{width:100%;min-width:0;text-align:center}
+.phase6-next-step[hidden]{display:none!important}

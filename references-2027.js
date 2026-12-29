@@ -30,6 +30,7 @@ const FitnessReferences = (() => {
           !["Réussi", "Échoué"].includes(set.status) ||
           !Array.isArray(set.setReps) || !set.setReps.some((r) => Number.isInteger(r) && r >= 0) ||
           set.equipment ||
+          (typeof set.perSide === "boolean" && set.perSide !== exercise.perSide) ||
           (set.loadBasis && set.loadBasis !== exercise.loadBasis)
         )
           continue;

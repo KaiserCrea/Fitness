@@ -21,11 +21,28 @@
       ),
     ]),
   );
+  // V84 prescriptions are read-only compatibility references, not a second active programme.
+  const legacySessions = Object.fromEntries(Object.entries(map)
+    .filter(([, key]) => p.legacySessions?.[key])
+    .map(([code, key]) => [code, p.legacySessions[key].map((e, i) =>
+      Object.freeze({ ...e, n: i + 1, remark: e.note || "" }))]));
+  const legacyCatalog = Object.fromEntries(Object.values(legacySessions).flat().map(x => [x.id,x]));
   const catalog = Object.fromEntries(
-    Object.values(sessions)
-      .flat()
+    [...Object.values(legacySessions).flat(), ...Object.values(sessions).flat()]
       .map((x) => [x.id, x]),
   );
+  const matchesPrescription = (e, p) => e && p && e.id === p.id && e.name === p.name &&
+    e.target === p.minReps + "–" + p.maxReps && e.sets?.length === p.sets;
+  function savedPlan(h) {
+    if (h.code === "LIBRE") return h.exercises.map(e => {
+      const current = catalog[e.id], old = legacyCatalog[e.id];
+      return !e.customPrescription && !matchesPrescription(e,current) &&
+        matchesPrescription(e,old) ? old : current;
+    });
+    const current = sessions[h.code], old = legacySessions[h.code];
+    return old && old.length === h.exercises.length &&
+      h.exercises.every((e,i) => matchesPrescription(e,old[i])) ? old : current;
+  }
   function plan(week) {
     if (week === 0)
       return [null, null, null, null, "FULL MIX 1", "FULL MIX 2", null];
@@ -79,8 +96,7 @@
       initialReference: e.catalogMatch ? e.initialReference : null,
     };
   }
-  function createDraft(code) {
-    const entries = sessions[code];
+  function createDraft(code, entries = sessions[code]) {
     if (!entries) return null;
     return {
       programId: "2027",
@@ -106,14 +122,16 @@
   function freeDraft(id) {
     const source = catalog[id];
     if (!source) return null;
-    const code = Object.keys(sessions).find((k) =>
-      sessions[k].includes(source),
-    );
-    const exercise = createDraft(code).exercises.find((e) => e.id === id);
+    const code = Object.keys(sessions).find((k) => sessions[k].includes(source)) ||
+      Object.keys(legacySessions).find((k) => legacySessions[k].includes(source));
+    const entries = sessions[code]?.includes(source) ? sessions[code] : legacySessions[code];
+    const exercise = createDraft(code, entries).exercises.find((e) => e.id === id);
     return { programId: "2027", code: "LIBRE", exercises: [exercise] };
   }
   root.FITNESS_ENGINE_2027 = Object.freeze({
     sessions: Object.freeze(sessions),
+    legacySessions: Object.freeze(legacySessions),
+    savedPlan,
     plan,
     isSunday,
     allowedSessions,

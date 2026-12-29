@@ -35,46 +35,62 @@ const FitnessUsage = (() => {
       row.perSide === e.perSide && row.conditions === e.conditions && plates(row) === plates(e) &&
       row.sets.some((set) => !set.skipped && repsPresent(set.reps)))
       .sort((a, b) => a.finishedAt - b.finishedAt);
-    const matches = occurred.filter((row) => protocol(row) === protocol(e));
-    const latest = matches.at(-1), lastActual = occurred.at(-1);
-    const established = matches.findLast((row) => row.attempt?.next ||
-      (allRecorded(row) && uniformLoad(row.sets) !== null && row.sets.every((set) => set.reps >= maximum(row))));
-    const attempt = established && currentAttempt(established, increment);
-    let planned = attempt?.next;
-    if (planned && ["non_atteint", "partiel"].includes(attempt.status))
-      planned = heldObjective(established, planned.objective, planned.reps);
+    const lastActual = occurred.at(-1);
+    const sameProtocol = lastActual && protocol(lastActual) === protocol(e);
+    const sameRest = lastActual && lastActual.restSeconds === e.restSeconds;
     const source = lastActual ? "séance" : historical?.date ? "archive" : historical?.kg ? "repère" : "";
-    const measuredLoad = (row) => uniformLoad(row.sets.filter((set) => repsPresent(set.reps)));
+    const measuredLoad = (row) => uniformLoad(row.sets.filter((set) => !set.skipped && repsPresent(set.reps)));
     const load = e.loadBasis === "bodyweight" ? 0 :
-      (latest ? measuredLoad(latest) : historical?.kg) ?? null;
+      (lastActual ? measuredLoad(lastActual) : historical?.kg) ?? null;
     const archivedReps = historical?.reps;
-    // A reference from another prescription can inform the charge without
-    // filling a different number of sets in the current exercise.
-    const actual = latest?.sets.map((set) => set.reps) ||
-      (archivedReps?.length === e.sets.length ? archivedReps : []);
-    // Older records have no stored objective. Base the first prescription on
-    // their highest observed series, only when all series are comparable.
-    const comparable = latest ? allRecorded(latest) && measuredLoad(latest) !== null :
+    const raw = lastActual ? lastActual.sets.map(set => set.skipped ? null : set.reps) : archivedReps || [];
+    const actual = raw.slice(0,e.sets.length);
+    const clamp = n => Math.max(minimum(e),Math.min(maximum(e),n));
+    let planned;
+    if(sameProtocol) {
+      const attempt = currentAttempt(lastActual,increment);
+      planned = attempt?.next;
+      if(planned && ["non_atteint","partiel"].includes(attempt.status))
+        planned = heldObjective(lastActual,planned.objective,planned.reps);
+    } else if(lastActual && load !== null && sameRest && allRecorded(lastActual)) {
+      // A load increase requires at least the new number of series and mastery
+      // of both repetition ceilings. Increasing the series count is not mastery.
+      const mastered = raw.length >= e.sets.length &&
+        raw.every(n => n >= Math.max(maximum(e),maximum(lastActual)));
+      const previous = currentAttempt(lastActual,increment);
+      if(mastered && e.loadBasis !== "bodyweight") {
+        const proposed = previous?.next?.load;
+        const higher = Number.isFinite(proposed) && proposed > load ? proposed :
+          Number.isFinite(increment) && increment > 0 ? Math.round((load+increment)*1000)/1000 : null;
+        const objective = {load:higher > load ? higher : load,reps:higher > load ? minimum(e) : maximum(e)};
+        planned = {objective,load:objective.load,reps:e.sets.map(()=>objective.reps),awaitingLoad:!(higher > load)};
+      } else {
+        const priorGoal = previous?.next?.objective;
+        const goal = priorGoal?.load === load ? priorGoal.reps : Math.min(...raw)+1;
+        const objective={load,reps:clamp(goal)};
+        planned={objective,load,reps:e.sets.map((_,i)=>repsPresent(actual[i])?actual[i]:minimum(e)),awaitingLoad:false};
+      }
+    }
+    const comparable = lastActual ? sameRest && allRecorded(lastActual) && load !== null :
       historical?.comparable || historical?.level === "fiable";
     const objective = planned?.objective || {
       load: e.loadBasis === "bodyweight" && !actual.length ? null : load,
       reps: comparable && load !== null && actual.length === e.sets.length && actual.every(repsPresent)
-        ? Math.max(minimum(e), Math.min(maximum(e), Math.max(...actual))) : minimum(e),
+        ? clamp(Math.max(...actual)) : minimum(e),
     };
     return {
       source,
-      date: lastActual?.date || historical?.date,
-      code: lastActual?.code,
-      last: lastActual?.sets.map((set) => set.reps) || archivedReps || actual,
-      load: lastActual ? measuredLoad(lastActual) : load,
+      date:lastActual?.date || historical?.date,
+      code:lastActual?.code,
+      last:lastActual ? raw : archivedReps || actual,
+      load:lastActual ? measuredLoad(lastActual) : load,
       objective,
-      proposal: {
-        load: planned ? planned.load : load,
-        reps: planned ? planned.reps :
-          e.sets.map((_, i) => repsPresent(actual[i]) ? actual[i] : null),
+      proposal:{
+        load:planned ? planned.load : load,
+        reps:planned ? planned.reps : e.sets.map((_,i)=>repsPresent(actual[i]) ? actual[i] : null),
       },
-      awaitingLoad: planned?.awaitingLoad === true,
-      indicative: !latest && historical?.level === "indicative",
+      awaitingLoad:planned?.awaitingLoad === true,
+      indicative:lastActual ? !sameRest : historical?.level === "indicative",
     };
   }
 
@@ -187,10 +203,8 @@ const FitnessUsage = (() => {
     !e.sets.every((set) => set.skipped || repsPresent(set.reps));
 
   function selectNext(h, from) {
-    const after = h.exercises.findIndex((e, i) => i > from && remainingExercise(e));
-    if (after !== -1) return after;
-    const before = h.exercises.findIndex((e, i) => i < from && remainingExercise(e));
-    return before === -1 ? null : before;
+    const first = h.exercises.findIndex((e, i) => i !== from && remainingExercise(e));
+    return first === -1 ? null : first;
   }
 
   function redirect(h, to) {
