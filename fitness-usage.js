@@ -48,10 +48,12 @@ const FitnessUsage = (() => {
     const clamp = n => Math.max(minimum(e),Math.min(maximum(e),n));
     let planned;
     if(sameProtocol) {
-      const attempt = currentAttempt(lastActual,increment);
+      const established = occurred.filter(row=>protocol(row)===protocol(e)).findLast(row=>row.attempt?.next ||
+        (allRecorded(row) && uniformLoad(row.sets)!==null && row.sets.every(set=>set.reps>=maximum(row))));
+      const attempt = established && currentAttempt(established,increment);
       planned = attempt?.next;
       if(planned && ["non_atteint","partiel"].includes(attempt.status))
-        planned = heldObjective(lastActual,planned.objective,planned.reps);
+        planned = heldObjective(established,planned.objective,planned.reps);
     } else if(lastActual && load !== null && sameRest && allRecorded(lastActual)) {
       // A load increase requires at least the new number of series and mastery
       // of both repetition ceilings. Increasing the series count is not mastery.

@@ -26,14 +26,14 @@ const E = FITNESS_ENGINE_2027,
   P = FITNESS_PROGRESSION_2027,
   S = FITNESS_SESSION_2027,
   C = FITNESS_CARDIO_SESSION_2027;
-test("12 semaines, 44 mouvements, 132 séries et rotation", () => {
+test("12 semaines, 44 mouvements, 135 séries et rotation", () => {
   for (let w = 1; w <= 12; w++) {
     const p = E.plan(w),
       ex = p.flatMap((k) => E.sessions[k] || []);
     assert.equal(p[0], w % 2 ? "G1A" : "G1B");
     assert.equal(p[3].at(-1), "ABCD"[(w - 1) % 4]);
     assert.equal(ex.length, 44);
-    assert.equal(Fit.sum(ex.map((x) => x.sets)), 132);
+    assert.equal(Fit.sum(ex.map((x) => x.sets)), 135);
     assert(ex.every((x) => x.restSeconds <= 120));
   }
   assert.throws(() => E.plan(13));
@@ -659,7 +659,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v84"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v85"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -825,7 +825,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v84"></script>'
+          ? '<script src="./app.js?v=2027-v85"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -866,7 +866,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v84"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v85"));
   },
 );
 
@@ -1199,7 +1199,7 @@ test("V80 : la prescription borne le repère et un objectif explicite reste prio
   assert.equal(U.seed(exercise, [baseline([8, 7, 9])]).objective.reps, 10);
   assert.equal(U.seed(exercise, [baseline([15, 14, null])]).objective.reps, 10);
   assert.equal(U.seed(exercise, [baseline([15, 14, 14], [10, 12, 12])]).objective.reps, 10);
-  assert.equal(U.seed(exercise, [{ ...comparable, target: "8–12" }]).objective.reps, 10);
+  assert.equal(U.seed(exercise, [{ ...comparable, target: "8–12" }]).objective.reps, 12);
   const historical = { level: "fiable", kg: 12, reps: [11, 14, 12], date: "2026-12-01" };
   assert.deepEqual(U.seed(exercise, [], historical).objective, { load: 12, reps: 14 });
   const indicative = U.seed(exercise, [], { ...historical, level: "indicative" });
@@ -1254,14 +1254,14 @@ test("V80 : corriger les propositions V79 historiques à la lecture, sans modifi
   assert.deepEqual(FitnessUsage.seed(exercise, [same]).proposal.reps, [13, 12, 10, null]);
 });
 
-test("V80 : ordre circulaire, priorité à la suite et distinction des exercices ignorés", () => {
+test("V85 : priorité au premier exercice restant et distinction des exercices ignorés", () => {
   const U = FitnessUsage;
   const session = S.start("G1A", 0);
   const skip = (i) => session.exercises[i].sets.forEach((_, j) => S.skip(session, i, j));
   const last = session.exercises.length - 1;
   S.record(session, last, 0, 12, 30, 1000);
   skip(0);
-  assert.equal(U.selectNext(session, 3), 4);
+  assert.equal(U.selectNext(session, 3), 1);
   U.startTransition(session, last, 1000);
   assert.deepEqual(U.pending(session), {
     from: last, to: 1, seconds: 90, startedAt: 1000, completedAt: null, abandoned: false,
@@ -1423,12 +1423,12 @@ test("V84 : les quatre ATH sont accessibles sans déplacer la rotation", () => {
   assert.equal(Fit.week("2026-12-21","2026-12-28","civil-monday"), 2);
 });
 
-test("V82 : quatre séries archivées ne remplissent pas les trois séries de FM1", () => {
+test("V85 : quatre séries archivées préremplissent les trois séries de FM1 sans hausse de charge", () => {
   const id = E.createDraft("G1A").exercises[0].id;
   const fm = E.createDraft("FULL MIX 1").exercises.find((e) => e.id === id);
   const model = FitnessUsage.seed(fm, [], {kg:30, reps:[12,12,12,10], level:"indicative"});
   assert.deepEqual(model.last, [12,12,12,10]);
-  assert.deepEqual(model.proposal, {load:30, reps:[null,null,null]});
+  assert.deepEqual(model.proposal, {load:30, reps:[12,12,12]});
   const observed = {...fm, finishedAt:2, sets:[12,12,11].map(reps=>({load:30,reps}))};
   observed.attempt = FitnessUsage.assess(observed,{load:30,reps:12});
   assert.deepEqual(FitnessUsage.seed(fm,[observed]).proposal, {load:30,reps:[12,12,11]});
@@ -1497,7 +1497,7 @@ test("V82 : autocontrôle des objectifs hérités et isolation des prescriptions
   const original = JSON.stringify(row);
   assert.deepEqual(U.currentAttempt(row).next.objective, { load:30,reps:11 });
   assert.deepEqual(U.seed(exercise,[row]).objective, { load:30,reps:11 });
-  assert.deepEqual(U.seed(fm,[row]).proposal, { load:null,reps:[null,null,null] });
+  assert.deepEqual(U.seed(fm,[row]).proposal, { load:30,reps:[10,10,10] });
   assert.equal(JSON.stringify(row),original);
   const invalid = { ...row, attempt:{ ...row.attempt, objective:{load:30,reps:25}} };
   assert.deepEqual(U.currentAttempt(invalid).next.objective, { load:30,reps:12 });
