@@ -193,7 +193,7 @@ const FitnessInsights = (() => {
     return Math.round((100 * active.size) / elapsed);
   }
 
-  const weeklyGoal = (monday) => monday < "2027-01-01" ? 5 : 6;
+  const weeklyGoal = () => 5;
 
   function weeklyObjective(days, bounds, today) {
     const active=new Set(days);
@@ -220,7 +220,7 @@ const FitnessInsights = (() => {
   }
 
   function annualWeeklyResults(year,today,days) {
-    const goal=year<2027?5:6;
+    const goal=weeklyGoal();
     const active=new Set(days);
     const counts=Array(8).fill(0);
     const first=monthStart(year,1), stop=monthStart(year+1,1);
@@ -228,9 +228,19 @@ const FitnessInsights = (() => {
     if(monday<first)monday=shift(monday,7);
     for(;monday<stop&&shift(monday,6)<=today;monday=shift(monday,7)){
       const n=Array.from({length:7},(_,i)=>shift(monday,i)).filter((day)=>active.has(day)).length;
-      if(n)counts[n]++;
+      counts[n]++;
     }
-    return {counts,goal};
+    const weeks=Fit.sum(counts);
+    const totalDays=Fit.sum(counts.map((n,i)=>n*i));
+    const reached=Fit.sum(counts.slice(goal));
+    return {counts,goal,weeks,totalDays,reached};
+  }
+  // Continuous annual options, including years without activity. Never include a future year.
+  function annualYears(today,days) {
+    const current=+today.slice(0,4);
+    const observed=days.map(d=>+d.slice(0,4)).filter(y=>Number.isInteger(y)&&y>=2000&&y<=current);
+    const first=Math.min(current,2026,...observed);
+    return Array.from({length:current-first+1},(_,i)=>first+i);
   }
 
   function create({
@@ -1019,6 +1029,44 @@ function overviewDurationBars(series,selectedAnchor=''){
         ${annual ? `<h3>${y}</h3>` : `<button type="button" class="calendar-month-title" data-do="${set("cal", "year")}" aria-label="Afficher le calendrier annuel ${y}">${d.toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" })}</button>`}
         <button data-do="${set("cs", 1)}" aria-label="Période suivante du calendrier">›</button></div>${grid}</section>`;
     }
+    function annualComparison(first,second) {
+      const rows=[...archiveRows(),...data().logs], visits=data().visits;
+      const activity=[...new Set([...rows.map(h=>h.date),...visits])].sort();
+      const years=annualYears(today(),activity);
+      const current=years.at(-1), previous=years.at(-2);
+      const a=years.includes(+first)?+first:(previous??current);
+      const b=years.includes(+second)?+second:current;
+      const selected=a===b?[a]:[a,b];
+      const options=(chosen)=>years.map(y=>`<option value="${y}" ${y===chosen?"selected":""}>${y}</option>`).join("");
+      const results=selected.map(year=>{
+        const w=annualWeeklyResults(year,today(),activity);
+        const inside=d=>d.startsWith(String(year)+"-")&&d<=today();
+        const sessions=rows.filter(h=>inside(h.date));
+        const minutes=sessions.map(duration).filter(n=>n!==null);
+        return {...w,year,days:activity.filter(inside).length,sessions:sessions.length,
+          minutes:minutes.length?formatMinutes(Fit.sum(minutes)):"—"};
+      });
+      const row=(name,values)=>`<tr><th scope="row">${esc(name)}</th>${values.map(v=>`<td>${esc(v)}</td>`).join("")}</tr>`;
+      return `<div class="modal annual-compare"><h3>Bilans annuels</h3>
+        <p class="tiny muted">Objectif commun : 5 jours d’activité par semaine</p>
+        <div class="annual-selectors">
+          <label class="field">Première année<select id="annual-year-a">${options(a)}</select></label>
+          ${years.length>1?`<label class="field">Deuxième année<select id="annual-year-b">${options(b)}</select></label>`:""}
+        </div>
+        ${years.length>1?'<button class="btn ghost block" data-do="annualRefresh">Afficher / comparer</button>':'<p class="tiny muted">Les années suivantes seront disponibles automatiquement.</p>'}
+        <table class="annual-results-table"><thead><tr><th scope="col">Jours / semaine</th>${selected.map(y=>`<th scope="col">${y}</th>`).join("")}</tr></thead><tbody>
+          ${Array.from({length:8},(_,i)=>row(i+"/5",results.map(r=>r.counts[i]))).join("")}
+          ${row("Semaines terminées",results.map(r=>r.weeks))}
+          ${row("Objectif atteint (≥ 5)",results.map(r=>r.reached))}
+          ${row("Taux de réussite",results.map(r=>r.weeks?Math.round(100*r.reached/r.weeks)+" %":"—"))}
+          ${row("Moyenne jours / semaine",results.map(r=>r.weeks?(r.totalDays/r.weeks).toFixed(1).replace(".",","):"—"))}
+          ${row("Jours d’assiduité",results.map(r=>r.days))}
+          ${row("Séances Fitness",results.map(r=>r.sessions))}
+          ${row("Durée connue",results.map(r=>r.minutes))}
+        </tbody></table>
+        <p class="tiny muted">Répartition et moyennes : semaines terminées, attribuées à l’année de leur lundi. Les jours, séances et durées sont des totaux de l’année civile à date. Les visites Basic-Fit et les séances d’un même jour ne comptent qu’une fois pour l’assiduité.</p>
+        <div class="modal-actions"><button class="btn gold block" data-do="close">Fermer</button></div></div>`;
+    }
     function history(recap) {
       const anchor = ui.ha || today(),
         rows = [...archiveRows(), ...data().logs],
@@ -1090,10 +1138,10 @@ function overviewDurationBars(series,selectedAnchor=''){
         };
       });
       const year=+(ui.hp==="all"?today():anchor).slice(0,4);
-      const {counts,goal}=annualWeeklyResults(year,today(),activity);
+      const {counts,goal,weeks}=annualWeeklyResults(year,today(),activity);
       const verdict=(n)=>n===goal?"Objectif atteint":n>goal?"Objectif dépassé !":"";
       const outcome=(n)=>[verdict(n),n===7?"Exceptionnel !":""].filter(Boolean).join(" · ");
-      const weeklyResults=`<div class="tiny muted" style="margin:0 0 12px">Bilan annuel ${year} · Objectif : ${goal} jours par semaine</div>
+      const weeklyResults=`<div class="tiny muted" style="margin:0 0 12px">Bilan annuel ${year} · Objectif : ${goal} jours par semaine · ${weeks} semaine${weeks===1?"":"s"} terminée${weeks===1?"":"s"}</div>
         <div class="weekly-results">${counts.map((n,i)=>`<div class="weekly-result ${i>goal?"over-goal":""}"><b>${i}/${goal}</b><span>${n} semaine${n>1?"s":""}</span>${outcome(i)?`<em>${outcome(i)}</em>`:""}</div>`).join("")}</div>`;
       return tabs(names,"hp","progress-home-tabs history-home-tabs")+
         periodNav("ha",ui.hp,anchor)+
@@ -1116,7 +1164,8 @@ function overviewDurationBars(series,selectedAnchor=''){
             historyVolumeBars(totals, ui.hm),
         ) +
         card(
-          '<div class="section-title" style="margin:0 0 4px">Résultats hebdomadaires</div>'+weeklyResults
+          '<div class="section-title" style="margin:0 0 4px">Résultats hebdomadaires</div>'+weeklyResults+
+          '<button class="btn ghost block annual-open" data-do="annualComparison">Bilans annuels · Comparer les années</button>'
         );
     }
     return {
@@ -1124,6 +1173,7 @@ function overviewDurationBars(series,selectedAnchor=''){
       progress,
       history,
       periodPicker,
+      annualComparison,
       groups,
       saveUI: () => ({ ...ui }),
       restoreUI: (state) => { Object.assign(ui,state); if (ui.hm !== "duration") ui.hm="count"; },
@@ -1144,6 +1194,7 @@ function overviewDurationBars(series,selectedAnchor=''){
     attendancePercent,
     weeklyObjective,
     annualWeeklyResults,
+    annualYears,
     weeklyGoal,
     trendPresentation,
   };

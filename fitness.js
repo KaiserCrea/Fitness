@@ -1925,6 +1925,18 @@ window.runFitness = async function ({
             return replace(x);
           })
           .catch(report);
+      case "annualComparison":
+        openOverlay("annual",insights.annualComparison());
+        return;
+      case "annualRefresh": {
+        const dialog=$('dialog[data-overlay="annual"]');
+        if(!dialog)return;
+        const a=dialog.querySelector("#annual-year-a")?.value;
+        const b=dialog.querySelector("#annual-year-b")?.value;
+        dialog.innerHTML=insights.annualComparison(a,b);
+        dialog.querySelector('[data-do="annualRefresh"]')?.focus();
+        return;
+      }
       case "period":
         openPeriodPicker(i);
         return;

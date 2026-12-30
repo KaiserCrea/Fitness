@@ -370,3 +370,79 @@ dialog.fitness-overlay::backdrop {
 }
 .sleep-duration-full select{width:100%;min-width:0;text-align:center}
 .phase6-next-step[hidden]{display:none!important}
+
+/* V86 — réemploi du traitement lumineux validé, sans toucher aux images ni aux dimensions des cartes. */
+/* Barre de navigation conforme à la référence, lueur centrale en pied. */
+.bottom-nav{
+  left:0;right:0;bottom:var(--safe-bottom);height:var(--nav-h);padding-bottom:0;
+  border:0;border-top:1px solid rgba(244,196,108,.62);
+  border-bottom:1px solid rgba(255,197,91,.84);border-radius:12px 12px 0 0;
+  background:linear-gradient(180deg,rgba(10,10,10,.88),rgba(1,1,1,.91));
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  box-shadow:0 -1px 7px rgba(225,145,39,.20),0 1px 8px rgba(234,157,46,.25);
+}
+.bottom-nav__inner{height:100%;width:100%;overflow:visible}
+.bottom-nav button{color:#c3c3c3}
+.bottom-nav button.on{
+  position:relative;overflow:visible;color:#ffe0a1;
+  background:linear-gradient(180deg,rgba(117,72,22,.06),rgba(155,96,29,.29));
+  box-shadow:none;
+}
+.bottom-nav button.on::after{
+  content:'';position:absolute;bottom:-5px;left:20%;right:20%;height:16px;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 85%,rgba(255,250,215,1) 0%,rgba(255,220,136,.99) 14%,rgba(255,176,65,.78) 38%,transparent 80%);
+  filter:drop-shadow(0 0 8px rgba(255,177,64,.95));
+}
+.bottom-nav button.on .nav-ico .icon{
+  stroke:#ffdfa0;filter:drop-shadow(0 0 3px rgba(255,229,150,.90)) drop-shadow(0 0 7px rgba(250,177,64,.58));
+}
+
+/* La lueur suit exclusivement l'onglet actif. */
+.bottom-nav__inner{max-width:430px}
+.bottom-nav button.on::after{animation:phase7-glow 4.5s ease-in-out infinite}
+@keyframes phase7-glow{0%,100%{opacity:.83}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.bottom-nav button.on::after{animation:none}}
+/* Liserés à intensité variable et reflets localisés. Les images et leurs masques restent intacts. */
+.screen :is(.card,.panel,.overview-panel,.cycle-info,.history-grid,.training-calendar,.program-card,.comp-card,.exercise-card) {
+  border-top-color:rgba(224,182,105,.78);
+  border-left-color:rgba(185,141,72,.72);
+  border-right-color:rgba(147,111,58,.65);
+  border-bottom-color:rgba(206,153,70,.79);
+  box-shadow:inset 0 1px 0 rgba(255,230,174,.12),inset 1px 0 4px rgba(245,190,92,.07),0 0 6px rgba(234,171,67,.16),0 4px 12px rgba(0,0,0,.24);
+}
+.screen :is(.card,.overview-panel,.training-calendar,.exercise-card) {
+  background-image:radial-gradient(ellipse at 9% 0%,rgba(226,169,74,.11),transparent 58%),linear-gradient(145deg,#1d1b16,#111314 78%);
+}
+.screen :is(.program-card,.comp-card){box-shadow:inset 0 1px 0 rgba(255,231,173,.22),0 0 5px rgba(242,180,73,.26),0 3px 11px rgba(0,0,0,.28)}
+.screen :is(.metric,.overview-metric,.weekly-result,.chart,.history-volume-chart,.phase5-choice) {
+  border-top-color:rgba(211,166,91,.58);border-bottom-color:rgba(154,112,54,.58);
+  box-shadow:inset 0 1px 0 rgba(255,223,150,.08),0 0 4px rgba(224,161,57,.09);
+}
+.screen :is(.exercise-card.current,.weekly-result.over-goal,.transition-card,.phase5-choice.is-recommended) {
+  border-color:rgba(255,211,124,.91);
+  box-shadow:inset 0 1px 0 rgba(255,237,182,.24),0 0 5px rgba(255,194,88,.43),0 0 12px rgba(233,155,44,.20);
+}
+.fitness-overlay .modal {
+  border-color:rgba(230,187,110,.85);
+  box-shadow:inset 0 1px 0 rgba(255,235,177,.17),0 0 7px rgba(255,194,88,.30),0 0 18px rgba(237,164,50,.15);
+}
+.today-waiting-screen .cancelled-session-card{
+  position:relative;isolation:isolate;
+}
+.today-waiting-screen .cancelled-session-card::after{
+  content:"";position:absolute;inset:-3px;border-radius:inherit;pointer-events:none;z-index:-1;
+  background:radial-gradient(ellipse 32px 10px at 5% 2%,rgba(255,239,180,.64),transparent 86%),
+    radial-gradient(ellipse 46px 8px at 91% 100%,rgba(255,209,111,.55),transparent 88%);
+  filter:blur(2px);
+}
+.annual-open{margin-top:13px;width:100%}
+.annual-compare{width:100%;max-width:420px;box-sizing:border-box}
+.annual-selectors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.annual-selectors select{width:100%;min-width:0}
+.annual-results-table{width:100%;border-collapse:separate;border-spacing:0;margin:13px 0;font-size:clamp(11px,3.2vw,13px);border:1px solid #735b35;border-radius:10px;overflow:hidden;font-variant-numeric:tabular-nums}
+.annual-results-table th,.annual-results-table td{padding:9px 5px;border-bottom:1px solid #3c3326;text-align:center;overflow-wrap:anywhere}
+.annual-results-table th[scope="row"]{text-align:left;color:#f0d08a;font-weight:400}
+.annual-results-table thead th{background:#282014;color:#f5d894}
+.annual-results-table tbody tr:last-child>*{border-bottom:0}
+.annual-results-table tbody tr:nth-child(n+9){background:#211c15}
+.annual-compare p{line-height:1.45}

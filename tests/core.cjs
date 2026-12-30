@@ -659,7 +659,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v85"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v86"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -825,7 +825,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v85"></script>'
+          ? '<script src="./app.js?v=2027-v86"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -866,7 +866,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v85"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v86"));
   },
 );
 
@@ -994,16 +994,16 @@ test("assiduité : jours civils écoulés, double enregistrement et futur exclus
   assert.equal(FitnessInsights.attendancePercent([], week, "2027-01-01"), 0);
 });
 
-test("objectif hebdomadaire : cinq jours en 2026 et six à partir du lundi 2027", () => {
+test("objectif hebdomadaire : cinq jours en 2026 et toutes les années suivantes", () => {
   const objective = (anchor, days, today) =>
     FitnessInsights.weeklyObjective(days, FitnessInsights.ranges("week", anchor), today);
   const oldDays = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"];
   const newDays = ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"];
   assert.equal(objective("2027-01-01", [...oldDays, oldDays[4]], "2027-01-03").percent, 100);
-  assert.equal(objective("2027-01-04", newDays, "2027-01-10").percent, 83);
+  assert.equal(objective("2027-01-04", newDays, "2027-01-10").percent, 100);
   const partial = objective("2027-01-04", newDays, "2027-01-06");
   assert.equal(partial.percent, 100);
-  assert.deepEqual(Array.from(partial.weeks, (w) => [w.goal,w.target,w.achieved]), [[6,3,3]]);
+  assert.deepEqual(Array.from(partial.weeks, (w) => [w.goal,w.target,w.achieved]), [[5,3,3]]);
   assert.equal(objective("2027-01-04", newDays, "2027-01-03").percent, null);
   const civilYear = FitnessInsights.ranges("year", "2027-01-01");
   const crossing = FitnessInsights.weeklyObjective(oldDays, civilYear, "2027-01-03");
@@ -1019,7 +1019,7 @@ test("l’excédent d'une semaine ne compense pas une autre et les bilans attrib
     "2027-01-01","2027-01-02","2027-01-03","2027-01-04",
   ];
   const bounds = [{start:"2026-12-28",end:"2027-01-11"}];
-  assert.equal(FitnessInsights.weeklyObjective(days,bounds,"2027-01-10").percent,55);
+  assert.equal(FitnessInsights.weeklyObjective(days,bounds,"2027-01-10").percent,60);
   assert.equal(FitnessInsights.annualWeeklyResults(2026,"2027-01-02",days).counts[7],0);
   assert.equal(FitnessInsights.annualWeeklyResults(2026,"2027-01-03",days).counts[7],1);
   assert.equal(FitnessInsights.annualWeeklyResults(2027,"2027-01-10",days).counts[7],0);
@@ -1560,4 +1560,20 @@ test("V84 : choix ATH tous les jours et rotation indépendante", () => {
   }
   assert(!E.canStartSession(13,"2027-03-15","ATHLÉTIQUE A",[]));
   assert(!E.canStartSession(0,"2026-12-20","ATHLÉTIQUE A",[]));
+});
+
+
+test("V86 : toutes les semaines terminées, y compris les semaines sans activité",()=>{
+  const annual=FitnessInsights.annualWeeklyResults;
+  const r=annual(2026,"2026-12-30",["2026-02-09","2026-02-11","2026-02-11","2026-12-30"]);
+  assert.equal(r.weeks,51);assert.equal(r.counts[0],50);assert.equal(r.counts[2],1);
+  assert.equal(r.totalDays,2);assert.equal(r.goal,5);
+  assert.equal(annual(2026,"2027-01-03",[]).counts[0],52);
+  assert.equal(annual(2027,"2027-01-03",[]).weeks,0);
+  assert.equal(annual(2027,"2027-01-10",[]).counts[0],1);
+});
+test("V86 : les années sans séances restent comparables et aucune année future n’est affichée",()=>{
+  assert.deepEqual(FitnessInsights.annualYears("2029-01-01",["2026-02-09"]),[2026,2027,2028,2029]);
+  assert.deepEqual(FitnessInsights.annualYears("2026-12-30",[]),[2026]);
+  assert.equal(FitnessInsights.weeklyGoal("2032-01-05"),5);
 });
