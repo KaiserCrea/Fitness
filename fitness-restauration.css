@@ -403,14 +403,14 @@ dialog.fitness-overlay::backdrop {
 @keyframes phase7-glow{0%,100%{opacity:.83}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.bottom-nav button.on::after{animation:none}}
 /* Liserés à intensité variable et reflets localisés. Les images et leurs masques restent intacts. */
-.screen :is(.card,.panel,.overview-panel,.cycle-info,.history-grid,.training-calendar,.program-card,.comp-card,.exercise-card) {
+.screen:not(.today-waiting-screen) :is(.card,.panel,.overview-panel,.cycle-info,.history-grid,.training-calendar,.program-card,.comp-card,.exercise-card,.progress-row,.session-row,.group-card,.ath-progress-card,.ath-performance-block,.tabs) {
   border-top-color:rgba(224,182,105,.78);
   border-left-color:rgba(185,141,72,.72);
   border-right-color:rgba(147,111,58,.65);
   border-bottom-color:rgba(206,153,70,.79);
   box-shadow:inset 0 1px 0 rgba(255,230,174,.12),inset 1px 0 4px rgba(245,190,92,.07),0 0 6px rgba(234,171,67,.16),0 4px 12px rgba(0,0,0,.24);
 }
-.screen :is(.card,.overview-panel,.training-calendar,.exercise-card) {
+.screen:not(.today-waiting-screen) :is(.card,.overview-panel,.training-calendar,.exercise-card) {
   background-image:radial-gradient(ellipse at 9% 0%,rgba(226,169,74,.11),transparent 58%),linear-gradient(145deg,#1d1b16,#111314 78%);
 }
 .screen :is(.program-card,.comp-card){box-shadow:inset 0 1px 0 rgba(255,231,173,.22),0 0 5px rgba(242,180,73,.26),0 3px 11px rgba(0,0,0,.28)}
@@ -418,7 +418,7 @@ dialog.fitness-overlay::backdrop {
   border-top-color:rgba(211,166,91,.58);border-bottom-color:rgba(154,112,54,.58);
   box-shadow:inset 0 1px 0 rgba(255,223,150,.08),0 0 4px rgba(224,161,57,.09);
 }
-.screen :is(.exercise-card.current,.weekly-result.over-goal,.transition-card,.phase5-choice.is-recommended) {
+.screen:not(.today-waiting-screen) :is(.exercise-card.current,.weekly-result.over-goal,.transition-card,.phase5-choice.is-recommended) {
   border-color:rgba(255,211,124,.91);
   box-shadow:inset 0 1px 0 rgba(255,237,182,.24),0 0 5px rgba(255,194,88,.43),0 0 12px rgba(233,155,44,.20);
 }
@@ -446,3 +446,11 @@ dialog.fitness-overlay::backdrop {
 .annual-results-table tbody tr:last-child>*{border-bottom:0}
 .annual-results-table tbody tr:nth-child(n+9){background:#211c15}
 .annual-compare p{line-height:1.45}
+
+/* V86 guard rails: preserve V85 glass and non-home dock safe-area layout. */
+body:not(:has(.today-waiting-screen)) .bottom-nav{bottom:0;height:calc(var(--nav-h) + var(--safe-bottom));padding-bottom:var(--safe-bottom)}
+body:not(:has(.today-waiting-screen)) .bottom-nav__inner{height:var(--nav-h);width:min(100%,430px)}
+body:has(.today-waiting-screen) .bottom-nav__inner{max-width:none}
+body .bottom-nav button.on:focus-visible{outline:2px solid #ffe1a6;outline-offset:-3px}
+.fitness-overlay .phase5-choice{border-color:rgba(207,163,86,.65);box-shadow:inset 0 1px 0 rgba(255,230,174,.12),0 0 4px rgba(234,171,67,.16)}
+.fitness-overlay .phase5-choice.is-recommended{border-color:rgba(255,211,124,.91);box-shadow:inset 0 1px 0 rgba(255,237,182,.24),0 0 7px rgba(255,194,88,.43)}

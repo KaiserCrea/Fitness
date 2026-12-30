@@ -1044,7 +1044,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         const sessions=rows.filter(h=>inside(h.date));
         const minutes=sessions.map(duration).filter(n=>n!==null);
         return {...w,year,days:activity.filter(inside).length,sessions:sessions.length,
-          minutes:minutes.length?formatMinutes(Fit.sum(minutes)):"—"};
+          minutes:minutes.length?formatMinutes(Fit.sum(minutes))+(minutes.length<sessions.length?"*":""):"—"};
       });
       const row=(name,values)=>`<tr><th scope="row">${esc(name)}</th>${values.map(v=>`<td>${esc(v)}</td>`).join("")}</tr>`;
       return `<div class="modal annual-compare"><h3>Bilans annuels</h3>
@@ -1064,7 +1064,7 @@ function overviewDurationBars(series,selectedAnchor=''){
           ${row("Séances Fitness",results.map(r=>r.sessions))}
           ${row("Durée connue",results.map(r=>r.minutes))}
         </tbody></table>
-        <p class="tiny muted">Répartition et moyennes : semaines terminées, attribuées à l’année de leur lundi. Les jours, séances et durées sont des totaux de l’année civile à date. Les visites Basic-Fit et les séances d’un même jour ne comptent qu’une fois pour l’assiduité.</p>
+        <p class="tiny muted">Répartition et moyennes : semaines terminées, attribuées à l’année de leur lundi. Les jours, séances et durées sont des totaux de l’année civile à date. Les visites Basic-Fit et les séances d’un même jour ne comptent qu’une fois pour l’assiduité. * Durées partiellement renseignées. Une année en cours n’est pas encore comparable sur ses totaux bruts à une année complète.</p>
         <div class="modal-actions"><button class="btn gold block" data-do="close">Fermer</button></div></div>`;
     }
     function history(recap) {

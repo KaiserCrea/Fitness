@@ -34,12 +34,16 @@ def run(browser, baseline, sculptex, captures):
                 }""")
                 assert 'radial-gradient' in style[1] and 'drop-shadow' in style[2],(width,tab,style)
                 styles.append(style)
+                if tab=="today":
+                    card=page.locator('.today-waiting-screen .cancelled-session-card')
+                    if card.count():
+                        assert '0.58' in card.evaluate("e=>getComputedStyle(e).backgroundImage"),"V85 glass"
                 if width==390:shot(tab)
             assert all(x==styles[0] for x in styles),styles
             f_action(page,"annualComparison")
             box=page.locator('dialog[data-overlay="annual"]')
             expect(box.get_by_role('heading',name='Bilans annuels')).to_be_visible()
-            row=box.locator('tr').filter(has=box.get_by_role('rowheader',name='0/5',exact=True))
+            row=box.locator('tr').filter(has=page.get_by_role('rowheader',name='0/5',exact=True))
             expect(row.locator('td')).to_have_text('50')
             assert box.locator('.modal').evaluate("e=>e.scrollWidth<=e.clientWidth+1")
             if width==390:shot("bilan-2026")
@@ -50,7 +54,7 @@ def run(browser, baseline, sculptex, captures):
         f_action(page,"annualComparison")
         box=page.locator('dialog[data-overlay="annual"]')
         expect(box.locator('thead th')).to_have_text(["Jours / semaine","2026","2027"])
-        row=box.locator('tr').filter(has=box.get_by_role('rowheader',name='0/5',exact=True))
+        row=box.locator('tr').filter(has=page.get_by_role('rowheader',name='0/5',exact=True))
         expect(row.locator('td')).to_have_text(["51","1"])
         shot("comparaison")
         box.locator("#annual-year-a").select_option("2027")

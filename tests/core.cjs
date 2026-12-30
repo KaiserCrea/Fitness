@@ -1577,3 +1577,11 @@ test("V86 : les années sans séances restent comparables et aucune année futur
   assert.deepEqual(FitnessInsights.annualYears("2026-12-30",[]),[2026]);
   assert.equal(FitnessInsights.weeklyGoal("2032-01-05"),5);
 });
+
+test("V86 : répartition annuelle de la capture et programme sportif inchangé",()=>{
+ const I=FitnessInsights, days=[];
+ const counts=[17,2,2,0,8,10,10,2];let week=0;
+ for(let n=0;n<8;n++)for(let k=0;k<counts[n];k++,week++)for(let d=0;d<n;d++) days.push(new Date(Date.UTC(2026,0,5+7*week+d)).toISOString().slice(0,10));
+ assert.deepEqual(I.annualWeeklyResults(2026,"2026-12-30",days).counts,counts);
+ for(let w=1;w<=12;w++)assert.equal(E.plan(w).filter(Boolean).length,6);
+});
