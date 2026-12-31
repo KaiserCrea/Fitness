@@ -1975,3 +1975,11 @@ test("V87 : autocontrôle des paramètres manquants et sauvegarde vide valide",(
   const clean=FitnessAudit.scan({state:{},observations:[],validate:()=>true});
   assert.equal(clean.valid,true);assert.equal(clean.issues.length,0);
 });
+
+test("V88 : génération exacte et bornée des charges",()=>{
+  const E=FitnessEquipment;
+  assert.deepEqual(E.generateLoads(5,15,2.5),[5,7.5,10,12.5,15]);
+  assert.deepEqual(E.generateLoads(1,2,0.3),[1,1.3,1.6,1.9]);
+  assert.deepEqual(E.generateLoads(5,5,2.5),[5]);
+  for(const args of [[0,10,1],[10,5,1],[1,10,0],[1,1000,0.001],[1,10,NaN]])assert.equal(E.generateLoads(...args),null);
+});
