@@ -1753,3 +1753,49 @@ test("V87 : carte interactive et distinction prévu/réalisé",()=>{
   assert.match(markup,/Directes prévues/);
   assert.match(markup,/Aucun cycle actif/);
 });
+
+test("V87 : seuils provisoires, vigilance, stagnation et retour au meilleur",()=>{
+  const P=FITNESS_PROGRESSION_2027;
+  const e={programId:"2027",id:"ex-rythme",exerciseId:"ex-rythme",loadBasis:"machine",restSeconds:90,perSide:false,target:"8–20"};
+  const row=(i,reps,extra={})=>({...e,sessionId:"r"+i,finishedAt:i,date:"2027-01-01",sets:[{load:20,reps}],...extra});
+  const rows=Array.from({length:7},(_,i)=>row(i+1,12));
+  for(const [i,state] of [[0,"reference"],[1,"normal"],[2,"normal"],[3,"vigilance"],[4,"stagnation"],[6,"prolonged"]])
+    assert.equal(P.analyze(rows[i],rows.slice(0,i)).rhythm.state,state);
+  const rebound=[row(1,12),row(2,11),row(3,12),row(4,11),row(5,12)];
+  const result=P.analyze(rebound.at(-1),rebound.slice(0,-1));
+  assert.equal(result.rhythm.withoutGain,4);assert.equal(result.rhythm.gains,0);
+  assert.equal(P.trendLabel(result),"Stagnation");
+  assert.equal(P.analyze(row(6,13),rebound).rhythm.state,"progression");
+  assert.equal(P.analyze(row(4,11),[row(1,12),row(2,11),row(3,11)]).rhythm.state,"regression");
+  assert.equal(P.analyze(row(5,12,{equipmentId:"new"}),rows).rhythm.state,"reference");
+  const mixed=row(8,15,{sets:[{load:19,reps:15}]});
+  assert.equal(P.analyze(mixed,rows).rhythm.state,"uncertain");
+});
+test("V87 : apprentissage du rythme lent et seuil personnalisé",()=>{
+  const P=FITNESS_PROGRESSION_2027;
+  const row=(i,reps)=>({programId:"2027",exerciseId:"slow",id:"slow",sessionId:"s"+i,finishedAt:i,date:"2027-01-01",loadBasis:"machine",restSeconds:90,perSide:false,target:"8–20",sets:[{load:20,reps}]});
+  const rows=Array.from({length:35},(_,i)=>row(i+1,8+Math.floor(i/6)));
+  const result=P.analyze(rows.at(-1),rows.slice(0,-1));
+  assert.equal(result.rhythm.usual,6);assert.equal(result.rhythm.source,"learned");
+  assert.equal(result.rhythm.withoutGain,4);assert.equal(result.rhythm.state,"normal");
+  assert.equal(result.rhythm.vigilance,7);assert.equal(result.rhythm.stagnation,8);
+  const manual=P.analyze(rows.at(-1),rows.slice(0,-1),[],[],{threshold:4});
+  assert.equal(manual.rhythm.source,"manual");assert.equal(manual.rhythm.state,"stagnation");
+  assert.equal(P.validPaceSettings({slow:8}),true);assert.equal(P.validPaceSettings({slow:3}),false);
+  assert.equal(P.validPaceSettings({slow:17}),false);
+});
+test("V87 : plafond matériel distinct, récupération et analyse cohérente",()=>{
+  const P=FITNESS_PROGRESSION_2027;
+  const row=(i,reps)=>({programId:"2027",exerciseId:"test",id:"test",sessionId:"m"+i,finishedAt:i,date:"2027-01-04",loadBasis:"machine",restSeconds:90,perSide:false,target:"8–12",sets:[{load:20,reps}]});
+  const history=Array.from({length:6},(_,i)=>row(i+1,12));
+  const current={...row(7,12),attempt:{status:"atteint",next:{awaitingLoad:true}}};
+  assert.equal(P.analyze(current,history).rhythm.state,"ceiling");
+  const checks=P.contextChecks([{date:"2027-01-04",recovery:{fatigue_1_5:4}}],{"2027-01-04":{minutes:300}});
+  assert.equal(checks[0].recovery.sleep_h,5);
+  const stable=Array.from({length:5},(_,i)=>row(i+1,10));
+  const analysis=P.analyze(stable.at(-1),stable.slice(0,-1),checks);
+  assert.equal(analysis.rhythm.state,"stagnation");assert.equal(analysis.advice,"recuperation_a_examiner");
+  assert.deepEqual(analysis.recovery.signals,["fatigue","sommeil"]);
+  assert.equal(FitnessUsage.analysisRows(stable,{checks}).at(-1).trend,P.trendLabel(analysis));
+  assert.equal(P.comparable({...stable[0],sets:[{load:20,reps:10,skipped:true}]},stable[0]),false);
+});
