@@ -415,7 +415,7 @@ window.runFitness = async function ({
     };
   }
   const sheetAction = (id, code, sheet) =>
-    `data-do="sheet:${E(sheet)}" data-exercise-id="${E(id)}" data-session-code="${E(code)}"`;
+    `data-do="sheet:${E(sheet||"")}" data-exercise-id="${E(id)}" data-session-code="${E(code||"LIBRE")}"`;
   function thumb(id, clickable = true, code) {
     const { image } = media(id, code);
     if (!image) return '<span class="thumb"><span class="workout-placeholder" aria-hidden="true">' + icon("dumbbell") + "</span></span>";
@@ -450,12 +450,11 @@ window.runFitness = async function ({
             const codes = Object.keys(engine.sessions).filter((code) =>
               engine.occurrence(code, e.id),
             );
-            const first = engine
-              .createDraft(codes[0])
-              .exercises.find((x) => x.id === e.id);
+            const first = (codes.length?engine.createDraft(codes[0]):engine.freeDraft(e.id))?.exercises.find((x) => x.id === e.id);
+            if(!first)return "";
             return `<details class="library-row"><summary>${thumb(e.id, false)}<span class="library-copy"><b class="ex-name">${E(e.name)}</b>
           <span class="ex-sub">${codes.length} séance(s) · ${first.sets.length} × ${E(first.target)} · ${first.restSeconds} s</span></span></summary>
-          <div><button class="btn ghost" ${sheetAction(e.id, codes[0], media(e.id).sheet)}>Fiche technique</button>
+          <div><button class="btn ghost" ${sheetAction(e.id, codes[0]||"LIBRE", media(e.id).sheet)}>Fiche intelligente</button>
           ${codes.map((code) => btn("detail:" + code, label(code))).join("")}${btn("performance:" + e.id, "Performances")}</div></details>`;
           })
           .join("") || '<div class="empty">Aucun exercice dans ce groupe.</div>'
@@ -480,6 +479,7 @@ window.runFitness = async function ({
     loadLabel: (...args) => loadLabel(...args),
     nextObjective: (...args) => nextObjective(...args),
     referenceLabel: (e) => attemptWords[attemptFor(e)?.reference] || "",
+    movementSheetButton:(id)=>{const code=Object.keys(engine.sessions).find(code=>engine.occurrence(code,id))||"LIBRE";return `<button class="btn ghost block" ${sheetAction(id,code,media(id,code).sheet)}>Fiche intelligente</button>`;},
     today,
   });
   const proposals = (e, code, rows = observations()) => FitnessUsage.seed(equipmentRow(e), rows, FitnessUsage.plates(e) ? null : FitnessReferences.historical(
@@ -514,7 +514,7 @@ window.runFitness = async function ({
       <div class="ex-sub">${E(FitnessInsights.groupOf(e))}${e.note ? " · " + E(e.note) : ""}</div>
       <div class="program-prescription" data-program-goal>${E(repTarget(row, objective.reps))} · ${row.restSeconds} s</div>
       <div class="ex-sub">${E(goalLoadLabel(row, objective, awaitingLoad,equipmentProposal))}${indicative && objective.load !== null ? " · repère indicatif" : ""}</div></div>
-      <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche technique">${icon("chevron")}</button></div>`;
+      <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche intelligente">${icon("chevron")}</button></div>`;
   }
   const attemptWords = {
     atteint: "Objectif atteint", intermediaire: "Objectif intermédiaire atteint", non_atteint: "Objectif non atteint", initiale: "Référence initiale",
@@ -551,7 +551,7 @@ window.runFitness = async function ({
         ${attempt ? `<div class="ex-ref" data-next-objective>Prochain objectif · ${E(repTarget(e, attempt.next.objective.reps))} · ${e.restSeconds} s<br>${E(goalLoadLabel(e, attempt.next.objective, attempt.next.awaitingLoad,attempt.next.equipmentProposal))}${!attempt.next.awaitingLoad&&equipmentNote(attempt.next.equipmentProposal)?`<br><small>${E(equipmentNote(attempt.next.equipmentProposal))}</small>`:""}</div>` : ""}
         ${attempt?.reference && attempt.status === "atteint" ? `<div class="tiny muted">${attemptWords[attempt.reference]}</div>` : ""}
       </div>
-      <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche technique">${icon("chevron")}</button>
+      <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche intelligente">${icon("chevron")}</button>
       <div class="status-actions">
         <button class="status-btn ${resolved ? "sel" : ""}" data-status="${resolved}" data-do="exercise:${i}" aria-haspopup="dialog"
           ${hasTransition && status === "Non réalisé" ? 'disabled title="Retirez le statut Non réalisé pour choisir cet exercice."' : ""}>
@@ -1854,6 +1854,66 @@ window.runFitness = async function ({
         (assigned.some(x=>x.id===item.id)?"checked ":"")+(locked?"disabled":"")+'> '+E(item.name)+'</span></label>').join("")+
       (locked?"":select("equipmentPrimary",Object.fromEntries([["","Automatique si un seul matériel"],...choices.map(x=>[x.id,x.name])]),selection.item?.id||"","Matériel prioritaire"))+'</div>';
   }
+  function movementChart(points,key,title,unit){
+    const values=points.map(p=>p[key]);
+    const usable=values.filter(Number.isFinite);
+    if(usable.length<2)return '<p class="tiny muted">'+E(title)+' : deux relevés comparables nécessaires.</p>';
+    const lo=Math.min(...usable),hi=Math.max(...usable),span=hi-lo||1;
+    const x=i=>24+i*272/Math.max(1,values.length-1);
+    const y=v=>hi===lo?48:78-60*(v-lo)/span;
+    const lines=values.map((v,i)=>i&&Number.isFinite(v)&&Number.isFinite(values[i-1])?
+      '<line x1="'+x(i-1)+'" y1="'+y(values[i-1])+'" x2="'+x(i)+'" y2="'+y(v)+'" stroke="currentColor" stroke-width="2" />':"").join("");
+    const dots=values.map((v,i)=>Number.isFinite(v)?
+      '<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3" fill="currentColor"><title>'+E(points[i].date+" · "+v+" "+unit)+'</title></circle>':"").join("");
+    return '<div class="movement-chart"><h4>'+E(title)+'</h4><div class="movement-axis"><span>'+E(hi.toLocaleString("fr-FR")+" "+unit)+'</span><span>'+E(lo===hi?"":lo.toLocaleString("fr-FR")+" "+unit)+'</span></div>'+
+      '<svg viewBox="0 0 320 96" role="img" aria-label="'+E(title+" · "+usable.length+" relevés comparables")+'"><path d="M24 18 H296 M24 48 H296 M24 78 H296" stroke="#483a27" stroke-width="1" fill="none"/>'+lines+dots+'</svg>'+
+      '<div class="movement-dates"><span>'+E(points[0].date)+'</span><span>'+E(points.at(-1).date)+'</span></div></div>';
+  }
+  function movementSheetMarkup(e,code,live){
+    const row=equipmentRow(e);
+    let goal=proposals(row,code);
+    if(live?.sets.some(set=>set.reps!==null)){
+      const next=attemptFor(live)?.next;
+      if(next)goal={...goal,objective:next.objective,proposal:{load:next.load,reps:next.reps},awaitingLoad:next.awaitingLoad,equipmentProposal:next.equipmentProposal};
+    }
+    let nutrition=[];
+    try{nutrition=Sync.decode(localStorage.getItem(Sync.cache),"sculptex");}catch(_){}
+    const model=FitnessMovement.build(row,observations(),goal,{checks:s.checks,nutrition});
+    const selected=equipmentSelection(row).item;
+    const fmtDate=d=>typeof d==="string"?d.split("-").reverse().join("/"):"—";
+    const reps=model.last?model.last.sets.map(set=>set.reps).join(" / "):"—";
+    const latest=model.latest;
+    const summary=model.analysis?badgeText(model.analysis):"Référence à établir";
+    const metric=(value,label)=>'<div class="metric"><b>'+E(value)+'</b><span>'+E(label)+'</span></div>';
+    const history=model.history.slice(-6).reverse().map(o=>
+      '<div class="movement-history-row"><div><b>'+E(fmtDate(o.date))+'</b><small>'+E(label(o.code))+' · '+E(o.equipmentName||"Matériel non précisé")+'</small></div><div><b>'+E(series(o)||"Partiel")+'</b><small>'+E(FitnessUsage.protocol(o)===FitnessUsage.protocol(row)?"Protocole actuel":"Autre protocole")+'</small></div></div>').join("");
+    const loadRecord=model.record&&e.loadBasis!=="bodyweight"?loadLabel(FitnessUsage.uniformLoad(model.record.sets),row):"—";
+    const repRecord=model.repsRecord?model.repsRecord.sets.reduce((n,set)=>n+set.reps,0)+" rép.":"—";
+    const recordNote=model.repsRecord?"À "+loadLabel(FitnessUsage.uniformLoad(model.repsRecord.sets),row):"À charge identique";
+    const suggestion=goal.proposal.reps.some(n=>Number.isInteger(n))?goal.proposal.reps.map(n=>n??"—").join(" / "):"À calibrer";
+    return '<section class="movement-sheet-content" data-movement-id="'+E(e.id)+'">'+
+      '<div class="movement-hero">'+thumb(e.id,false,code)+'<div><span class="tiny muted">FICHE INTELLIGENTE</span><h2>'+E(e.name)+'</h2><p>'+E(FitnessInsights.groupOf(e))+' · '+E(repTarget(e,e.target))+' · '+e.restSeconds+' s</p></div></div>'+
+      '<section class="card movement-goal"><h3>Prochain objectif</h3><div class="movement-goal-main"><b>'+E(repTarget(row,goal.objective.reps))+'</b><strong>'+E(goalLoadLabel(row,goal.objective,goal.awaitingLoad,goal.equipmentProposal))+'</strong></div>'+
+      '<p class="tiny muted">Suggestion série par série</p><div class="movement-reps">'+E(suggestion)+'</div>'+
+      (selected?'<p class="tiny muted">Matériel · '+E(selected.name)+'</p>':"")+
+      (goal.equipmentProposal?'<p class="tiny muted">'+E(equipmentNote(goal.equipmentProposal))+'</p>':"")+
+      (goal.indicative?'<p class="tiny muted">Repère indicatif, à confirmer en séance.</p>':"")+'</section>'+
+      '<section class="card"><h3>Dernière réalisation comparable</h3>'+(model.last?
+      '<b>'+E(loadLabel(FitnessUsage.uniformLoad(model.last.sets),row))+' · '+E(reps)+'</b><p class="tiny muted">'+E(fmtDate(model.last.date))+' · '+E(label(model.last.code))+'</p>':
+      '<p class="muted">Aucune réalisation comparable enregistrée.</p>')+
+      (latest&&latest!==model.last?'<p class="tiny muted">Dernière saisie : '+E(series(latest)||"Partiel")+' · non comparable</p>':"")+
+      (model.latestAttempt?'<p class="tiny muted">'+E(attemptWords[model.latestAttempt.status]||"")+'</p>':"")+'</section>'+
+      '<section class="card"><h3>Évolution & records</h3><p class="tiny muted">'+E(summary)+'</p>'+
+      '<div class="metrics movement-metrics">'+metric(model.sameProtocol,"Séances comparables")+metric(loadRecord,"Charge maximale comparable")+metric(repRecord,"Record à charge égale")+metric(model.totalSets,"Séries réalisées · tous protocoles")+'</div>'+
+      '<p class="tiny muted">'+E(recordNote)+' · Les différents matériels, repos et prescriptions sont séparés.</p>'+
+      (e.loadBasis==="bodyweight"?"":movementChart(model.points,"load","Charges",FitnessUsage.plates(row)?"kg/côté":"kg"))+
+      movementChart(model.points,"reps","Répétitions totales","rép.")+
+      '<p class="tiny muted">12 dernières séances comparables au maximum. Une charge mixte interrompt sa courbe.</p></section>'+
+      '<section class="card"><h3>Conseil de progression</h3><p>'+E(model.advice)+'</p></section>'+
+      '<section class="card"><h3>Historique récent</h3>'+(history||'<p class="muted">Aucune performance enregistrée.</p>')+
+      (model.otherProtocol?'<p class="tiny muted">'+model.otherProtocol+' réalisation(s) dans d’autres protocoles, conservées sans comparaison directe.</p>':"")+
+      (live?"":btn("movementPerformance:"+e.id,"Historique et graphiques détaillés"))+'</section></section>';
+  }
   function sheetExercise(id, code) {
     const live = s.draft?.code === code ? s.draft.exercises.find((e) => e.id === id) : null;
     const exercise = live || (code === "LIBRE" ? engine.freeDraft(id) : engine.createDraft(code))
@@ -1872,11 +1932,14 @@ window.runFitness = async function ({
     const { exercise: e } = data;
     const locked = data.live?.sets.some((set) => set.reps !== null);
     const increment = s.loadSteps?.[FitnessUsage.profile(e)];
-    const dialog = openOverlay("sheet", `<div class="sheet">
+    const dialog = openOverlay("sheet", `<div class="sheet movement-sheet">
       <button class="sheet-close" data-do="close">Fermer</button>
+      ${movementSheetMarkup(e,code,data.live)}
+      <details class="movement-technique card"><summary>Fiche technique originale</summary>
       <div class="sheet-canvas fiche-visual">${sheet ?
         `<img alt="${E(e.name)}" src="${E(pathUrl(sheet))}">` :
-        '<div class="empty" style="min-height:360px">Fiche technique non associée.</div>'}</div>
+        '<div class="empty" style="min-height:80px">Fiche technique non associée.</div>'}</div></details>
+      <details class="movement-settings card"><summary>Paramètres du mouvement</summary>
       <div class="sheet-params"><h3>Paramètres de l’exercice</h3>
         <div class="rep-target-callout"><span>Répétitions cibles</span><b>${E(e.target)}</b></div>
         <div class="param-grid">
@@ -1894,11 +1957,12 @@ window.runFitness = async function ({
         ${e.loadBasis === "bodyweight" ? "" : equipmentLinks(e, locked)}
         ${locked ? '<p class="tiny muted">Paramètres verrouillés après la première série enregistrée.</p>' :
           `<button class="btn gold block" style="margin-top:10px" data-do="saveSheet" data-exercise-id="${E(id)}" data-session-code="${E(code)}">Enregistrer</button>`}
-      </div></div>`, "sheet-overlay fitness-overlay");
+      </div></details></div>`, "sheet-overlay fitness-overlay");
     const canvas = dialog.querySelector(".fiche-visual");
     const image = canvas.querySelector("img");
     if (image) {
-      prepareSheetLayout(image, canvas);
+      const technical=canvas.closest("details");
+      technical?.addEventListener("toggle",()=>{if(technical.open)prepareSheetLayout(image,canvas);});
       canvas.tabIndex = 0;
       canvas.setAttribute("role", "button");
       canvas.setAttribute("aria-label", "Ouvrir l’image en plein écran");
@@ -1938,6 +2002,13 @@ window.runFitness = async function ({
       case "sheet":
         openExerciseSheet(raw.slice(6), trigger);
         return;
+      case "movementPerformance": {
+        if(!engine.catalog[i])return;
+        history.replaceState(navState(),"");
+        $('dialog[data-overlay="sheet"]')?.close();
+        tab="progress";detail="";insights.change("pview","performance");insights.change("pd",i);render();rememberNavigation();
+        return;
+      }
       case "equipment":
         equipmentDialog();
         return;
