@@ -75,7 +75,7 @@ const FitnessMuscles=(()=>{
     "ex-barre-au-front-front-extension":triceps,
     "ex-flexion-laterale-avec-kettlebell":entry(["obliques"],[]),
     "ex-leg-press-horizontale":quad,
-    "ex-ecarte-unilateral-a-la-poulie-basse":entry([],[],"Trajectoire à confirmer : écarté de poitrine ou élévation latérale. Non attribué automatiquement."),
+    "ex-ecarte-unilateral-a-la-poulie-basse":entry(["chestUpper"],["frontDelt"],"Écarté de poitrine de bas en haut, confirmé par l’utilisateur."),
     "ex-oiseau-avec-halteres-poitrine-appuyee-sur-banc-incline":rear,
     "ex-adduction-de-hanche-a-la-machine":entry(["adductors"]),
     "ex-spider-curl-a-la-barre-ez":curl,
