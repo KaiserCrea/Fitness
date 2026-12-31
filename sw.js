@@ -20,6 +20,8 @@ const CORE = [
   "./cardio-session-2027.js?v=86",
   "./cycle.js?v=86",
   "./fitness-usage.js?v=86",
+  "./fitness-adaptive.js",
+  "./fitness-equipment.js",
   "./storage.js?v=86",
   "./sync.js?v=86",
   "./references-2027.js?v=86",
