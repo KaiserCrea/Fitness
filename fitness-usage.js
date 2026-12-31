@@ -17,7 +17,7 @@ const FitnessUsage = (() => {
   const bar = (e) => e?.loadBasis === "total" && barIds.has(e.id);
   const plates = (e) => bar(e) && e.loadMode === "plates";
   const profile = (e) => JSON.stringify([e.id, e.loadBasis, e.conditions || "", ...(plates(e) ? ["plates"] : [])]);
-  const protocol = (e) => JSON.stringify([profile(e), e.target, e.restSeconds, e.perSide, e.sets.length]);
+  const protocol = (e) => JSON.stringify([profile(e), e.target, e.restSeconds, e.perSide, e.sets.length, ...(e.equipmentId?[e.equipmentId]:[])]);
   const allRecorded = (e) => e.sets.every((set) => !set.skipped && repsPresent(set.reps));
 
   function heldObjective(e, objective, recorded) {
@@ -30,12 +30,29 @@ const FitnessUsage = (() => {
     };
   }
 
+  const adaptive = options=>!!options&&typeof options==="object"&&options.adaptive===true;
+  const equipmentMatches=(a,b)=>(a.equipmentId||null)===(b.equipmentId||null);
+  function nextStep(e,load,options){
+    if(adaptive(options))return options.resolve(load,e);
+    const higher=Number.isFinite(options)&&options>0?Math.round((load+options)*1000)/1000:null;
+    return higher>load?{state:"available",load:higher}:{state:"configure"};
+  }
+  function gradual(recorded,goal){
+    const values=recorded.slice();
+    const i=values.findIndex(n=>repsPresent(n)&&n<goal);
+    if(i>=0)values[i]++;
+    return values;
+  }
   function seed(e, rows, historical, increment) {
     const occurred = rows.filter((row) => row.id === e.id && row.loadBasis === e.loadBasis &&
-      row.perSide === e.perSide && row.conditions === e.conditions && plates(row) === plates(e) &&
+      row.perSide === e.perSide && row.conditions === e.conditions && plates(row) === plates(e) && equipmentMatches(row,e) &&
       row.sets.some((set) => !set.skipped && repsPresent(set.reps)))
       .sort((a, b) => a.finishedAt - b.finishedAt);
-    const lastActual = occurred.at(-1);
+    const legacy = adaptive(increment)&&e.equipmentId&&!occurred.length ? rows.filter(row=>
+      row.id===e.id&&row.loadBasis===e.loadBasis&&row.perSide===e.perSide&&row.conditions===e.conditions&&
+      plates(row)===plates(e)&&!row.equipmentId&&row.sets.some(set=>!set.skipped&&repsPresent(set.reps)))
+      .sort((a,b)=>a.finishedAt-b.finishedAt).at(-1):null;
+    const lastActual = occurred.at(-1)||legacy;
     // Keep references for very different training prescriptions visible, but
     // require manual calibration when the repetition ranges barely overlap.
     const compatibleRange = !lastActual || lastActual.target === e.target ||
@@ -51,14 +68,14 @@ const FitnessUsage = (() => {
     const actual = compatibleRange ? raw.slice(0,e.sets.length) : [];
     const clamp = n => Math.max(minimum(e),Math.min(maximum(e),n));
     let planned;
-    if(sameProtocol) {
+    if(sameProtocol&&!legacy) {
       const established = occurred.filter(row=>protocol(row)===protocol(e)).findLast(row=>row.attempt?.next ||
         (allRecorded(row) && uniformLoad(row.sets)!==null && row.sets.every(set=>set.reps>=maximum(row))));
       const attempt = established && currentAttempt(established,increment);
       planned = attempt?.next;
-      if(planned && ["non_atteint","partiel"].includes(attempt.status))
+      if(planned && (!adaptive(increment)||attempt.status==="partiel") && ["non_atteint","partiel"].includes(attempt.status))
         planned = heldObjective(established,planned.objective,planned.reps);
-    } else if(lastActual && compatibleRange && load !== null && sameRest && allRecorded(lastActual)) {
+    } else if(lastActual && !legacy && compatibleRange && load !== null && sameRest && allRecorded(lastActual)) {
       // A load increase requires at least the new number of series and mastery
       // of both repetition ceilings. Increasing the series count is not mastery.
       const mastered = raw.length >= e.sets.length &&
@@ -67,9 +84,9 @@ const FitnessUsage = (() => {
       if(mastered && e.loadBasis !== "bodyweight") {
         const proposed = previous?.next?.load;
         const higher = Number.isFinite(proposed) && proposed > load ? proposed :
-          Number.isFinite(increment) && increment > 0 ? Math.round((load+increment)*1000)/1000 : null;
+          nextStep(e,load,increment).load;
         const objective = {load:higher > load ? higher : load,reps:higher > load ? minimum(e) : maximum(e)};
-        planned = {objective,load:objective.load,reps:e.sets.map(()=>objective.reps),awaitingLoad:!(higher > load)};
+        planned = {objective,load:objective.load,reps:e.sets.map(()=>objective.reps),awaitingLoad:!(higher > load),...(previous?.next?.equipmentProposal?{equipmentProposal:previous.next.equipmentProposal}:{})};
       } else {
         const priorGoal = previous?.next?.objective;
         const goal = priorGoal?.load === load ? priorGoal.reps : Math.min(...raw)+1;
@@ -96,7 +113,8 @@ const FitnessUsage = (() => {
         reps:planned ? planned.reps : e.sets.map((_,i)=>repsPresent(actual[i]) ? actual[i] : null),
       },
       awaitingLoad:planned?.awaitingLoad === true,
-      indicative:lastActual ? !sameRest || !compatibleRange : historical?.level === "indicative",
+      equipmentProposal:planned?.equipmentProposal,
+      indicative:lastActual ? !!legacy || !sameRest || !compatibleRange : historical?.level === "indicative",
     };
   }
 
@@ -111,33 +129,35 @@ const FitnessUsage = (() => {
       objective: goal, reps: values, load: weight, awaitingLoad,
     });
     const targetValues = (goal) => e.sets.map(() => goal);
-    const result = (status, proposal, reference) => ({ objective, status, next: proposal, rule: 2,
+    const result = (status, proposal, reference) => ({ objective, status, next: proposal, rule: adaptive(increment)?3:2,
       ...(reference ? { reference } : {}) });
     if (!allRecorded(e) || load === null)
       return result("partiel", heldObjective(e, objective, recorded));
     const reference = objective.load === null ? "initiale" : load > objective.load ? "recalibrage" : null;
     const lowest = Math.min(...recorded);
     if (!reference && (load !== objective.load || lowest < objective.reps))
-      return result("non_atteint", heldObjective(e, objective, recorded));
+      return result("non_atteint", adaptive(increment)&&load===objective.load ? next(objective,gradual(recorded,objective.reps)) : heldObjective(e, objective, recorded));
     if (lowest >= maximum(e)) {
       if (e.loadBasis === "bodyweight")
         return result("atteint", next({ load, reps: maximum(e) }, targetValues(maximum(e))), reference);
-      const higher = Number.isFinite(increment) && increment > 0
-        ? Math.round((load + increment) * 1000) / 1000 : null;
+      const proposed=nextStep(e,load,increment);
+      const higher=proposed.state==="available"?proposed.load:null;
+      const withEquipment=value=>adaptive(increment)?{...value,equipmentProposal:proposed}:value;
       if (higher > load) {
         const goal = { load: higher, reps: minimum(e) };
-        return result("atteint", next(goal, targetValues(goal.reps)), reference);
+        return result("atteint", withEquipment(next(goal, targetValues(goal.reps))), reference);
       }
-      return result("atteint", next({load, reps: maximum(e)}, targetValues(maximum(e)), load, true), reference);
+      return result("atteint", withEquipment(next({load, reps: maximum(e)}, targetValues(maximum(e)), load, true)), reference);
     }
     const goal = { load, reps: Math.min(maximum(e), Math.max(minimum(e), lowest + 1)) };
-    if (reference) return result(reference, next(goal, recorded), reference);
-    return result("non_atteint", next(goal, targetValues(goal.reps)));
+    if (reference) return result(reference, next(goal, adaptive(increment)?gradual(recorded,goal.reps):recorded), reference);
+    return result(adaptive(increment)?"intermediaire":"non_atteint", next(goal, adaptive(increment)?gradual(recorded,goal.reps):targetValues(goal.reps)));
   }
 
   function currentAttempt(e, increment) {
     const stored = e.attempt;
     if (!e.sets.some((set) => !set.skipped && repsPresent(set.reps))) return null;
+    if(stored?.rule===3&&!adaptive(increment)&&validAttempt(stored,e))return stored;
     const load = uniformLoad(e.sets);
     // Keep an already acquired palier anchored to the measured load. A pending
     // palier uses the current equipment increment when it becomes available.
@@ -152,7 +172,7 @@ const FitnessUsage = (() => {
       return { ...result, next: heldObjective(e, { load, reps: Math.min(maximum(e), reps) },
         e.sets.map((set) => set.reps)) };
     }
-    return assess(e, stored?.objective, priorStep ?? increment);
+    return assess(e, stored?.objective, adaptive(increment)?increment:priorStep ?? increment);
   }
 
   function analysisRows(rows) {
@@ -170,6 +190,7 @@ const FitnessUsage = (() => {
           return { row, badges, trend: "Données insuffisantes" };
         const atLeastMinimum = row.sets.every((set) => set.reps >= minimum(row));
         if (currentAttempt(row)?.status === "atteint") badges.push("Objectif atteint");
+        if (currentAttempt(row)?.status === "intermediaire") badges.push("Objectif intermédiaire atteint");
         if (previous.length) {
           const last = previous.at(-1);
           const comparison = engine.compare(row, last);
@@ -300,7 +321,7 @@ const FitnessUsage = (() => {
 
   function validAttempt(attempt, e) {
     if (!attempt) return false;
-    return ["partiel", "initiale", "recalibrage", "atteint", "non_atteint"].includes(attempt.status) &&
+    return ["partiel", "initiale", "recalibrage", "atteint", "non_atteint", "intermediaire"].includes(attempt.status) &&
       validGoal(attempt.objective, e) && validGoal(attempt.next?.objective, e) &&
       validLoad(attempt.next.load, e) && Array.isArray(attempt.next.reps) &&
       attempt.next.reps.length === e.sets.length &&
