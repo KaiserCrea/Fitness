@@ -496,7 +496,7 @@ function overviewDurationBars(series,selectedAnchor=''){
           return { e, last: history.at(-1), status, contribution: progressionChange(history) };
         });
       const trained = items.filter((item) => item.last);
-      const increasing = trained.filter((item) => item.status?.badge.startsWith("progression_"));
+      const increasing = trained.filter((item) => item.status && FITNESS_PROGRESSION_2027.trendLabel(item.status)==="Progression");
       const contributions = trained.filter((item) => item.contribution !== null);
       const filter = { all: items, trained, increasing, average: contributions };
       const visible = filter[ui.pf] || items;
@@ -552,7 +552,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         compactStats([
           [nonBody&&selected.length>1?chargeLabel(maxLoad(last)-maxLoad(first),true):"—","Évolution charge"],
           [selected.length>1&&last.sets.every((set,i)=>set.load===first.sets[i].load)?changeLabel(reps(last)-reps(first))+" rép.":"—","Évolution répétitions"],
-          [verdict ? ({"progression_charge":"Progression","progression_reps":"Progression","maintien":"Stable","en_retrait":"En retrait"})[verdict.badge] || "—" : "—","Tendance"],
+          [verdict ? FITNESS_PROGRESSION_2027.trendLabel(verdict) : "—","Tendance"],
         ])+
         `<details class="card"><summary>Courbes séparées</summary>${chart("Évolution des charges",
           nonBody?selected.map((o)=>({x:o.date,y:maxLoad(o),labelText:(bar ? barNumber(maxLoad(o)) : maxLoad(o))+" "+chartLoadUnit(o)})):[])}
