@@ -262,6 +262,7 @@ const FitnessInsights = (() => {
     loadLabel,
     nextObjective,
     referenceLabel,
+    movementSheetButton,
     today,
   }) {
     const unitFor = (e) => FitnessUsage.plates(e) ? "kg de disques par côté" : bases[e.loadBasis];
@@ -604,6 +605,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         `<div class="detail-hero detail-performance-hero perf-family-${h.family} ${h.titleClass}" style="--detail-image:url('${esc(pathUrl(src))}');--perf-position:${h.position}">
         <button type="button" class="backlink" data-do="${set("pd", "")}">${icon("arrowleft")} Progression</button>
         <h1>${esc(e.name)}</h1><div class="small">${esc(groupForId(e.id))}</div></div>` +
+        (movementSheetButton?movementSheetButton(e.id):"") +
         tabs(subNames, "ps") +
         tabs(
           { 1: "1 mois", 3: "3 mois", 6: "6 mois", 12: "1 an", all: "Tous" },
