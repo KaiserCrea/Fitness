@@ -136,6 +136,21 @@ def run(browser, url, width, fixture):
     page.get_by_text("Repères corporels",exact=True).click()
     expect(page.get_by_text("Taille · 84 cm · relevé isolé",exact=True)).to_be_visible()
     assert page.evaluate('localStorage.getItem("kc-sync:sculptex")')==source
+    expect(page.get_by_text("Stratégie et bilans de cycle",exact=True)).to_be_visible()
+    click(page,'[data-do="longTermGoal"]')
+    goal=page.locator('dialog[data-overlay="longTermGoal"]')
+    expect(goal.locator('[data-field="goalYear"]')).to_have_value("2032")
+    goal.locator('[data-field="goalYear"]').fill("2034")
+    goal.locator('[data-field="goalWeight"]').fill("92")
+    goal.locator('[data-field="goalFat"]').fill("")
+    goal.locator('[data-do="longTermGoalSave"]').click()
+    expect(goal).to_have_count(0)
+    click(page,'[data-do="longTermGoal"]')
+    expect(goal.locator('[data-field="goalYear"]')).to_have_value("2034")
+    expect(goal.locator('[data-field="goalWeight"]')).to_have_value("92")
+    expect(goal.locator('[data-field="goalFat"]')).to_have_value("")
+    goal.locator('[data-do="close"]').click()
+    assert page.evaluate('localStorage.getItem("kc-sync:sculptex")')==source
     assert not errors,errors
     ctx.close()
 
