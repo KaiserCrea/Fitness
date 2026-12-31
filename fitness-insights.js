@@ -838,6 +838,7 @@ function overviewDurationBars(series,selectedAnchor=''){
       return tabs({week:"Semaine", month:"Mois", year:"Année"}, "ap", "tabs overview-period-tabs") +
         `<div class="history-year"><button data-do="${set("as",-1)}" aria-label="Période précédente">‹</button>
           <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail + guideMarkup + crossMarkup + strategyMarkup +
+        card('<h3>Autocontrôle des données</h3><p class="tiny muted">Diagnostic à la demande : cohérence des objectifs, saisies inhabituelles et matériel à configurer. Aucune correction automatique.</p>'+button("dataAudit","Vérifier mes données")) +
         card(`<h3>Badges</h3>${badges.size ? `<div class="analysis-badges">${[...badges].sort((a, b) => b[1].date.localeCompare(a[1].date))
           .map(([id, badge]) => `<div class="analysis-badge" data-badge="${esc(id)}"><span aria-hidden="true">${icon(symbols[badge.name])}</span>
             <b>${esc(badge.name)}</b><small>${esc(badge.text)} · ${formatDate(badge.date)}</small></div>`).join("")}</div>` :
