@@ -23,6 +23,7 @@ for (const name of [
   "fitness-movement",
   "fitness-muscles",
   "fitness-muscle-view",
+  "fitness-recommendations",
   "storage",
   "references-2027",
 ])
