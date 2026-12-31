@@ -1983,3 +1983,20 @@ test("V88 : génération exacte et bornée des charges",()=>{
   assert.deepEqual(E.generateLoads(5,5,2.5),[5]);
   for(const args of [[0,10,1],[10,5,1],[1,10,0],[1,1000,0.001],[1,10,NaN]])assert.equal(E.generateLoads(...args),null);
 });
+
+test("V88 : une ancienne séance avec le libellé épaules reste valide et intacte",()=>{
+  const date="2026-12-26",at=Date.parse(date+"T10:00:00Z");
+  const code=Object.keys(E.sessions).find(c=>E.sessions[c].some(e=>e.id==="ex-ecarte-unilateral-a-la-poulie-basse"));
+  const h=S.start(code,at);
+  const i=h.exercises.findIndex(e=>e.id==="ex-ecarte-unilateral-a-la-poulie-basse");
+  h.exercises[i].muscle="épaules";
+  S.record(h,i,0,12,9,at+1000);
+  h.exercises.forEach((e,j)=>e.sets.forEach((x,k)=>{if(x.reps===null)S.skip(h,j,k);}));
+  const log={...S.finish(h,at+3600000),date,week:1};
+  const state={schema:1,calendar:"civil-monday",start:"2026-12-21",archive:{history:[]},archives:[],
+    logs:[log],visits:[],checks:[],draft:null,settings:{},strategy:{}};
+  const snapshot=structuredClone(log);
+  assert.deepEqual(verifyCycle(state).logs[0],snapshot);
+  const bad=structuredClone(state);bad.logs[0].exercises[i].muscle="dos";
+  assert.throws(()=>verifyCycle(bad));
+});
