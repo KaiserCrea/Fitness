@@ -18,3 +18,13 @@ test("OCR: empty, unlabeled values and explicit units",()=>{
   assert.deepEqual(OCR.extract(null).loads,[]);
   assert.deepEqual(OCR.extract("12\n10 kgs\n12.5 LB\n18 KG").loads,[10,12,18]);
 });
+
+test("OCR: missing loads are never interpolated or converted",()=>{
+  assert.deepEqual(OCR.extract("5\n10\n25\n30").loads,[5,10,25,30]);
+  assert.deepEqual(OCR.extract("10 lb\n15 kg").loads,[15]);
+  assert.deepEqual(OCR.extract("10 lb\n15 kg","lb").loads,[10]);
+});
+test("OCR: cancelled capture cannot produce a recognized result",async()=>{
+  const ctrl=new AbortController();ctrl.abort();
+  await assert.rejects(OCR.recognize(null,{signal:ctrl.signal}),/annulée/);
+});
