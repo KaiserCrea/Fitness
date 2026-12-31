@@ -1,0 +1,50 @@
+"use strict";
+const test=require("node:test"), assert=require("node:assert/strict");
+const A=require("../fitness-adaptive.js");
+const vm=require("node:vm"), fs=require("node:fs");
+const ctx=vm.createContext({FitnessAdaptive:A});
+vm.runInContext(fs.readFileSync("fitness-equipment.js","utf8")+"\nglobalThis.E=FitnessEquipment;",ctx);
+const E=ctx.E;
+const json=x=>JSON.parse(JSON.stringify(x));
+const cable={id:"cable",name:"Poulie",type:"cable",loads:[27.5,20,22.5,20]};
+const hybrid={id:"ez",name:"Barres EZ",type:"hybridBar",fixedLoads:[10,15,20,25,30],barWeight:null,discs:[],preferredMode:"plates"};
+test("Equipment: empty library and French decimal normalization",()=>{
+  assert.equal(E.valid(E.empty()),true);
+  assert.deepEqual(json(E.parseLoads("20 ; 22,5 ; 27.5")), [20,22.5,27.5]);
+  assert.equal(E.parseLoads("20 ; texte"),null);
+  assert.deepEqual(json(E.parseDiscs("1,25 × 2 ; 5 x 4")),[{weight:1.25,quantity:2},{weight:5,quantity:4}]);
+  assert.throws(()=>E.parseDiscs("5"));
+});
+test("Equipment: reusable associations and no mutation",()=>{
+  const base=E.empty(),lib=E.put(base,cable);
+  assert.equal(base.items.length,0);
+  assert.deepEqual(json(lib.items[0].loads),[20,22.5,27.5]);
+  const linked=E.assign(E.assign(lib,"tirage",["cable"]),"triceps",["cable"]);
+  assert.equal(E.assigned(linked,"tirage")[0].id,"cable");
+  assert.equal(E.assigned(linked,"triceps")[0].id,"cable");
+  const edited=E.put(linked,{...cable,loads:[20,25,30]});
+  assert.deepEqual(json(E.assigned(edited,"tirage")[0].loads),[20,25,30]);
+  assert.deepEqual(json(E.remove(edited,"cable")),json(base));
+  assert.equal(linked.links.length,2);
+  assert.throws(()=>E.assign(lib,"tirage",["unknown"]));
+});
+test("Equipment: hybrid bar, known vs unknown tare",()=>{
+  const lib=E.put(E.empty(),hybrid);
+  assert.equal(A.nextLoad({load:25,equipment:E.resolver(lib.items[0])}).load,30);
+  assert.equal(A.nextLoad({load:30,equipment:E.resolver(lib.items[0])}).state,"configure");
+  const known=E.put(lib,{...hybrid,barWeight:10,discs:[{weight:10,quantity:2},{weight:1.25,quantity:2}]});
+  const result=A.nextLoad({load:30,equipment:E.resolver(known.items[0])});
+  assert.equal(result.total,32.5);
+  assert.equal(result.load,11.25);
+  assert.equal(E.compatible(known.items[0],{loadBasis:"per_hand"}),false);
+  assert.equal(E.compatible(known.items[0],{loadBasis:"total",loadMode:"plates"}),true);
+});
+test("Equipment: malformed data rejected and JSON roundtrip stable",()=>{
+  const lib=E.put(E.empty(),cable);
+  assert.equal(E.valid(json(lib)),true);
+  assert.equal(E.valid({...lib,links:[{profile:"x",ids:["missing"]}]}),false);
+  assert.equal(E.normalize({...hybrid,barWeight:0}),null);
+  assert.equal(E.normalize({...hybrid,discs:[{weight:5,quantity:-1}]}),null);
+  assert.equal(E.normalize({...cable,loads:[0,20]}),null);
+  assert.equal(E.normalize({...cable,id:"__proto__"}).id,"__proto__");
+});
