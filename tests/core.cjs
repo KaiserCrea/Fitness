@@ -1933,3 +1933,41 @@ test("V87 : bilans recalculés sans archives mélangées, données futures ni pr
   assert.equal(result.blocks[0].summary.planned,null);
   assert.deepEqual({state,records},snapshot);
 });
+
+test("V87 : autocontrôle sans correction et variations inhabituelles séparées",()=>{
+  const A=FitnessAudit;
+  const state={equipment:FitnessEquipment.empty(),muscleOverrides:{}};
+  const base={programId:"2027",id:"ex-rowing-barre",exerciseId:"ex-rowing-barre",name:"Rowing",loadBasis:"total",restSeconds:90,target:"8–12",perSide:false,conditions:""};
+  const row=(i,load,reps,extra={})=>({...base,date:"2027-01-0"+i,sessionId:"s"+i,finishedAt:i,sets:[{load,reps}],...extra});
+  const first=row(1,20,10),second=row(2,50,10),third=row(3,50,25),different=row(4,200,10,{equipmentId:"archived"});
+  const bad=row(5,50,10,{attempt:{rule:3,status:"atteint",objective:{load:50,reps:12},next:{objective:{load:55,reps:8},load:55,reps:[8],awaitingLoad:false}}});
+  const observations=[first,second,third,different,bad],snapshot=structuredClone({state,observations});
+  const result=A.scan({state,observations,catalog:{[base.id]:base},today:"2027-01-05",validate:()=>true});
+  assert.equal(result.checked,5);
+  assert.equal(result.issues.filter(x=>x.code==="jump").length,1);
+  assert.equal(result.issues.find(x=>x.code==="jump").level,"review");
+  assert.equal(result.issues.find(x=>x.code==="reps").level,"review");
+  assert.equal(result.issues.find(x=>x.code==="ceiling").level,"error");
+  assert.equal(result.issues.find(x=>x.code==="equipment_archived").level,"config");
+  assert.deepEqual({state,observations},snapshot);
+});
+test("V87 : autocontrôle de structure, doublons, objectifs et disques",()=>{
+  const A=FitnessAudit;
+  const state={equipment:FitnessEquipment.empty()};
+  const base={programId:"2027",id:"ex-rowing-barre",exerciseId:"ex-rowing-barre",name:"Rowing",loadBasis:"total",restSeconds:90,target:"8–12",perSide:false,conditions:"",date:"2027-01-04",sessionId:"s1",finishedAt:1,sets:[{load:30,reps:12}]};
+  const attempt={rule:3,status:"atteint",objective:{load:30,reps:12},next:{objective:{load:32.5,reps:8},load:32.5,reps:[8],awaitingLoad:false,equipmentProposal:{state:"available",kind:"plates",mode:"total",load:32.5,total:32.5,perSide:11.25,discsPerSide:[{weight:5,quantityPerSide:1}]}}};
+  const row={...base,attempt};
+  const result=A.scan({state,observations:[row,row],catalog:{[base.id]:base},today:"2027-01-04",validate:()=>true,propose:()=>({objective:{load:32.5,reps:8},proposal:{load:99}})});
+  assert.equal(result.issues.filter(x=>x.code==="duplicate").length,1);
+  assert.equal(result.issues.filter(x=>x.code==="plates").length,1);
+  assert.ok(result.issues.some(x=>x.code==="proposal"));
+  const broken=A.scan({state,observations:[row],validate:()=>{throw Error("bad");}});
+  assert.equal(broken.valid,false);assert.equal(broken.checked,0);assert.equal(broken.issues[0].code,"structure");
+});
+test("V87 : autocontrôle des paramètres manquants et sauvegarde vide valide",()=>{
+  const state={equipment:FitnessEquipment.put(FitnessEquipment.empty(),{id:"ez",name:"EZ",type:"hybridBar",fixedLoads:[10,15,20,25,30],barWeight:null,discs:[],preferredMode:"plates"})};
+  const result=FitnessAudit.scan({state,observations:[],validate:()=>true});
+  assert.equal(result.issues.length,1);assert.equal(result.issues[0].code,"tare");
+  const clean=FitnessAudit.scan({state:{},observations:[],validate:()=>true});
+  assert.equal(clean.valid,true);assert.equal(clean.issues.length,0);
+});
