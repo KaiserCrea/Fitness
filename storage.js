@@ -321,6 +321,8 @@ function verifyCycle(s) {
           (e.result !== undefined && !["Réussi", "Échoué"].includes(e.result))
         )
           fail();
+        if (e.equipmentId !== undefined && (typeof e.equipmentId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(e.equipmentId))) fail();
+        if (e.equipmentName !== undefined && (!e.equipmentId || typeof e.equipmentName !== "string" || !e.equipmentName.trim() || e.equipmentName.length > 100)) fail();
         if (e.attempt !== undefined && !FitnessUsage.validAttempt(e.attempt, e)) fail();
         if (e.loadMode !== undefined && (!FitnessUsage.bar(e) || e.loadMode !== "plates")) fail();
         if (e.inputLoadMode !== undefined && (h !== s.draft || !FitnessUsage.bar(e) ||
