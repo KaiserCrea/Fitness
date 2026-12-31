@@ -18,7 +18,7 @@ const FitnessEquipment = (() => {
   const listOk = a => Array.isArray(a) && a.length<=500 && a.length>0 &&
     a.every(positive) && a.every((v,i)=>!i||v>a[i-1]);
   const discsOk = a => Array.isArray(a) && a.length<=60 &&
-    a.every(d=>plain(d)&&positive(d.weight)&&Number.isSafeInteger(d.quantity)&&d.quantity>=2&&d.quantity<=100) &&
+    a.every(d=>plain(d)&&positive(d.weight)&&Number.isSafeInteger(d.quantity)&&d.quantity>=1&&d.quantity<=100) &&
     a.every((d,i)=>!i||d.weight>a[i-1].weight);
   function normalize(item) {
     if(!plain(item)||!idOk(item.id)||!label(item.name)||!Object.hasOwn(kinds,item.type)) return null;
@@ -44,13 +44,14 @@ const FitnessEquipment = (() => {
     return result;
   }
   const profileOk = p => typeof p==="string"&&p.length>0&&p.length<=1000;
+  const canonical = x => Array.isArray(x)?x.map(canonical):plain(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
   function valid(lib) {
     if(!plain(lib)||lib.version!==1||!Array.isArray(lib.items)||lib.items.length>300||
       !Array.isArray(lib.links)||lib.links.length>3000) return false;
     const ids=new Set();
     for(const item of lib.items){
       const clean=normalize(item);
-      if(!clean||JSON.stringify(clean)!==JSON.stringify(item)||ids.has(item.id))return false;
+      if(!clean||JSON.stringify(canonical(clean))!==JSON.stringify(canonical(item))||ids.has(item.id))return false;
       ids.add(item.id);
     }
     const profiles=new Set();
