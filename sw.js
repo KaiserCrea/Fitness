@@ -22,6 +22,7 @@ const CORE = [
   "./fitness-usage.js?v=86",
   "./fitness-adaptive.js",
   "./fitness-equipment.js",
+  "./fitness-load-ocr.js",
   "./storage.js?v=86",
   "./sync.js?v=86",
   "./references-2027.js?v=86",
@@ -71,6 +72,13 @@ const OPTIONAL_IMAGES = [
 ];
 
 const scope = new URL(self.registration.scope);
+const OCR_CACHE = "fitness-local-ocr-v1";
+const OCR_ASSETS = new Set([
+  "vendor/ocr/tesseract.min.js", "vendor/ocr/worker.min.js",
+  "vendor/ocr/lang/eng.traineddata.gz",
+  ...["tesseract-core","tesseract-core-lstm","tesseract-core-simd","tesseract-core-simd-lstm"]
+    .flatMap(name=>[".js",".wasm",".wasm.js"].map(ext=>"vendor/ocr/core/"+name+ext))
+].map(path=>new URL(path,scope).href));
 const allowedCore = new Set(CORE.map((path) => new URL(path, scope).href));
 
 function inScope(url) {
@@ -203,6 +211,18 @@ async function readImage(request, url, persist) {
     persist(images.put(request, response.clone()).catch(() => {}));
   return response;
 }
+async function readOcrAsset(request, url, persist) {
+  const cache=await caches.open(OCR_CACHE);
+  const hit=await cache.match(request);
+  if(hit)return hit;
+  const response=await fetch(request,{redirect:"error"});
+  const type=response.headers.get("Content-Type")||"";
+  const valid=response.ok&&!response.redirected&&response.status!==206&&
+    (url.pathname.endsWith(".js")?/(?:java|ecma)script/i.test(type):
+      /^(?:application\/(?:wasm|octet-stream|gzip|x-gzip)|binary\/octet-stream)/i.test(type));
+  if(valid)persist(cache.put(request,response.clone()).catch(()=>{}));
+  return response;
+}
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -219,6 +239,11 @@ self.addEventListener("fetch", (event) => {
         .open(CACHE)
         .then(async (cache) => (await cache.match(key)) || fetch(request)),
     );
+  } else if (OCR_ASSETS.has(url.href)) {
+    let write=Promise.resolve();
+    const response=readOcrAsset(request,url,task=>{write=task;});
+    event.respondWith(response);
+    if(event.waitUntil)event.waitUntil(response.then(()=>write).catch(()=>{}));
   } else if (fitnessImage(url)) {
     // Keep the worker alive until the cache write completes.
     let write = Promise.resolve();
