@@ -13,8 +13,12 @@ const FitnessAudit=(()=>{
       return {issues,checked:0,valid:false};
     }
     const lib=state.equipment||FitnessEquipment.empty();
+    for(const item of lib.items){
+      if(["hybridBar","plateBar"].includes(item.type)&&item.barWeight===null)
+        add("config","tare","Poids de barre à renseigner",item.name+" : poids à vide inconnu. Aucun calcul de charge totale fiable sans cette valeur.");
+    }
     const seen=new Set(),latest=new Map(),best=new Map();
-    const ordered=observations.slice().sort((a,b)=>a.finishedAt-b.finishedAt);
+    const ordered=observations.filter(Boolean).slice().sort((a,b)=>a.finishedAt-b.finishedAt);
     let checked=0;
     for(const row of ordered){
       if(!row||!Array.isArray(row.sets))continue;
@@ -66,6 +70,8 @@ const FitnessAudit=(()=>{
         const p=propose(row);
         if(!FitnessUsage.validGoal(p?.objective,row)||p.proposal?.load!==p.objective.load)
           add("error","proposal","Proposition à vérifier","Le prochain objectif calculé ne correspond pas à la prescription ou à la charge proposée.",row);
+        else if(p.equipmentProposal?.state==="available"&&p.equipmentProposal.load!==p.objective.load)
+          add("error","proposal_equipment","Charge proposée incohérente","Le calcul matériel et la charge cible ne concordent pas.",row);
         else if(p.awaitingLoad){
           const status=p.equipmentProposal?.state;
           add("config","pending","Prochain palier à définir",status==="limit"?"Aucun poids supérieur disponible.":status==="select"?"Choisir un équipement compatible.":"Vérifier la configuration de la charge.",row);
