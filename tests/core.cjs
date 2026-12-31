@@ -1892,3 +1892,43 @@ test("V87 : analyse croisée sans source, données insuffisantes et absence de p
   assert.equal(model.nutrition.energy.percent,null);assert.equal(model.phase,null);
   assert.equal(FitnessCross.build({range,today:"2027-01-02"}).active,false);
 });
+
+test("V87 : stratégie, objectifs modifiables et bilans aux semaines terminées",()=>{
+  const T=FitnessStrategy,state={start:"2027-01-04",calendar:"civil-monday",logs:[],priorityMuscles:["sideDelt"]};
+  assert.deepEqual(T.goal(state),{year:2032,weight:90,bodyFat:10});
+  assert.equal(T.validGoal({year:2033,weight:null,bodyFat:null}),true);
+  assert.equal(T.validGoal({year:2032,weight:90,bodyFat:100}),false);
+  assert.equal(T.validGoal({year:2032,weight:NaN,bodyFat:10}),false);
+  const initial=T.build({state,engine:E,today:"2027-01-04"});
+  assert.deepEqual(initial.reviews.map(r=>r.status),["reference","pending","pending","pending"]);
+  assert.equal(initial.reviews[1].date,"2027-02-01");
+  assert.equal(initial.reviews[1].summary,null);
+  const s4=T.build({state,engine:E,today:"2027-02-01"});
+  assert.equal(s4.reviews[1].summary.planned,540);
+  assert.equal(s4.reviews[2].summary,null);
+  const final=T.build({state,engine:E,today:"2027-03-29"});
+  assert.equal(final.reviews[3].summary.planned,1620);
+  assert.equal(final.blocks[0].number,2);
+  assert.equal(final.blocks[0].summary.planned,null);
+  assert.equal(final.blocks[0].status,"ongoing");
+  assert.equal(T.build({state:{...state,start:null},engine:E,today:"2027-01-04"}).active,false);
+});
+test("V87 : bilans recalculés sans archives mélangées, données futures ni projection",()=>{
+  const T=FitnessStrategy;
+  const state={start:"2027-01-04",calendar:"civil-monday",longTermGoal:{year:2034,weight:92,bodyFat:null},
+    logs:[{date:"2027-01-05",exercises:[{id:"ex-rowing-barre",sets:[{load:20,reps:12},{load:20,reps:null}]}]},
+      {date:"2027-04-01",cardio:{},exercises:[]},{date:"2027-04-03",exercises:[]}],
+    archive:{history:[{date:"2027-01-06",exercises:[]}]}};
+  const records=[{type:"weight",date:"2027-03-31",data:{kg:88},deleted:false},
+    {type:"weight",date:"2027-04-01",data:{kg:99},deleted:true},{type:"weight",date:"2027-04-03",data:{kg:99},deleted:false}];
+  const snapshot=structuredClone({state,records});
+  const result=T.build({state,engine:E,records,today:"2027-04-01"});
+  assert.deepEqual(result.target,state.longTermGoal);
+  assert.deepEqual(result.weight,{date:"2027-03-31",kg:88,delta:4});
+  assert.equal(result.reviews[3].summary.sessions,1);
+  assert.equal(result.reviews[3].summary.sets,1);
+  assert.equal(result.blocks[0].summary.sessions,1);
+  assert.equal(result.blocks[0].summary.athletic,1);
+  assert.equal(result.blocks[0].summary.planned,null);
+  assert.deepEqual({state,records},snapshot);
+});
