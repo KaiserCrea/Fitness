@@ -1869,6 +1869,32 @@ window.runFitness = async function ({
       '<svg viewBox="0 0 320 96" role="img" aria-label="'+E(title+" · "+usable.length+" relevés comparables")+'"><path d="M24 18 H296 M24 48 H296 M24 78 H296" stroke="#483a27" stroke-width="1" fill="none"/>'+lines+dots+'</svg>'+
       '<div class="movement-dates"><span>'+E(points[0].date)+'</span><span>'+E(points.at(-1).date)+'</span></div></div>';
   }
+  let muscleView={period:"week",anchor:today(),key:"direct",zone:"sideDelt"};
+  function muscleDialog(reset=false){
+    if(reset){const u=insights.saveUI();muscleView={period:u.op||"week",anchor:u.oa||today(),key:"direct",zone:"sideDelt"};}
+    const range=FitnessMuscles.period(s,muscleView.period,muscleView.anchor);
+    const planRows=FitnessMuscles.planned(s,range,engine);
+    const model=FitnessMuscles.aggregate(s.logs,planRows,range,s.muscleOverrides||{});
+    const markup=FitnessMuscleView.render(model,muscleView,range,E,btn,!!s.start);
+    const dialog=$('dialog[data-overlay="muscles"]');
+    if(dialog){
+      const scroll=dialog.querySelector(".modal")?.scrollTop||0;
+      dialog.innerHTML=markup;
+      dialog.querySelector(".modal").scrollTop=scroll;
+    }else openOverlay("muscles",markup);
+  }
+  function muscleAnatomyMarkup(e,open=false){
+    const map=FitnessMuscles.mapping(e.id,s.muscleOverrides||{});
+    const names=ids=>ids.map(id=>FitnessMuscles.zones[id][0]).join(" · ")||"À renseigner";
+    return '<details class="movement-anatomy card" '+(open?"open":"")+'><summary>Muscles sollicités</summary>'+
+      '<h4>Muscles principaux</h4><p>'+E(names(map.direct))+'</p>'+
+      '<h4>Muscles secondaires</h4><p>'+E(map.indirect.length?names(map.indirect):"Aucun attribué")+'</p>'+
+      (map.note?'<p class="tiny muted">'+E(map.note)+'</p>':"")+
+      '<p class="tiny muted">'+(map.custom?"Classification personnalisée.":"Référence anatomique indicative.")+' Modifiable selon l’exécution réelle.</p>'+
+      '<details><summary>Modifier la répartition</summary><p class="tiny muted">Cette classification recalcule les statistiques musculaires, sans modifier les séries ni les performances enregistrées.</p>'+
+      Object.entries(FitnessMuscles.zones).map(([id,z])=>select("muscleRole-"+id,{none:"Non attribué",direct:"Principal",indirect:"Secondaire"},map.direct.includes(id)?"direct":map.indirect.includes(id)?"indirect":"none",z[0])).join("")+
+      '<div class="modal-actions">'+btn("muscleSave:"+e.id,"Enregistrer",true)+' '+btn("muscleReset:"+e.id,"Référence d’origine")+'</div></details></details>';
+  }
   function movementSheetMarkup(e,code,live){
     const row=equipmentRow(e);
     let goal=proposals(row,code);
@@ -1909,6 +1935,7 @@ window.runFitness = async function ({
       (e.loadBasis==="bodyweight"?"":movementChart(model.points,"load","Charges",FitnessUsage.plates(row)?"kg/côté":"kg"))+
       movementChart(model.points,"reps","Répétitions totales","rép.")+
       '<p class="tiny muted">12 dernières séances comparables au maximum. Une charge mixte interrompt sa courbe.</p></section>'+
+      muscleAnatomyMarkup(e)+
       '<section class="card"><h3>Conseil de progression</h3><p>'+E(model.advice)+'</p></section>'+
       '<section class="card"><h3>Historique récent</h3>'+(history||'<p class="muted">Aucune performance enregistrée.</p>')+
       (model.otherProtocol?'<p class="tiny muted">'+model.otherProtocol+' réalisation(s) dans d’autres protocoles, conservées sans comparaison directe.</p>':"")+
@@ -2220,6 +2247,56 @@ window.runFitness = async function ({
         if (!Fit.date(date)) return;
         insights.change(i === "history" ? "ha" : "oa", date);
         applyOverlay($('dialog[data-overlay="period"]'));
+        return;
+      }
+      case "muscles":
+        muscleDialog(true);
+        return;
+      case "musclePeriod":
+        if(["week","month","year","cycle"].includes(i)){muscleView.period=i;muscleDialog();}
+        return;
+      case "muscleMetric":
+        if(Object.hasOwn(FitnessMuscleView.labels,i)){muscleView.key=i;muscleDialog();}
+        return;
+      case "muscleZone":
+        if(Object.hasOwn(FitnessMuscles.zones,i)){muscleView.zone=i;muscleDialog();
+          const panel=$('dialog[data-overlay="muscles"] .muscle-detail');panel?.scrollIntoView({block:"nearest"});}
+        return;
+      case "muscleMove": {
+        const n=Number(i);if(![-1,1].includes(n)||muscleView.period==="cycle")return;
+        const d=new Date(muscleView.anchor+"T12:00:00Z");
+        if(muscleView.period==="week")muscleView.anchor=FitnessMuscles.shift(muscleView.anchor,n*7);
+        else if(muscleView.period==="month")muscleView.anchor=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+n,1)).toISOString().slice(0,10);
+        else muscleView.anchor=new Date(Date.UTC(d.getUTCFullYear()+n,0,1)).toISOString().slice(0,10);
+        muscleDialog();return;
+      }
+      case "muscleMovement": {
+        if(!engine.catalog[i])return;
+        const code=Object.keys(engine.sessions).find(code=>engine.occurrence(code,i))||"LIBRE";
+        applyOverlay($('dialog[data-overlay="muscles"]'));
+        openExerciseSheet(media(i,code).sheet||"",{dataset:{exerciseId:i,sessionCode:code}});
+        return;
+      }
+      case "muscleSave":
+      case "muscleReset": {
+        if(!engine.catalog[i])return;
+        const section=$('dialog[data-overlay="sheet"] .movement-anatomy');
+        if(!section)return;
+        const overrides={...(s.muscleOverrides||{})};
+        if(a==="muscleReset")delete overrides[i];
+        else{
+          const direct=[],indirect=[];
+          for(const id of Object.keys(FitnessMuscles.zones)){
+            const role=section.querySelector('[data-field="muscleRole-'+id+'"]')?.value;
+            if(role==="direct")direct.push(id);
+            if(role==="indirect")indirect.push(id);
+          }
+          if(!direct.length&&indirect.length)throw Error("Choisissez au moins un muscle principal.");
+          overrides[i]={direct,indirect,note:""};
+        }
+        if(!FitnessMuscles.validOverrides(overrides))throw Error("Répartition musculaire invalide.");
+        s.muscleOverrides=overrides;await save();
+        if(!error)section.outerHTML=muscleAnatomyMarkup(engine.catalog[i],true);
         return;
       }
       case "insight":
@@ -2711,10 +2788,11 @@ window.runFitness = async function ({
       return;
     }
     if (event.key !== "Enter" && event.key !== " ") return;
-    const control = event.target.closest(".duration-bar-col[role=button], .session-row[role=button], .progress-row[role=button]");
+    const control = event.target.closest(".duration-bar-col[role=button], .session-row[role=button], .progress-row[role=button], .muscle-entry[role=button], .muscle-region[role=button]");
     if (!control) return;
     event.preventDefault();
-    control.click();
+    if(control.classList.contains("muscle-region"))action(control.dataset.do,control).catch(report);
+    else control.click();
   });
   document.addEventListener("click", (e) => {
     try {
