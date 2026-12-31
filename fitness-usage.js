@@ -175,10 +175,9 @@ const FitnessUsage = (() => {
     return assess(e, stored?.objective, adaptive(increment)?increment:priorStep ?? increment);
   }
 
-  function analysisRows(rows) {
+  function analysisRows(rows,{checks=[],nutrition=[],settings={}}={}) {
     const engine = FITNESS_PROGRESSION_2027;
     const seriesByProtocol = new Map();
-    const increasing = (tag) => tag === "progression_reps" || tag === "progression_charge";
     return rows.filter((row) => row.sets.some((set) => repsPresent(set.reps)))
       .sort((a, b) => a.finishedAt - b.finishedAt)
       .map((row) => {
@@ -194,8 +193,6 @@ const FitnessUsage = (() => {
         if (previous.length) {
           const last = previous.at(-1);
           const comparison = engine.compare(row, last);
-          const compared = [...previous.slice(-3), row];
-          const changes = compared.slice(1).map((current, i) => engine.compare(current, compared[i]));
           const load = uniformLoad(row.sets);
           const previousMastered = previous.filter((item) => item.sets.every((set) => set.reps >= minimum(item)));
           const previousPeak = Math.max(...previousMastered.map((item) => uniformLoad(item.sets)));
@@ -205,17 +202,14 @@ const FitnessUsage = (() => {
           if (newPeak) badges.push("Nouveau palier de charge");
           if (newPeak || (comparableReps.length && comparableReps.every((item) =>
             engine.compare(row, item) === "progression_reps"))) badges.push("Record personnel");
-          if (comparison === "progression_reps") badges.push("Progression en répétitions");
+          if (comparison === "progression_reps" && comparableReps.every(item=>engine.compare(row,item)==="progression_reps")) badges.push("Progression en répétitions");
           if (comparison === "maintien") badges.push("Stabilité");
-          if (increasing(comparison)) trend = "Progression";
-          else if (changes.length === 3 && changes.every((tag) => ["maintien", "en_retrait"].includes(tag)))
-            trend = "Stagnation";
-          else if (comparison === "maintien") trend = "Stabilité";
-          else if (comparison === "en_retrait") trend = "Régression";
-          else trend = "Données insuffisantes";
+
         }
+        const analysis=engine.analyze(row,previous,checks,nutrition,{threshold:settings[row.id]});
+        trend=engine.trendLabel(analysis);
         seriesByProtocol.set(key, [...previous, row]);
-        return { row, badges: [...new Set(badges)], trend };
+        return { row, badges: [...new Set(badges)], trend, analysis };
       });
   }
 
