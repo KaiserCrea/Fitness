@@ -1726,7 +1726,7 @@ test("V87 : séries physiques, expositions multiples, corrections et unilatéral
   assert.equal(a.zones.lats.exercises[u.id].direct,2);
   const b=M.aggregate(logs,[],range,{"nouveau-id":{direct:["sideDelt"],indirect:["rearDelt"]}});
   assert.equal(b.actual,5);assert.equal(b.unmappedActual,0);
-  assert.equal(b.zones.sideDelt.direct,1);assert.equal(b.zones.rearDelt.indirect,1);
+  assert.equal(b.zones.sideDelt.direct,1);assert.equal(b.zones.rearDelt.indirect,a.zones.rearDelt.indirect+1);assert.equal(b.zones.rearDelt.indirect,3);
   assert.deepEqual(logs,snapshot);
 });
 test("V87 : périodes civiles et prévisions du cycle sans séances athlétiques",()=>{
