@@ -150,6 +150,15 @@ def run(browser, url, width, fixture):
     expect(goal.locator('[data-field="goalWeight"]')).to_have_value("92")
     expect(goal.locator('[data-field="goalFat"]')).to_have_value("")
     goal.locator('[data-do="close"]').click()
+    expect(goal).to_have_count(0)
+    click(page,'[data-do="dataAudit"]')
+    audit=page.locator('dialog[data-overlay="dataAudit"]')
+    expect(audit).to_contain_text("Structure de sauvegarde valide")
+    expect(audit).to_contain_text("Incohérences à vérifier · 0")
+    expect(audit).to_contain_text("Saisies inhabituelles · 0")
+    expect(audit).to_contain_text("Configurations à compléter · 0")
+    audit.locator('[data-do="close"]').click()
+    expect(audit).to_have_count(0)
     assert page.evaluate('localStorage.getItem("kc-sync:sculptex")')==source
     assert not errors,errors
     ctx.close()
