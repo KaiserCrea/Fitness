@@ -448,7 +448,7 @@ const FitnessInsights = (() => {
         `<div class="overview-section-head duration-heading"><h2>Évolution du temps d’entraînement</h2><span>${ui.op==="week"?"Semaine "+isoWeekInfo(anchor).week+" / "+isoWeekInfo(isoWeekInfo(anchor).year+"-12-28").week:ui.op==="month"?"Par semaine · mois sélectionné":"Par mois · année sélectionnée"}</span></div>`+
         `<div class="overview-panel duration-panel">${overviewDurationBars(trainingDurationSeries(ui.op,anchor),ui.op==="week"?anchor:"")}</div>`+
         '<div class="overview-section-head"><h2>Répartition par groupe musculaire</h2></div>' +
-        `<div class="overview-panel">${overviewDonut(distr, exercises.length)}</div>`
+        `<div class="overview-panel muscle-entry" role="button" tabindex="0" data-do="muscles" aria-label="Ouvrir la cartographie musculaire">${overviewDonut(distr, exercises.length)}<span class="muscle-entry-arrow" aria-hidden="true">${icon("chevron")}</span></div>`
       );
     }
     function isoWeekInfo(value) {
