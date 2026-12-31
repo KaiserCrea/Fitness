@@ -20,6 +20,7 @@ const FitnessInsights = (() => {
     return groups.find((g) => muscle === g.toLowerCase()) || "Autres";
   };
   function trendPresentation(result,hasHistory){
+  if(result?.rhythm){const label=FITNESS_PROGRESSION_2027.trendLabel(result);return ({Progression:["up-light","trendup",label],Stabilité:["flat","trendflat",label],Vigilance:["flat","flag",label],Stagnation:["flat","trendflat",label],"Stagnation prolongée":["flat","trendflat",label],Régression:["down-light","trenddown",label],"En retrait":["down-light","trenddown",label],"Plafond atteint":["reference","target",label],Calibration:["reference","flag",label],"Données insuffisantes":["none","target",label]})[label];}
   if(result?.trend==="stagnation")return ["flat","trendflat","Stagnation"];
   if(result?.trend==="regression_persistante")return ["down-light","trenddown","Régression"];
   return ({
@@ -392,7 +393,8 @@ const FitnessInsights = (() => {
       }
     }
     function analyze(o, rows, food) {
-      return FITNESS_PROGRESSION_2027.analyze(o, rows, data().checks, food);
+      const P=FITNESS_PROGRESSION_2027;
+      return P.analyze(o, rows, P.contextChecks(data().checks,data().sleep), food ?? nutrition(), {threshold:data().paceSettings?.[o.id]});
     }
     function overview() {
       const anchor = ui.oa || today(),
@@ -490,7 +492,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         .map((e) => {
           const history = rows.filter((o) => o.id === e.id).sort((a, b) => a.finishedAt - b.finishedAt);
           const latestComparable = comparableSeries(history).at(-1);
-          const status = latestComparable ? analyze(latestComparable, history, []) : null;
+          const status = latestComparable ? analyze(latestComparable, progressRows().filter(o=>o.id===e.id)) : null;
           return { e, last: history.at(-1), status, contribution: progressionChange(history) };
         });
       const trained = items.filter((item) => item.last);
@@ -542,7 +544,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         if (!bar) return (delta ? changeLabel(load) : load) + " kg";
         return (delta && load > 0 ? "+" : "") + barNumber(load) + " " + unitFor(last);
       };
-      const verdict = last ? analyze(last, rows, []) : null;
+      const verdict = last ? analyze(last, progressRows().filter(o=>o.id===e.id)) : null;
       const combined=progressionCurve(selected);
       const evolution=`<div class="chart performance-chart" tabindex="0" role="region" aria-label="Graphique de performance, défilement horizontal si nécessaire">
         ${performanceLineChart(combined.points,"Évolution de performance, charges et séries réalisées")}</div>
@@ -714,7 +716,7 @@ function overviewDurationBars(series,selectedAnchor=''){
       const limits = ranges(ui.ap, anchor);
       const includes = (date) => limits.some((range) => inRange(date, range));
       const rows = progressRows();
-      const inPeriod = FitnessUsage.analysisRows(rows).filter(({row}) => includes(row.date));
+      const inPeriod = FitnessUsage.analysisRows(rows,{checks:FITNESS_PROGRESSION_2027.contextChecks(data().checks,data().sleep),nutrition:nutrition(),settings:data().paceSettings}).filter(({row}) => includes(row.date));
       const from = inPeriod.at(-1)?.row;
       const latestByProtocol = new Map(inPeriod.map((entry) => [FitnessUsage.protocol(entry.row), entry]));
       const seen = new Set([...latestByProtocol.values()].map(({row}) => row.id));
@@ -769,7 +771,7 @@ function overviewDurationBars(series,selectedAnchor=''){
           <p>Prochain objectif · ${esc(from.sets.length + " × " + goal.reps +
             (from.perSide ? " / côté" : "") + " · " + loadLabel(goal.load, from))}${model.awaitingLoad ? " · Palier à configurer" : ""}</p>
           <p class="tiny muted">Écart restant · ${esc(model.awaitingLoad ? "À mesurer après choix du palier" : remaining)}</p>
-          ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, [], nutrition())))}</p></details>` : ""}`);
+          ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, nutrition())))}</p></details>` : ""}`);
       })() : card("<h3>Dernière performance</h3><p>Aucun relevé sur cette période.</p>");
       const symbols = {"Record personnel":"star","Nouveau palier de charge":"chart","Objectif atteint":"check","Objectif intermédiaire atteint":"check",
         "Progression en répétitions":"plus","Stabilité":"grip","Assiduité":"calendar"};
@@ -780,11 +782,11 @@ function overviewDurationBars(series,selectedAnchor=''){
           .map(([id, badge]) => `<div class="analysis-badge" data-badge="${esc(id)}"><span aria-hidden="true">${icon(symbols[badge.name])}</span>
             <b>${esc(badge.name)}</b><small>${esc(badge.text)} · ${formatDate(badge.date)}</small></div>`).join("")}</div>` :
           '<p>Aucun badge acquis sur cette période.</p>'}`) +
-        card(`<h3>Tendances sportives</h3>${["Progression", "Stabilité", "Stagnation", "Régression", "Calibration", "Données insuffisantes"]
+        card(`<h3>Tendances sportives</h3>${["Progression", "Stabilité", "Vigilance", "Stagnation", "Stagnation prolongée", "En retrait", "Régression", "Plafond atteint", "Calibration", "Données insuffisantes"]
           .map((trend) => {
             const items = [...latestByProtocol.values()].filter((item) => item.trend === trend);
-            return `<details><summary>${trend} · ${items.length}</summary>${items.length ? items.map(({row}) =>
-              `<p>${esc(row.name)}${row.code ? " · " + esc(label(row.code)) : ""}${row.target ? " · " + esc(row.target) : ""}</p>`).join("") : "<p>—</p>"}</details>`;
+            return `<details><summary>${trend} · ${items.length}</summary>${items.length ? items.map(({row,analysis}) =>
+              `<p>${esc(row.name)}${row.code ? " · " + esc(label(row.code)) : ""}${row.target ? " · " + esc(row.target) : ""}${analysis?.rhythm ? " · "+analysis.rhythm.withoutGain+" séance(s) sans nouveau meilleur" : ""}</p>`).join("") : "<p>—</p>"}</details>`;
           }).join("")}`) +
         card(`<h3>Sommeil et nutrition</h3><p>${sleep.length} nuit(s) renseignée(s)${hasContext ? " · " + formatDate(start) + " au " + formatDate(shift(end,-1)) : ""}</p>
           ${sleepMinutes.length >= 2 ? `<p>Durée moyenne · ${formatMinutes(mean(sleepMinutes))} (${sleepMinutes.length} nuits)</p>` : ""}
