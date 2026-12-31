@@ -810,11 +810,34 @@ function overviewDurationBars(series,selectedAnchor=''){
         '</details>'+
         cross.messages.map(m=>'<p class="tiny muted">'+esc(m)+'</p>').join("")+
         '<p class="tiny muted">Dernier relevé Sculptex disponible : '+esc(cross.latest||"—")+'. La composition corporelle et les photos restent gérées dans Sculptex. Aucun pourcentage de masse grasse n’est estimé par Fitness.</p>');
+      const strategy=FitnessStrategy.build({state:data(),engine:FITNESS_ENGINE_2027,records:nutrition(),observations:rows,today:today()});
+      const fmt=n=>n===null?"—":n.toLocaleString("fr-FR");
+      const reviewStats=r=>'<div class="metrics movement-metrics"><div class="metric"><b>'+r.sessions+'</b><span>Séances enregistrées</span></div>'+
+        '<div class="metric"><b>'+r.days+'</b><span>Jours entraînés</span></div>'+
+        '<div class="metric"><b>'+r.sets+(r.planned===null?"":" / "+r.planned)+'</b><span>Séries réalisées'+(r.planned===null?"":" / prévues")+'</span></div>'+
+        '<div class="metric"><b>'+r.sport.up+' / '+r.comparable+'</b><span>Protocoles en progression</span></div></div>'+
+        '<p>Poids moyen · '+esc(signed(r.weightDelta,"kg"))+' · Taille · '+esc(signed(r.waistDelta,"cm"))+'</p>'+
+        r.zones.map(z=>'<p class="tiny muted">'+esc(z.name)+' · '+z.actual+(z.planned===null?"":" / "+z.planned)+' séries directes</p>').join("");
+      const strategyMarkup=card('<h3>Stratégie et bilans de cycle</h3>'+
+        '<p class="tiny muted">Objectifs personnels · horizon '+strategy.target.year+' · aucune projection automatique</p>'+
+        '<div class="metrics movement-metrics"><div class="metric"><b>'+esc(fmt(strategy.target.weight))+(strategy.target.weight===null?"":" kg")+'</b><span>Poids cible</span></div>'+
+        '<div class="metric"><b>'+esc(fmt(strategy.target.bodyFat))+(strategy.target.bodyFat===null?"":" %")+'</b><span>Masse grasse cible</span></div></div>'+
+        (strategy.weight?'<p>Dernière pesée Sculptex · '+esc(fmt(strategy.weight.kg))+' kg · '+esc(strategy.weight.date)+'</p>'+
+          (strategy.weight.delta===null?"":'<p class="tiny muted">Écart arithmétique cible − relevé : '+esc(signed(strategy.weight.delta,"kg"))+' (sans conclusion sur la composition corporelle).</p>'):"<p class=\"tiny muted\">Aucune pesée synchronisée.</p>")+
+        '<p class="tiny muted">Masse grasse réelle non disponible via Sync V1.</p>'+button("longTermGoal","Modifier mes objectifs")+
+        (strategy.active?'<details class="recommendation-item"><summary>Cycle initial · 12 semaines</summary>'+reviewStats(strategy.current)+
+          '<p class="tiny muted">Prévisions jusqu’à aujourd’hui inclus ; les bilans S4, S8 et S12 portent sur les semaines terminées.</p></details>'+
+          strategy.reviews.map(r=>'<details class="recommendation-item"><summary>S'+r.week+' · '+esc(r.date)+' · '+(r.status==="pending"?"À venir":r.status==="reference"?"Référence initiale":"Bilan disponible")+'</summary>'+
+            (r.summary?reviewStats(r.summary):'<p class="tiny muted">'+(r.status==="pending"?"Aucun résultat anticipé.":"Point de départ du programme.")+'</p>')+'</details>').join("")+
+          strategy.blocks.map(b=>'<details class="recommendation-item"><summary>Période '+b.number+' · '+esc(b.start)+' · '+(b.status==="complete"?"Terminée":"En cours")+'</summary>'+
+            '<p class="tiny muted">Fenêtre de suivi de 12 semaines, sans nouveau programme présumé.</p>'+reviewStats(b.summary)+'</details>').join("")+
+          '<p class="tiny muted">Bilans recalculés à partir des données conservées et des classifications actuelles ; les corrections restent répercutées.</p>':
+          '<p class="tiny muted">Les bilans S0, S4, S8 et S12 seront disponibles après activation du cycle.</p>'));
       const symbols = {"Record personnel":"star","Nouveau palier de charge":"chart","Objectif atteint":"check","Objectif intermédiaire atteint":"check",
         "Progression en répétitions":"plus","Stabilité":"grip","Assiduité":"calendar"};
       return tabs({week:"Semaine", month:"Mois", year:"Année"}, "ap", "tabs overview-period-tabs") +
         `<div class="history-year"><button data-do="${set("as",-1)}" aria-label="Période précédente">‹</button>
-          <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail + guideMarkup + crossMarkup +
+          <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail + guideMarkup + crossMarkup + strategyMarkup +
         card(`<h3>Badges</h3>${badges.size ? `<div class="analysis-badges">${[...badges].sort((a, b) => b[1].date.localeCompare(a[1].date))
           .map(([id, badge]) => `<div class="analysis-badge" data-badge="${esc(id)}"><span aria-hidden="true">${icon(symbols[badge.name])}</span>
             <b>${esc(badge.name)}</b><small>${esc(badge.text)} · ${formatDate(badge.date)}</small></div>`).join("")}</div>` :
