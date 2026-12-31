@@ -773,11 +773,22 @@ function overviewDurationBars(series,selectedAnchor=''){
           <p class="tiny muted">Écart restant · ${esc(model.awaitingLoad ? "À mesurer après choix du palier" : remaining)}</p>
           ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, nutrition())))}</p></details>` : ""}`);
       })() : card("<h3>Dernière performance</h3><p>Aucun relevé sur cette période.</p>");
+      const guidance=FitnessRecommendations.global({state:data(),engine:FITNESS_ENGINE_2027,entries:inPeriod,
+        range:{start:limits[0].start,end:limits.at(-1).end},today:today()});
+      const guideMarkup=card('<h3>Recommandations personnalisées</h3>'+
+        '<p class="tiny muted">Bilan de la période sélectionnée. Les prévisions sont comparées aux jours entièrement écoulés.</p>'+
+        '<div class="recommendation-priorities">'+(guidance.zones.length?guidance.zones.map(z=>
+          '<div class="recommendation-zone"><b>'+esc(z.name)+'</b><span>'+z.actual+' réalisées / '+(guidance.hasPlan?z.planned:"—")+' prévues · '+z.secondary+' indirectes</span></div>').join(""):'<p>Aucune zone prioritaire sélectionnée.</p>')+'</div>'+
+        button("priorityMuscles","Modifier mes priorités")+
+        guidance.out.map(r=>'<details class="recommendation-item"><summary>'+esc(r.title)+'</summary><p>'+esc(r.reason)+'</p><p>'+esc(r.action)+'</p></details>').join("")+
+        (guidance.affected.length?'<details><summary>Fiches à examiner</summary>'+guidance.affected.map(id=>
+          '<p>'+esc(FITNESS_ENGINE_2027.catalog[id]?.name||id)+' '+(movementSheetButton?movementSheetButton(id):"")+'</p>').join("")+'</details>':"")+
+        '<p class="tiny muted">Conseils indicatifs : aucune modification automatique du programme.</p>');
       const symbols = {"Record personnel":"star","Nouveau palier de charge":"chart","Objectif atteint":"check","Objectif intermédiaire atteint":"check",
         "Progression en répétitions":"plus","Stabilité":"grip","Assiduité":"calendar"};
       return tabs({week:"Semaine", month:"Mois", year:"Année"}, "ap", "tabs overview-period-tabs") +
         `<div class="history-year"><button data-do="${set("as",-1)}" aria-label="Période précédente">‹</button>
-          <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail +
+          <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail + guideMarkup +
         card(`<h3>Badges</h3>${badges.size ? `<div class="analysis-badges">${[...badges].sort((a, b) => b[1].date.localeCompare(a[1].date))
           .map(([id, badge]) => `<div class="analysis-badge" data-badge="${esc(id)}"><span aria-hidden="true">${icon(symbols[badge.name])}</span>
             <b>${esc(badge.name)}</b><small>${esc(badge.text)} · ${formatDate(badge.date)}</small></div>`).join("")}</div>` :
