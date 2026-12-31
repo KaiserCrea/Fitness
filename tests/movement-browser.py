@@ -116,6 +116,26 @@ def run(browser, url, width, fixture):
     click(page,'[data-do="priorityMuscles"]')
     expect(priority.locator('[data-priority-muscle="frontDelt"]')).to_be_checked()
     priority.locator('[data-do="close"]').click()
+    expect(priority).to_have_count(0)
+    expect(page.get_by_text("Analyse croisée Fitness / Sculptex",exact=True)).to_be_visible()
+    expect(page.get_by_text("Aucune donnée Sculptex exploitable dans la période sélectionnée. Fitness reste utilisable seul.")).to_be_visible()
+    source=page.evaluate("""() => {
+      const now=new Date(),date=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0")+"-"+String(now.getDate()).padStart(2,"0");
+      const stamp=now.toISOString(), device_id="synthetic-sculptex";
+      const records=[
+        {type:"phase",data:{phase:"construction",start:date}},
+        {type:"waist",data:{cm:84}},
+        {type:"weight",data:{kg:88}}
+      ].map(r=>({...r,id:"sculptex:"+r.type+":"+date,date,device_id,updated_at:stamp,rev:1,deleted:false}));
+      const raw=JSON.stringify({schema:"kaisercrea.sync",version:1,source:"sculptex",device_id,generated_at:stamp,records});
+      localStorage.setItem("kc-sync:sculptex",raw);
+      window.dispatchEvent(new StorageEvent("storage",{key:"kc-sync:sculptex",newValue:raw}));
+      return raw;
+    }""")
+    expect(page.get_by_text("Phase Sculptex · Construction",exact=True)).to_be_visible()
+    page.get_by_text("Repères corporels",exact=True).click()
+    expect(page.get_by_text("Taille · 84 cm · relevé isolé",exact=True)).to_be_visible()
+    assert page.evaluate('localStorage.getItem("kc-sync:sculptex")')==source
     assert not errors,errors
     ctx.close()
 
