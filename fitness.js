@@ -1929,6 +1929,7 @@ window.runFitness = async function ({
     try{nutrition=Sync.decode(localStorage.getItem(Sync.cache),"sculptex");}catch(_){}
     const model=FitnessMovement.build(row,observations(),goal,{checks:FITNESS_PROGRESSION_2027.contextChecks(s.checks,s.sleep),nutrition,threshold:s.paceSettings?.[e.id]});
     const selected=equipmentSelection(row).item;
+    const recommendations=FitnessRecommendations.movement(model,{mapping:FitnessMuscles.mapping(e.id,s.muscleOverrides||{}),priorities:FitnessRecommendations.priorityZones(s)});
     const fmtDate=d=>typeof d==="string"?d.split("-").reverse().join("/"):"—";
     const reps=model.last?model.last.sets.map(set=>set.reps).join(" / "):"—";
     const latest=model.latest;
@@ -1960,7 +1961,9 @@ window.runFitness = async function ({
       '<p class="tiny muted">12 dernières séances comparables au maximum. Une charge mixte interrompt sa courbe.</p></section>'+
       movementPaceMarkup(e,code,model.analysis)+
       muscleAnatomyMarkup(e)+
-      '<section class="card"><h3>Conseil de progression</h3><p>'+E(model.advice)+'</p></section>'+
+      '<section class="card movement-recommendations"><h3>Conseils de progression</h3>'+
+      recommendations.map(r=>'<details class="recommendation-item"><summary>'+E(r.title)+'</summary><p>'+E(r.reason)+'</p><p>'+E(r.action)+'</p></details>').join("")+
+      '<p class="tiny muted">Conseils indicatifs · aucune modification automatique.</p></section>'+
       '<section class="card"><h3>Historique récent</h3>'+(history||'<p class="muted">Aucune performance enregistrée.</p>')+
       (model.otherProtocol?'<p class="tiny muted">'+model.otherProtocol+' réalisation(s) dans d’autres protocoles, conservées sans comparaison directe.</p>':"")+
       (live?"":btn("movementPerformance:"+e.id,"Historique et graphiques détaillés"))+'</section></section>';
@@ -2271,6 +2274,21 @@ window.runFitness = async function ({
         if (!Fit.date(date)) return;
         insights.change(i === "history" ? "ha" : "oa", date);
         applyOverlay($('dialog[data-overlay="period"]'));
+        return;
+      }
+      case "priorityMuscles": {
+        const chosen=FitnessRecommendations.priorityZones(s);
+        openOverlay("priorities",'<div class="modal"><h3>Priorités musculaires</h3><p>Choisissez les zones à suivre en priorité, sans modifier votre programme.</p>'+
+          Object.entries(FitnessMuscles.zones).map(([id,z])=>'<label class="field"><span><input type="checkbox" data-priority-muscle="'+E(id)+'" '+(chosen.includes(id)?"checked":"")+'> '+E(z[0])+'</span></label>').join("")+
+          '<div class="modal-actions">'+btn("prioritySave","Enregistrer",true)+' '+btn("close","Annuler")+'</div></div>');
+        return;
+      }
+      case "prioritySave": {
+        const dialog=$('dialog[data-overlay="priorities"]');
+        if(!dialog)return;
+        const chosen=Array.from(dialog.querySelectorAll("[data-priority-muscle]:checked"),el=>el.dataset.priorityMuscle);
+        if(!FitnessRecommendations.validPriorities(chosen))throw Error("Priorités musculaires invalides.");
+        s.priorityMuscles=chosen;await save();if(!error)applyOverlay(dialog);
         return;
       }
       case "paceSave": {
