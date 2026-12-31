@@ -489,7 +489,7 @@ window.runFitness = async function ({
     load === null ? "À calibrer" : FitnessUsage.plates(e) ?
       `2 × ${load.toLocaleString("fr-FR")} kg (${(2 * load).toLocaleString("fr-FR")} kg de disques hors barre)` : load + " " + bases[e.loadBasis];
   const repTarget = (e, reps) => `${e.sets.length} × ${reps}${e.perSide ? " / côté" : ""}`;
-  const equipmentNote=p=>!p?"":p.state==="limit"?"Limite du matériel atteint":
+  const equipmentNote=p=>!p?"":p.state==="limit"?"Limite du matériel atteinte":
     p.state==="select"?"Choisir le matériel":p.state==="configure"?"Palier à configurer":
     p.kind==="plates"&&Number.isFinite(p.total)&&Number.isFinite(p.perSide)?
       [p.confirmEquipment?"Barre à disques":"Disques",p.total.toLocaleString("fr-FR")+" kg au total",
@@ -1846,8 +1846,8 @@ window.runFitness = async function ({
     else {const dialog=openOverlay("equipment",markup);dialog.addEventListener("close",cancelEquipmentScan,{once:true});}
   }
   function equipmentLinks(e, locked) {
-    const lib=equipmentLibrary(), selection=FitnessEquipment.selection(lib,e), assigned=selection.choices;
-    const choices=lib.items.filter(item=>FitnessEquipment.compatible(item,e));
+    const lib=equipmentLibrary(), selection=FitnessEquipment.selection(lib,withMode(e,"total")), assigned=selection.choices;
+    const choices=lib.items.filter(item=>FitnessEquipment.compatible(item,withMode(e,"total")));
     if(!choices.length)return '<p class="tiny muted">Matériel : aucun équipement compatible configuré. Disponible dans Programme → Paramètres → Mon matériel.</p>';
     return '<div class="sheet-params"><h3>Matériel associé</h3><p class="tiny muted">Sélectionnez les équipements utilisés pour ce mouvement.</p>'+
       choices.map(item=>'<label class="field"><span><input type="checkbox" data-equipment-id="'+E(item.id)+'" '+
@@ -2005,7 +2005,7 @@ window.runFitness = async function ({
         let selectedEquipment;
         if (s.equipment && loadBasis!=="bodyweight" && dialog.querySelector("[data-equipment-id]")) {
           const checked=Array.from(dialog.querySelectorAll("[data-equipment-id]:checked"),el=>el.dataset.equipmentId)
-            .filter(id=>s.equipment.items.some(item=>item.id===id&&FitnessEquipment.compatible(item,configured)));
+            .filter(id=>s.equipment.items.some(item=>item.id===id&&FitnessEquipment.compatible(item,withMode(configured,"total"))));
           const primary=checked.length===1?checked[0]:value("equipmentPrimary");
           if(checked.length>1&&!checked.includes(primary))throw Error("Choisissez le matériel prioritaire parmi les équipements cochés.");
           const linkProfile=FitnessEquipment.linkProfile(configured);
@@ -2088,7 +2088,7 @@ window.runFitness = async function ({
         const objective = mode === (previous.loadMode || "total") && previous.attempt ?
           previous.attempt.objective : proposals(corrected, row.code, priorRows).objective;
         delete corrected.result;
-        corrected.attempt = FitnessUsage.assess(corrected, objective, equipmentContext);
+        corrected.attempt = FitnessUsage.assess(corrected, objective, corrected.equipmentId?equipmentContext:{adaptive:true,resolve:(load,row)=>FitnessAdaptive.nextLoad({load,mode:FitnessUsage.plates(row)?"plates":row.loadBasis,increment:incrementFor(row)})});
         const update = { ...s, logs: s.logs.map((h) => h === row ? { ...h,
           exercises: h.exercises.map((e) => e === previous ? corrected : e) } : h) };
         verifyCycle(update);
