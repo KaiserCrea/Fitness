@@ -514,3 +514,10 @@ body .bottom-nav button.on:focus-visible{outline:2px solid #ffe1a6;outline-offse
 .muscle-exercise small{color:#b8ab97;overflow-wrap:anywhere}
 .movement-anatomy h4{margin:8px 0 3px;color:#e5c688;font-size:14px}
 .movement-anatomy .field{margin:5px 0}
+
+/* V87 — rhythm panel, scoped to the intelligent movement sheet. */
+.pace-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pace-summary b{color:#e5c688;font-size:18px}
+.pace-summary small{color:#b8ab97;font-size:11px}
+.movement-pace details{border-top:1px solid #443623;margin-top:8px;padding-top:6px}
+.movement-pace details .field{margin:8px 0}
