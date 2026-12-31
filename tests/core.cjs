@@ -1159,7 +1159,7 @@ test("60 transitions prescrites, changement de destination et déduction du seul
   assert.throws(() => U.durations({...h, reportedStart:"12:20",reportedEnd:"12:00"},4_800_000));
 });
 
-test("Analyse : comparaisons par prescription, record réel et stagnation après quatre observations", () => {
+test("Analyse : comparaisons par prescription, record réel et vigilance avant stagnation", () => {
   const draft = E.createDraft("G1A").exercises[0];
   const row = (n, kg, r) => ({ ...draft, exerciseId:draft.id, finishedAt:n, programId:"2027",
     sessionId:String(n), sets:draft.sets.map(() => ({reps:r,load:kg})) });
@@ -1168,7 +1168,7 @@ test("Analyse : comparaisons par prescription, record réel et stagnation après
   assert.deepEqual(results[0].badges,[]);
   assert.deepEqual(results[1].badges,["Record personnel","Progression en répétitions"]);
   assert.equal(results[3].trend,"Stabilité");
-  assert.equal(results[4].trend,"Stagnation");
+  assert.equal(results[4].trend,"Vigilance");
   assert.deepEqual(results[5].badges,["Nouveau palier de charge","Record personnel"]);
   const other = { ...row(7,30,9), target:"5–8" };
   assert.equal(FitnessUsage.analysisRows([...rows,other]).at(-1).trend,"Calibration");
