@@ -784,11 +784,34 @@ function overviewDurationBars(series,selectedAnchor=''){
         (guidance.affected.length?'<details><summary>Fiches à examiner</summary>'+guidance.affected.map(id=>
           '<p>'+esc(FITNESS_ENGINE_2027.catalog[id]?.name||id)+' '+(movementSheetButton?movementSheetButton(id):"")+'</p>').join("")+'</details>':"")+
         '<p class="tiny muted">Conseils indicatifs : aucune modification automatique du programme.</p>');
+      const cross=FitnessCross.build({records:nutrition(),observations:rows,range:{start:limits[0].start,end:limits.at(-1).end},today:today()});
+      const signed=(n,unit)=>n===null?"—":(n>0?"+":"")+n.toLocaleString("fr-FR")+" "+unit;
+      const measured=(m,unit)=>!m?"—":m.delta===null?m.last.toLocaleString("fr-FR")+" "+unit+" · relevé isolé":signed(m.delta,unit)+" · "+m.firstDate+" → "+m.lastDate;
+      const phaseLabels={seche:"Sèche",entretien:"Entretien",construction:"Construction"};
+      const crossMarkup=card('<h3>Analyse croisée Fitness / Sculptex</h3>'+
+        '<p class="tiny muted">Lecture des données synchronisées, sans modification de Sculptex. Période commune : '+esc(cross.active?cross.start+" → "+shift(cross.end,-1):"aucun jour écoulé")+'</p>'+
+        '<p>Phase Sculptex · '+esc(phaseLabels[cross.phase]||"Non renseignée")+'</p>'+
+        '<div class="metrics movement-metrics"><div class="metric"><b>'+esc(signed(cross.weight.delta,"kg"))+'</b><span>Évolution du poids moyen</span></div>'+
+        '<div class="metric"><b>'+esc(cross.waist?.delta==null?"—":signed(cross.waist.delta,"cm"))+'</b><span>Évolution de la taille</span></div>'+
+        '<div class="metric"><b>'+cross.sport.up+' / '+cross.comparable+'</b><span>Protocoles en progression</span></div>'+
+        '<div class="metric"><b>'+cross.nutrition.days+'</b><span>Jours nutrition renseignés</span></div></div>'+
+        '<details class="recommendation-item"><summary>Repères corporels</summary>'+
+        '<p>Pesées · '+cross.weight.count+(cross.weight.delta===null?"":' · moyennes '+esc(cross.weight.first.toLocaleString("fr-FR")+" → "+cross.weight.last.toLocaleString("fr-FR")+" kg"))+'</p>'+
+        (cross.weight.waterDays?'<p class="tiny muted">'+cross.weight.waterDays+' pesée(s) signalée(s) comme possiblement influencée(s) par l’eau.</p>':"")+
+        '<p>Taille · '+esc(measured(cross.waist,"cm"))+'</p>'+
+        cross.measures.map(m=>'<p>'+esc(m.name)+' · '+esc(measured(m,"cm"))+'</p>').join("")+
+        '<p class="tiny muted">Même site et même côté, deux relevés espacés d’au moins sept jours pour calculer une évolution.</p></details>'+
+        '<details class="recommendation-item"><summary>Performances et nutrition</summary><p>'+cross.sport.up+' progression · '+cross.sport.stable+' stabilité · '+cross.sport.down+' en retrait · '+cross.sport.mixed+' mixtes</p>'+
+        '<p>'+cross.sport.insufficient+' protocole(s) avec données insuffisantes.</p>'+
+        '<p>Énergie · '+esc(cross.nutrition.energy.percent===null?"—":cross.nutrition.energy.percent+" % de l’objectif")+' ('+cross.nutrition.energy.days+' jours)</p>'+
+        '<p>Protéines · '+esc(cross.nutrition.protein.percent===null?"—":cross.nutrition.protein.percent+" % de l’objectif")+' ('+cross.nutrition.protein.days+' jours)</p></details>'+
+        cross.messages.map(m=>'<p class="tiny muted">'+esc(m)+'</p>').join("")+
+        '<p class="tiny muted">Dernier relevé disponible : '+esc(cross.latest||"—")+'. La composition corporelle et les photos restent gérées dans Sculptex. Aucun pourcentage de masse grasse n’est estimé par Fitness.</p>');
       const symbols = {"Record personnel":"star","Nouveau palier de charge":"chart","Objectif atteint":"check","Objectif intermédiaire atteint":"check",
         "Progression en répétitions":"plus","Stabilité":"grip","Assiduité":"calendar"};
       return tabs({week:"Semaine", month:"Mois", year:"Année"}, "ap", "tabs overview-period-tabs") +
         `<div class="history-year"><button data-do="${set("as",-1)}" aria-label="Période précédente">‹</button>
-          <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail + guideMarkup +
+          <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail + guideMarkup + crossMarkup +
         card(`<h3>Badges</h3>${badges.size ? `<div class="analysis-badges">${[...badges].sort((a, b) => b[1].date.localeCompare(a[1].date))
           .map(([id, badge]) => `<div class="analysis-badge" data-badge="${esc(id)}"><span aria-hidden="true">${icon(symbols[badge.name])}</span>
             <b>${esc(badge.name)}</b><small>${esc(badge.text)} · ${formatDate(badge.date)}</small></div>`).join("")}</div>` :
