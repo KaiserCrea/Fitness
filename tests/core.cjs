@@ -18,6 +18,8 @@ for (const name of [
   "cycle",
   "sync",
   "fitness-usage",
+  "fitness-adaptive",
+  "fitness-equipment",
   "storage",
   "references-2027",
 ])
