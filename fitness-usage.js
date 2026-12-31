@@ -319,6 +319,22 @@ const FitnessUsage = (() => {
     return minutes + " min" + (seconds % 60 ? " " + seconds % 60 + " s" : "");
   }
 
+  function validEquipmentProposal(p,e,next){
+    if(p===undefined)return true;
+    if(!p||typeof p!=="object"||!["available","configure","limit","select","invalid_load"].includes(p.state))return false;
+    if(p.equipmentId!==undefined&&(typeof p.equipmentId!=="string"||!/^[a-zA-Z0-9_-]{1,80}$/.test(p.equipmentId)))return false;
+    if(p.equipmentName!==undefined&&(typeof p.equipmentName!=="string"||!p.equipmentName.trim()||p.equipmentName.length>100))return false;
+    if(p.state!=="available")return next.awaitingLoad===true;
+    if(!["manual","fixed","plates"].includes(p.kind)||p.mode!==(plates(e)?"plates":e.loadBasis)||
+      !Number.isFinite(p.load)||p.load<=0||p.load!==next.load||next.awaitingLoad)return false;
+    if(p.kind==="plates"){
+      if(!Number.isFinite(p.total)||p.total<=0||!Number.isFinite(p.perSide)||p.perSide<0||
+          !Array.isArray(p.discsPerSide)||p.discsPerSide.length>60||
+          !p.discsPerSide.every(d=>d&&Number.isFinite(d.weight)&&d.weight>0&&Number.isInteger(d.quantityPerSide)&&d.quantityPerSide>0))return false;
+      if(p.load!==(p.mode==="plates"?p.perSide:p.total))return false;
+    }
+    return true;
+  }
   function validAttempt(attempt, e) {
     if (!attempt) return false;
     return ["partiel", "initiale", "recalibrage", "atteint", "non_atteint", "intermediaire"].includes(attempt.status) &&
@@ -326,7 +342,7 @@ const FitnessUsage = (() => {
       validLoad(attempt.next.load, e) && Array.isArray(attempt.next.reps) &&
       attempt.next.reps.length === e.sets.length &&
       attempt.next.reps.every((rep) => rep === null || repsPresent(rep)) &&
-      typeof attempt.next.awaitingLoad === "boolean";
+      typeof attempt.next.awaitingLoad === "boolean" && validEquipmentProposal(attempt.next.equipmentProposal,e,attempt.next);
   }
 
   function validTransitions(h) {
