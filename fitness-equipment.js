@@ -58,7 +58,7 @@ const FitnessEquipment = (() => {
     for(const link of lib.links){
       if(!plain(link)||!profileOk(link.profile)||profiles.has(link.profile)||
         !Array.isArray(link.ids)||!link.ids.length||new Set(link.ids).size!==link.ids.length||
-        link.ids.some(id=>!ids.has(id)))return false;
+        link.ids.some(id=>!ids.has(id))||(link.primary!==undefined&&!link.ids.includes(link.primary)))return false;
       profiles.add(link.profile);
     }
     return true;
@@ -74,21 +74,51 @@ const FitnessEquipment = (() => {
   }
   function remove(lib,id){
     return {...lib,items:lib.items.filter(x=>x.id!==id),links:lib.links
-      .map(x=>({...x,ids:x.ids.filter(v=>v!==id)})).filter(x=>x.ids.length)};
+      .map(x=>{const next={...x,ids:x.ids.filter(v=>v!==id)};if(next.primary===id)delete next.primary;return next;}).filter(x=>x.ids.length)};
   }
-  function assign(lib,profile,ids){
+  function assign(lib,profile,ids,primary){
     if(!profileOk(profile)||!Array.isArray(ids))throw Error("Association invalide.");
     const unique=[...new Set(ids)];
     const links=lib.links.filter(x=>x.profile!==profile);
-    if(unique.length)links.push({profile,ids:unique});
+    if(unique.length)links.push({profile,ids:unique,...(primary?{primary}:{})});
     const next={...lib,links};
     if(!valid(next))throw Error("Association de matériel invalide.");
     return next;
   }
   const assigned=(lib,profile)=> (lib.links.find(x=>x.profile===profile)?.ids||[])
     .map(id=>lib.items.find(x=>x.id===id)).filter(Boolean);
+  // A shared equipment association does not depend on the display mode of a bar.
+  const linkProfile=e=>JSON.stringify([e.id,e.loadBasis,e.conditions||""]);
   function compatible(item,e){
     return item.mode===e.loadBasis && (item.type!=="fixedBar"||e.loadMode!=="plates");
+  }
+  function selection(lib,e){
+    const base=linkProfile(e);
+    const link=lib.links.find(x=>x.profile===base)||
+      lib.links.find(x=>x.profile===JSON.stringify([e.id,e.loadBasis,e.conditions||"","plates"]));
+    const choices=(link?.ids||[]).map(id=>lib.items.find(x=>x.id===id)).filter(x=>x&&compatible(x,e));
+    const item=e.equipmentId?lib.items.find(x=>x.id===e.equipmentId&&compatible(x,e)):
+      choices.length===1?choices[0]:choices.find(x=>x.id===link?.primary);
+    return {choices,item,ambiguous:!!link&&!item||!!e.equipmentId&&!item};
+  }
+  function nextFor(lib,e,load,increment){
+    const mode=e.loadMode==="plates"?"plates":e.loadBasis;
+    const {item,ambiguous}=selection(lib,e);
+    if(ambiguous)return {state:"select"};
+    if(!item)return FitnessAdaptive.nextLoad({load,mode,increment});
+    let config=resolver(item);
+    // For a machine loaded with plates the displayed resistance depends on its
+    // mechanics. Only a deliberately configured manual step is permitted.
+    if(!config)return FitnessAdaptive.nextLoad({load,mode,increment});
+    // Once a loaded bar is in use, never jump back to a fixed rack by accident.
+    if(mode==="plates"&&config.kind==="hybrid")config={...config,kind:"plates"};
+    const proposed=FitnessAdaptive.nextLoad({load,mode,equipment:config});
+    if(proposed.state!=="available")return {...proposed,equipmentId:item.id};
+    // Keep the stored unit unchanged. A change of display mode is explicit.
+    const next=proposed.mode===mode?proposed.load:mode==="total"?proposed.total:
+      mode==="plates"?proposed.perSide:null;
+    if(!Number.isFinite(next)||next<=load)return {state:"configure",equipmentId:item.id};
+    return {...proposed,mode,load:next,equipmentId:item.id,equipmentName:item.name};
   }
   function resolver(item){
     if(fixed.includes(item.type))return {kind:"fixed",mode:item.mode,loads:item.loads};
@@ -109,6 +139,6 @@ const FitnessEquipment = (() => {
       return {weight:Number(match[1].replace(",",".")),quantity:Number(match[2])};
     });
   }
-  return {empty,kinds,fixed,modeFor,normalize,valid,put,remove,assign,assigned,compatible,resolver,parseLoads,parseDiscs};
+  return {empty,kinds,fixed,modeFor,normalize,valid,put,remove,assign,assigned,compatible,resolver,linkProfile,selection,nextFor,parseLoads,parseDiscs};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=FitnessEquipment;
