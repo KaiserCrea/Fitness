@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 from playwright.sync_api import sync_playwright, expect
 from recette import (serve, start_page, ready, f_tab, f_action, f_session,
-                     snapshot, s_reset, assert_no_foreign_cache)
+                     snapshot, s_reset, assert_no_foreign_cache, record_sets)
 from v80 import upgrade
 ROOT=Path.cwd()
 OUT=ROOT/"captures-v87-release"
@@ -17,7 +17,12 @@ def run(browser):
         page=start_page(ctx,"Fitness",origin,"2027-01-04",errors)
         ready(page,"Fitness")
         f_action(page,"start")
-        f_session(page,"G1A",10,28)
+        f_action(page,"detail:G1A")
+        f_action(page,"begin:G1A")
+        f_action(page,"warmup:continue")
+        record_sets(page,[10]*4,28)
+        f_action(page,"finish")
+        page.locator('[data-tab="history"].on').wait_for()
         seed=page.evaluate("""async()=>{
           const store=await cycleStore(),s=await store.read();
           s.visits=['2026-02-09','2026-02-11'];
