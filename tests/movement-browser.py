@@ -88,7 +88,7 @@ def run(browser, url, width, fixture):
     muscle.locator('[data-do="musclePeriod:cycle"]').click()
     expect(muscle.get_by_text("Cycle non activé",exact=True)).to_be_visible()
     muscle.locator('[data-do="musclePeriod:week"]').click()
-    muscle.locator('.muscle-region[data-do="muscleZone:rearDelt"]').first.click(force=True)
+    muscle.locator('.muscle-region[data-do="muscleZone:rearDelt"] path').first.click(force=True)
     expect(muscle.locator(".muscle-detail")).to_contain_text("Deltoïdes postérieurs")
     muscle.locator(".muscle-modal").evaluate("(el)=>el.scrollTop=0")
     assert muscle.locator(".muscle-modal").evaluate("(el)=>el.scrollWidth<=el.clientWidth+2")
