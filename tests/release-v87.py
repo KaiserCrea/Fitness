@@ -62,11 +62,26 @@ def run(browser):
         # Open via normal action dispatch using existing DOM button where visible.
         trigger=page.locator('[data-do="equipment"]')
         if not trigger.count():
-            f_action(page,"programMode:settings")
+            f_action(page,"programMode:manage")
         f_action(page,"equipment")
         f_action(page,"equipmentNew:cable")
         page.locator('[data-field="equipmentName"]').fill("Poulie test")
-        page.locator('[data-field="equipmentLoads"]').fill("20 ; 22,5 ; 27,5")
+        # Real local OCR through the camera file input, not a mock OCR result.
+        page.locator("[data-equipment-photo] > summary").click()
+        photo=page.evaluate("""async()=> {
+          const c=document.createElement("canvas");c.width=440;c.height=460;
+          const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);
+          x.fillStyle="#111";x.font="bold 64px Arial";x.textAlign="center";
+          ["20","22.5","27.5"].forEach((v,i)=>x.fillText(v,220,90+i*130));
+          return Array.from(new Uint8Array(await (await new Promise(ok=>c.toBlob(ok,"image/png"))).arrayBuffer()));
+        }""")
+        page.locator('[data-field="equipmentPhoto"]').set_input_files({"name":"poulie-test.png","mimeType":"image/png","buffer":bytes(photo)})
+        page.locator('[data-field="equipmentKg"]').check()
+        f_action(page,"equipmentScan")
+        expect(page.locator('[data-field="equipmentDetected"]')).to_have_value("20 ; 22,5 ; 27,5",timeout=90000)
+        page.locator('[data-field="equipmentOCRConfirmed"]').check()
+        f_action(page,"equipmentUseScan")
+        expect(page.locator('[data-field="equipmentLoads"]')).to_have_value("20 ; 22,5 ; 27,5")
         f_action(page,"equipmentSave:cable:")
         expect(page.locator('dialog[data-overlay="equipment"]')).to_contain_text("Poulie test")
         f_action(page,"close")
@@ -90,6 +105,12 @@ def run(browser):
         f_action(page,"dataAudit")
         expect(page.locator('dialog[data-overlay="dataAudit"]')).to_contain_text("Structure de sauvegarde valide")
         f_action(page,"close")
+        # Warm OCR cache must support a new recognition with no connectivity.
+        offline=page.evaluate("""async(bytes)=> {
+          const f=new File([new Uint8Array(bytes)],"poulie-test.png",{type:"image/png"});
+          return (await FitnessLoadOCR.recognize(f)).loads;
+        }""",photo)
+        assert offline==[20,22.5,27.5],offline
         assert snapshot(page)["equipment"]==saved["equipment"]
         assert snapshot(page)["logs"]==seed["logs"]
         assert not errors,errors
