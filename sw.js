@@ -29,6 +29,7 @@ const CORE = [
   "./fitness-recommendations.js",
   "./fitness-cross.js",
   "./fitness-strategy.js",
+  "./fitness-audit.js",
   "./storage.js?v=86",
   "./sync.js?v=86",
   "./references-2027.js?v=86",
