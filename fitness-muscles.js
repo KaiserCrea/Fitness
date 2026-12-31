@@ -105,8 +105,8 @@ const FitnessMuscles=(()=>{
     const y=+anchor.slice(0,4),m=+anchor.slice(5,7);
     if(kind==="cycle"){
       if(!Fit.date(state.start))return null;
-      const start=state.calendar==="civil-2027"?Fit.firstMonday:state.start;
-      return {start,end:shift(start,84)};
+      const anchorStart=state.calendar==="civil-2027"?Fit.firstMonday:state.start;
+      return {start:state.start,end:shift(anchorStart,84)};
     }
     if(kind==="week"){const start=Fit.monday(anchor);return {start,end:shift(start,7)};}
     if(kind==="month")return {start:anchor.slice(0,7)+"-01",end:new Date(Date.UTC(y,m,1)).toISOString().slice(0,10)};
@@ -135,7 +135,7 @@ const FitnessMuscles=(()=>{
     return out;
   }
   function aggregate(logs,plannedRows,range,overrides={}){
-    const result={actual:0,planned:0,unmappedActual:0,unmappedPlanned:0,zones:Object.fromEntries(Object.keys(zones).map(id=>[id,{direct:0,indirect:0,plannedDirect:0,plannedIndirect:0,dates:new Set(),plannedDates:new Set(),exercises:{}}]))};
+    const result={actual:0,planned:0,unmappedActual:0,unmappedPlanned:0,zones:Object.fromEntries(Object.keys(zones).map(id=>[id,{direct:0,indirect:0,plannedDirect:0,plannedIndirect:0,dates:new Set(),plannedDates:new Set(),exercises:Object.create(null)}]))};
     if(!range)return result;
     const inside=x=>Fit.date(x.date)&&x.date>=range.start&&x.date<range.end;
     function consume(rows,isPlan){
