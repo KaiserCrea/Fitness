@@ -521,3 +521,12 @@ body .bottom-nav button.on:focus-visible{outline:2px solid #ffe1a6;outline-offse
 .pace-summary small{color:#b8ab97;font-size:11px}
 .movement-pace details{border-top:1px solid #443623;margin-top:8px;padding-top:6px}
 .movement-pace details .field{margin:8px 0}
+
+/* V87 — recommendations, scoped to Analysis and movement sheet. */
+.recommendation-priorities{display:grid;gap:7px;margin:10px 0}
+.recommendation-zone{display:grid;gap:4px;padding:9px;border:1px solid #55462d;border-radius:9px;background:#1a1814}
+.recommendation-zone b{color:#e5c688;font-size:14px}
+.recommendation-zone span{color:#c6baaa;font-size:12px;line-height:1.4}
+.recommendation-item{border-top:1px solid #443623;margin-top:8px;padding:7px 0}
+.recommendation-item summary{color:#e5c688;cursor:pointer;line-height:1.4}
+.recommendation-item p{margin:8px 0;line-height:1.45;overflow-wrap:anywhere}
