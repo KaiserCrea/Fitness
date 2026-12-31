@@ -1809,7 +1809,27 @@ window.runFitness = async function ({
     finally{if(active()){scanButton.disabled=false;equipmentScan=null;}}
   }
   const equipmentLibrary = () => s.equipment || FitnessEquipment.empty();
-  const equipmentNames = FitnessEquipment.kinds;
+  const equipmentNames = {...FitnessEquipment.kinds,cable:"Machines et poulies à goupille",stack:"Machines et poulies à goupille"};
+  function equipmentLoadPicker(loads){
+    return '<div class="equipment-picker">'+
+      '<div class="equipment-range">'+field("Min. (kg)","equipmentMin",loads[0]??"")+field("Max. (kg)","equipmentMax",loads.at(-1)??"")+field("Incrément (kg)","equipmentStep",2.5)+'</div>'+
+      btn("equipmentGenerate","Générer les charges")+
+      '<div data-equipment-chips class="equipment-chips"></div>'+
+      '<div class="equipment-add">'+field("Ajouter un poids (kg)","equipmentExtra","")+btn("equipmentAddLoad","Ajouter")+'</div>'+
+      '<details class="equipment-manual"><summary>Saisie manuelle des charges</summary>'+
+      field("Charges (kg)","equipmentLoads",loads.join("; ").replace(/\./g,","),"text")+
+      '<p class="tiny muted">Exemple : 10 ; 15 ; 22,5 ; 30</p></details></div>';
+  }
+  function equipmentChips(){
+    const host=$('[data-equipment-chips]');if(!host)return;
+    const raw=value("equipmentLoads"),loads=FitnessEquipment.parseLoads(raw);
+    host.innerHTML=loads?loads.map(kg=>'<button type="button" class="equipment-chip" data-do="equipmentRemoveLoad:'+kg+'" aria-label="Retirer '+E(kg.toLocaleString("fr-FR"))+' kg">'+E(kg.toLocaleString("fr-FR"))+' kg <span aria-hidden="true">×</span></button>').join(""):
+      '<p class="tiny muted">'+(raw.trim()?"Liste invalide : vérifiez la saisie manuelle.":"Aucune charge ajoutée.")+'</p>';
+  }
+  function setEquipmentLoads(loads){
+    $('[data-field="equipmentLoads"]').value=loads.map(x=>x.toLocaleString("fr-FR",{useGrouping:false,maximumFractionDigits:3})).join("; ");
+    equipmentChips();
+  }
   function equipmentDialog(id, type) {
     cancelEquipmentScan();
     const lib = equipmentLibrary(), existing = lib.items.find(x=>x.id===id);
@@ -1820,14 +1840,12 @@ window.runFitness = async function ({
     const list = lib.items.map(item => '<div class="card"><b>'+E(item.name)+'</b><p class="tiny muted">'+
       E(equipmentNames[item.type])+' · '+E(item.loads?item.loads.length+" charges":item.fixedLoads?item.fixedLoads.length+" charges fixes et "+item.discs.length+" types de disques":item.discs.length+" types de disques")+
       '</p>'+btn("equipmentEdit:"+item.id,"Modifier")+' '+btn("equipmentDelete:"+item.id,"Supprimer")+'</div>').join("");
-    const types = Object.entries(equipmentNames).map(([key,title])=>btn("equipmentNew:"+key,title)).join(" ");
+    const types = Object.entries(equipmentNames).filter(([key])=>key!=="cable").map(([key,title])=>btn("equipmentNew:"+key,title)).join(" ");
     let body;
     if(editing) {
       body = '<p class="tiny muted">'+E(equipmentNames[kind])+'</p>'+
         field("Nom du matériel","equipmentName",existing?.name||"","text")+
-        (isFixed||isHybrid?field(isHybrid?"Charges fixes (kg)":"Charges disponibles (kg)","equipmentLoads",
-          (existing?.loads||existing?.fixedLoads||[]).join("; ").replace(/\./g,","),"text")+
-          '<p class="tiny muted">Exemple : 10 ; 15 ; 22,5 ; 30</p>':"")+
+        (isFixed||isHybrid?'<h4>'+ (isHybrid?"Charges fixes":"Charges disponibles") +'</h4>'+equipmentLoadPicker(existing?.loads||existing?.fixedLoads||[]):"")+
         (["cable","stack"].includes(kind)?equipmentPhotoMarkup():"")+
         (!isFixed?field(kind==="plateMachine"?"Charge à vide connue (kg)":"Poids de la barre à vide (kg)","equipmentTare",existing?.barWeight??"")+
           '<p class="tiny muted">Laissez vide si inconnue. Aucun passage automatique ne sera calculé sans cette donnée.</p>'+
@@ -1841,6 +1859,7 @@ window.runFitness = async function ({
     const current=$('dialog[data-overlay="equipment"]');
     if(current)current.innerHTML=markup;
     else {const dialog=openOverlay("equipment",markup);dialog.addEventListener("close",cancelEquipmentScan,{once:true});}
+    equipmentChips();
   }
   function equipmentLinks(e, locked) {
     const lib=equipmentLibrary(), selection=FitnessEquipment.selection(lib,withMode(e,"total")), assigned=selection.choices;
@@ -2069,9 +2088,28 @@ window.runFitness = async function ({
         const field=$('[data-field="equipmentLoads"]');
         if(!field)return;
         if(field.value.trim()&&!confirm("Remplacer la liste actuelle par les charges vérifiées ?"))return;
-        field.value=FitnessLoadOCR.format(loads);
+        setEquipmentLoads(loads);
         panel.querySelector("[data-ocr-status]").textContent="Liste intégrée. Enregistrez le matériel pour la conserver.";
         panel.querySelector("[data-ocr-review]").hidden=true;
+        return;
+      }
+      case "equipmentGenerate": {
+        const loads=FitnessEquipment.generateLoads(number("equipmentMin"),number("equipmentMax"),number("equipmentStep"));
+        if(!loads)throw Error("Vérifiez minimum, maximum et incrément (500 charges au maximum).");
+        if(value("equipmentLoads").trim()&&!confirm("Remplacer la liste actuelle ?"))return;
+        setEquipmentLoads(loads);return;
+      }
+      case "equipmentAddLoad": {
+        const raw=value("equipmentLoads"),previous=raw.trim()?FitnessEquipment.parseLoads(raw):[];
+        const next=FitnessEquipment.parseLoads(value("equipmentExtra"));
+        if(!previous||!next||next.length!==1)throw Error("Indiquez un poids valide et corrigez la liste si nécessaire.");
+        const loads=FitnessAdaptive.normalizeLoads([...new Set([...previous,next[0]])]);
+        if(!loads||loads.length>500)throw Error("500 charges au maximum.");
+        setEquipmentLoads(loads);$('[data-field="equipmentExtra"]').value="";return;
+      }
+      case "equipmentRemoveLoad": {
+        const loads=FitnessEquipment.parseLoads(value("equipmentLoads"));
+        if(loads)setEquipmentLoads(loads.filter(x=>x!==Number(i)));
         return;
       }
       case "equipmentNew":
@@ -3000,6 +3038,7 @@ window.runFitness = async function ({
   app.addEventListener("input", (ev) => {
     if (committing) return;
     const el = ev.target;
+    if(el.dataset.field==="equipmentLoads"){equipmentChips();return;}
     if(el.dataset.field==="equipmentDetected"){
       const check=el.closest("[data-ocr-review]")?.querySelector('[data-field="equipmentOCRConfirmed"]');
       if(check)check.checked=false;
