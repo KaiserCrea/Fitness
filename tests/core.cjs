@@ -21,6 +21,8 @@ for (const name of [
   "fitness-adaptive",
   "fitness-equipment",
   "fitness-movement",
+  "fitness-muscles",
+  "fitness-muscle-view",
   "storage",
   "references-2027",
 ])
