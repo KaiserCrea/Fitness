@@ -1715,27 +1715,76 @@ window.runFitness = async function ({
     download("fitness-" + today() + ".json", text, "application/json");
   }
   let committing = false;
+  const overlayBaselines=new WeakMap();
+  const topDialog=()=>all("dialog[open]").at(-1);
+  function overlayFields(dialog){
+    const fields=new Map();
+    for(const el of dialog.querySelectorAll("input,select,textarea")){
+      if(el.readOnly||el.disabled||el.type==="hidden")continue;
+      const key=el.dataset.field||el.dataset.equipmentId&&"eq:"+el.dataset.equipmentId||
+        el.dataset.priorityMuscle&&"priority:"+el.dataset.priorityMuscle;
+      if(key)fields.set(key,JSON.stringify(el.type==="checkbox"?el.checked:el.type==="file"?[...el.files||[]].map(f=>[f.name,f.size,f.lastModified]):el.value));
+    }
+    return fields;
+  }
+  function markOverlaySaved(dialog,prefix){
+    if(!dialog)return;
+    const next=overlayFields(dialog),old=overlayBaselines.get(dialog);
+    if(!prefix||!old){overlayBaselines.set(dialog,next);return;}
+    for(const key of old.keys())if(key.startsWith(prefix))old.delete(key);
+    for(const [key,val] of next)if(key.startsWith(prefix))old.set(key,val);
+  }
+  function overlayDirty(dialog){
+    if(dialog?.dataset.overlay==="equipment")return equipmentDirty();
+    const before=overlayBaselines.get(dialog);
+    if(!before)return false;
+    return [...overlayFields(dialog)].some(([key,val])=>before.has(key)&&before.get(key)!==val);
+  }
+  function allowOverlayClose(dialog){
+    return !overlayDirty(dialog)||confirm("Abandonner les modifications non enregistrées ?");
+  }
+  function closeOverlayRequest(dialog){
+    if(!dialog)return;
+    if(dialog.dataset.overlay==="equipment"&&equipmentBack())return;
+    if(dialog.querySelector(".fullscreen-sheet")){
+      dialog.querySelector("[data-zoom-close]")?.click();return;
+    }
+    if(allowOverlayClose(dialog))dialog.close();
+  }
   function openOverlay(kind, markup, classes = "modal-overlay fitness-overlay") {
+    const parent=topDialog();
     const dialog = document.createElement("dialog");
     dialog.className = classes;
     dialog.dataset.overlay = kind;
+    dialog.dataset.navId = crypto.randomUUID();
     dialog.innerHTML = markup;
     const title = dialog.querySelector("h3");
     if (title) dialog.setAttribute("aria-label", title.textContent);
+    markOverlaySaved(dialog);
     dialog.onclose = () => {
       dialog.remove();
-      if (history.state?.fitnessOverlay === kind) history.back();
+      if (history.state?.fitnessOverlayId === dialog.dataset.navId) history.back();
     };
-    dialog.addEventListener("click", (event) => {
-      if (event.target === dialog) dialog.close();
+    dialog.addEventListener("cancel", event=>{
+      event.preventDefault();
+      closeOverlayRequest(dialog);
     });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) closeOverlayRequest(dialog);
+    });
+    if(parent)history.replaceState({...history.state,...navState()},"");
+    else rememberNavigation();
     app.append(dialog);
-    rememberNavigation();
-    history.pushState({ ...navState(), fitnessOverlay: kind }, "");
+    history.pushState({ ...navState(), fitnessOverlay: kind,fitnessOverlayId:dialog.dataset.navId }, "");
     dialog.showModal();
     return dialog;
   }
   function applyOverlay(dialog) {
+    // When a sub-sheet is opened over a parent, return to that parent instead of
+    // redrawing the entire application and losing its position.
+    if(dialog&&all("dialog[open]").some(d=>d!==dialog&&d.dataset.overlay)){
+      markOverlaySaved(dialog);dialog.close();return;
+    }
     history.replaceState(navState(), "");
     dialog?.close();
     render();
@@ -1880,8 +1929,6 @@ window.runFitness = async function ({
       if(panel)panel.scrollTop=editing?0:equipmentListScroll;
     }else{
       const dialog=openOverlay("equipment",markup);
-      dialog.addEventListener("cancel",ev=>{if(equipmentForm){ev.preventDefault();equipmentBack();}});
-      dialog.addEventListener("click",ev=>{if(ev.target===dialog&&equipmentForm){ev.stopImmediatePropagation();equipmentBack();}},true);
       dialog.addEventListener("close",()=>{cancelEquipmentScan();equipmentForm=null;equipmentInitial=null;equipmentListScroll=0;},{once:true});
     }
     const previous=equipmentForm;
@@ -1889,8 +1936,8 @@ window.runFitness = async function ({
     equipmentChips();
     equipmentInitial=editing?equipmentSnapshot():null;
     if(editing&&current&&!previous&&!fromHistory)
-      history.pushState({...navState(),fitnessOverlay:"equipment",equipmentForm},"");
-    if(!editing&&!fromHistory&&history.state?.equipmentForm)history.replaceState({...navState(),fitnessOverlay:"equipment"},"");
+      history.pushState({...navState(),fitnessOverlay:"equipment",fitnessOverlayId:current.dataset.navId,equipmentForm},"");
+    if(!editing&&!fromHistory&&history.state?.equipmentForm)history.replaceState({...navState(),fitnessOverlay:"equipment",fitnessOverlayId:current?.dataset.navId},"");
   }
   function equipmentLinks(e, locked) {
     const lib=equipmentLibrary(), selection=FitnessEquipment.selection(lib,withMode(e,"total")), assigned=selection.choices;
@@ -2224,8 +2271,7 @@ window.runFitness = async function ({
         return;
       }
       case "close":
-        if(equipmentBack())return;
-        all("dialog[open]").at(-1)?.close();
+        closeOverlayRequest(topDialog());
         return;
       case "back":
         leave();
@@ -2421,7 +2467,6 @@ window.runFitness = async function ({
       case "muscleMovement": {
         if(!engine.catalog[i])return;
         const code=Object.keys(engine.sessions).find(code=>engine.occurrence(code,i))||"LIBRE";
-        applyOverlay($('dialog[data-overlay="muscles"]'));
         openExerciseSheet(media(i,code).sheet||"",{dataset:{exerciseId:i,sessionCode:code}});
         return;
       }
@@ -2444,7 +2489,7 @@ window.runFitness = async function ({
         }
         if(!FitnessMuscles.validOverrides(overrides))throw Error("Répartition musculaire invalide.");
         s.muscleOverrides=overrides;await save();
-        if(!error)section.outerHTML=muscleAnatomyMarkup(engine.catalog[i],true);
+        if(!error){section.outerHTML=muscleAnatomyMarkup(engine.catalog[i],true);markOverlaySaved($('dialog[data-overlay="sheet"]'),"muscleRole-");}
         return;
       }
       case "insight":
@@ -2896,7 +2941,7 @@ window.runFitness = async function ({
     if(eq?.open&&ev.state.fitnessOverlay==="equipment"){
       if(equipmentForm&&!ev.state.equipmentForm){
         if(equipmentDirty()&&!confirm("Abandonner les modifications non enregistrées de ce matériel ?")){
-          history.pushState({...navState(),fitnessOverlay:"equipment",equipmentForm},"");return;
+          history.pushState({...navState(),fitnessOverlay:"equipment",fitnessOverlayId:eq.dataset.navId,equipmentForm},"");return;
         }
         equipmentDialog(null,null,true);return;
       }
@@ -2905,7 +2950,19 @@ window.runFitness = async function ({
         equipmentDialog(id,type,true);return;
       }
     }
-    if ($("dialog")?.open) $("dialog").close();
+    const top=topDialog();
+    const target=all("dialog[open]").find(d=>ev.state.fitnessOverlayId&&d.dataset.navId===ev.state.fitnessOverlayId||
+      ev.state.fitnessOverlay==="exercise"&&d.dataset.workoutEditor===String(ev.state.fitnessEditor));
+    if(top?.dataset.overlay&&top!==target&&!allowOverlayClose(top)){
+      history.pushState({...navState(),fitnessOverlay:top.dataset.overlay,fitnessOverlayId:top.dataset.navId,
+        ...(top.dataset.overlay==="equipment"&&equipmentForm?{equipmentForm}:{})},"");return;
+    }
+    if(target){
+      if(top&&top!==target)top.close();
+      if(target.dataset.overlay==="muscles"&&top?.dataset.overlay==="sheet")muscleDialog();
+      return;
+    }
+    if(top?.open)top.close();
     leave();
     const st = ev.state;
     const previous = tab;
