@@ -1706,7 +1706,11 @@ test("V87 : couverture anatomique du catalogue et exclusions explicites",()=>{
     if(!map.direct.length)assert.ok(map.note,id);
   }
   assert.deepEqual(M.mapping("ex-elevations-laterales-assis-avec-halteres").direct,["sideDelt"]);
-  assert.deepEqual(M.mapping("ex-ecarte-unilateral-a-la-poulie-basse").direct,[]);
+  assert.deepEqual(M.mapping("ex-ecarte-unilateral-a-la-poulie-basse").direct,["chestUpper"]);
+  assert.deepEqual(M.mapping("ex-ecarte-unilateral-a-la-poulie-basse").indirect,["frontDelt"]);
+  const corrected=Object.values(E.sessions).flat().filter(e=>e.id==="ex-ecarte-unilateral-a-la-poulie-basse");
+  assert.ok(corrected.length>0);
+  assert.ok(corrected.every(e=>e.muscle==="pectoraux"&&e.sets===3&&e.minReps===12&&e.maxReps===15&&e.restSeconds===90&&e.perSide));
   assert.deepEqual(M.mapping("nouveau-id").direct,[]);
   assert.equal(M.validOverrides({"nouveau-id":{direct:["sideDelt"],indirect:["rearDelt"]}}),true);
   assert.equal(M.validOverrides({"nouveau-id":{direct:["sideDelt"],indirect:["sideDelt"]}}),false);
