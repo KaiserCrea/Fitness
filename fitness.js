@@ -1725,9 +1725,65 @@ window.runFitness = async function ({
     }
     openOverlay("period", `<div class="modal">${markup}</div>`);
   }
+  let equipmentScan=null;
+  function cancelEquipmentScan(){
+    equipmentScan?.abort();
+    equipmentScan=null;
+  }
+  function equipmentPhotoMarkup(){
+    return '<details class="card" data-equipment-photo><summary>Photographier les charges</summary>'+
+      '<p class="tiny muted">Cadrez une seule colonne de poids en kg, sans les numéros de plaques ni la colonne en livres. Vérifiez chaque valeur avant de la conserver.</p>'+
+      '<label class="field">Photo de la colonne de poids<input type="file" accept="image/*" capture="environment" data-field="equipmentPhoto"></label>'+
+      '<img data-ocr-preview alt="Photo de la colonne" hidden style="max-width:100%;max-height:240px;object-fit:contain">'+
+      select("equipmentCrop",{all:"Colonne entière",left:"Moitié gauche",right:"Moitié droite"},"all","Zone à lire")+
+      '<label class="field"><span><input type="checkbox" data-field="equipmentKg"> Je confirme que cette colonne est en kg.</span></label>'+
+      btn("equipmentScan","Lire la photo",true)+' <span class="tiny muted" data-ocr-status role="status" aria-live="polite"></span>'+
+      '<div data-ocr-review hidden><h3>Charges détectées · à vérifier</h3>'+
+      field("Liste à corriger (kg)","equipmentDetected","","text")+
+      '<p class="tiny muted" data-ocr-rejected></p>'+
+      '<details><summary>Texte lu sur la photo</summary><pre data-ocr-raw style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>'+
+      '<label class="field"><span><input type="checkbox" data-field="equipmentOCRConfirmed"> J’ai vérifié toutes les charges de la liste.</span></label>'+
+      btn("equipmentUseScan","Utiliser cette liste")+'</div>'+
+      '<p class="tiny muted">La photo est traitée sur cet appareil. Si la lecture échoue, saisissez les charges manuellement.</p></details>';
+  }
+  async function scanEquipmentPhoto(){
+    const dialog=$('dialog[data-overlay="equipment"]');
+    const panel=dialog?.querySelector("[data-equipment-photo]");
+    if(!panel)return;
+    const photo=panel.querySelector('[data-field="equipmentPhoto"]').files?.[0];
+    const status=panel.querySelector("[data-ocr-status]");
+    if(!photo){status.textContent="Sélectionnez une photo.";return;}
+    if(!panel.querySelector('[data-field="equipmentKg"]').checked){status.textContent="Confirmez la colonne en kg.";return;}
+    cancelEquipmentScan();
+    const ctrl=new AbortController();equipmentScan=ctrl;
+    const active=()=>equipmentScan===ctrl&&!ctrl.signal.aborted&&panel.isConnected;
+    const review=panel.querySelector("[data-ocr-review]");
+    review.hidden=true;
+    const scanButton=panel.querySelector('[data-do="equipmentScan"]');
+    scanButton.disabled=true;
+    const cropKey=panel.querySelector('[data-field="equipmentCrop"]').value;
+    const crop=cropKey==="left"?{x:0,y:0,w:.5,h:1}:cropKey==="right"?{x:.5,y:0,w:.5,h:1}:undefined;
+    status.textContent="Préparation de la lecture…";
+    try{
+      const result=await FitnessLoadOCR.recognize(photo,{crop,signal:ctrl.signal,onProgress:m=>{
+        if(active())status.textContent=m.status==="recognizing text"?
+          "Lecture : "+Math.round((m.progress||0)*100)+" %":"Préparation du moteur de lecture…";
+      }});
+      if(!active())return;
+      panel.querySelector('[data-field="equipmentDetected"]').value=FitnessLoadOCR.format(result.loads);
+      panel.querySelector("[data-ocr-raw]").textContent=result.text;
+      panel.querySelector("[data-ocr-rejected]").textContent=result.rejected.length?
+        result.rejected.length+" ligne(s) ambiguë(s) non retenue(s). Vérifiez la photo.":"Comparez la liste à la photo, y compris les décimales.";
+      panel.querySelector('[data-field="equipmentOCRConfirmed"]').checked=false;
+      review.hidden=false;
+      status.textContent=result.loads.length?result.loads.length+" charge(s) à vérifier.":"Aucune charge certaine. Corrigez la liste ou reprenez la photo.";
+    }catch(e){if(active())status.textContent="Lecture indisponible : "+e.message;}
+    finally{if(active()){scanButton.disabled=false;equipmentScan=null;}}
+  }
   const equipmentLibrary = () => s.equipment || FitnessEquipment.empty();
   const equipmentNames = FitnessEquipment.kinds;
   function equipmentDialog(id, type) {
+    cancelEquipmentScan();
     const lib = equipmentLibrary(), existing = lib.items.find(x=>x.id===id);
     const kind = existing?.type || type;
     const editing = !!kind && Object.hasOwn(equipmentNames,kind);
@@ -1744,6 +1800,7 @@ window.runFitness = async function ({
         (isFixed||isHybrid?field(isHybrid?"Charges fixes (kg)":"Charges disponibles (kg)","equipmentLoads",
           (existing?.loads||existing?.fixedLoads||[]).join("; ").replace(/\./g,","),"text")+
           '<p class="tiny muted">Exemple : 10 ; 15 ; 22,5 ; 30</p>':"")+
+        (["cable","stack"].includes(kind)?equipmentPhotoMarkup():"")+
         (!isFixed?field(kind==="plateMachine"?"Charge à vide connue (kg)":"Poids de la barre à vide (kg)","equipmentTare",existing?.barWeight??"")+
           '<p class="tiny muted">Laissez vide si inconnue. Aucun passage automatique ne sera calculé sans cette donnée.</p>'+
           field("Disques : poids × quantité totale","equipmentDiscs",(existing?.discs||[]).map(d=>d.weight.toLocaleString("fr-FR")+" × "+d.quantity).join("; "),"text")+
@@ -1755,7 +1812,7 @@ window.runFitness = async function ({
     const markup='<div class="modal"><h3>Mon matériel</h3>'+body+'</div>';
     const current=$('dialog[data-overlay="equipment"]');
     if(current)current.innerHTML=markup;
-    else openOverlay("equipment",markup);
+    else {const dialog=openOverlay("equipment",markup);dialog.addEventListener("close",cancelEquipmentScan,{once:true});}
   }
   function equipmentLinks(e, locked) {
     const lib=equipmentLibrary(), assigned=FitnessEquipment.assigned(lib,FitnessUsage.profile(e));
@@ -1852,6 +1909,23 @@ window.runFitness = async function ({
       case "equipment":
         equipmentDialog();
         return;
+      case "equipmentScan":
+        await scanEquipmentPhoto();
+        return;
+      case "equipmentUseScan": {
+        const panel=$('dialog[data-overlay="equipment"] [data-equipment-photo]');
+        if(!panel?.querySelector('[data-field="equipmentOCRConfirmed"]').checked)
+          throw Error("Vérifiez la liste détectée avant de la confirmer.");
+        const loads=FitnessEquipment.parseLoads(panel.querySelector('[data-field="equipmentDetected"]').value);
+        if(!loads)throw Error("La liste des charges détectées doit être corrigée.");
+        const field=$('[data-field="equipmentLoads"]');
+        if(!field)return;
+        if(field.value.trim()&&!confirm("Remplacer la liste actuelle par les charges vérifiées ?"))return;
+        field.value=FitnessLoadOCR.format(loads);
+        panel.querySelector("[data-ocr-status]").textContent="Liste intégrée. Enregistrez le matériel pour la conserver.";
+        panel.querySelector("[data-ocr-review]").hidden=true;
+        return;
+      }
       case "equipmentNew":
         equipmentDialog(null,i);
         return;
@@ -2586,6 +2660,25 @@ window.runFitness = async function ({
     if (committing) return;
     const el = ev.target,
       k = el.dataset.field;
+    if (["equipmentPhoto","equipmentCrop","equipmentKg"].includes(k)) {
+      cancelEquipmentScan();
+      const panel=el.closest("[data-equipment-photo]");
+      if(!panel)return;
+      panel.querySelector("[data-ocr-review]").hidden=true;
+      panel.querySelector("[data-ocr-status]").textContent="";
+      panel.querySelector('[data-do="equipmentScan"]').disabled=false;
+      if(k==="equipmentPhoto"){
+        const image=panel.querySelector("[data-ocr-preview]"),file=el.files?.[0];
+        image.hidden=true;image.removeAttribute("src");
+        if(file&&file.type.startsWith("image/")&&file.size<=25*1024*1024){
+          const url=URL.createObjectURL(file);
+          image.onload=()=>{URL.revokeObjectURL(url);if(image.isConnected)image.hidden=false;};
+          image.onerror=()=>URL.revokeObjectURL(url);
+          image.src=url;
+        }
+      }
+      return;
+    }
     if (k === "sleepDate") {
       const dialog = $('dialog[data-overlay="sleep"]');
       if (!sleepStart && Fit.date(el.value) && el.value <= today()) dialog.innerHTML = sleepForm(el.value, false);
@@ -2640,6 +2733,11 @@ window.runFitness = async function ({
   app.addEventListener("input", (ev) => {
     if (committing) return;
     const el = ev.target;
+    if(el.dataset.field==="equipmentDetected"){
+      const check=el.closest("[data-ocr-review]")?.querySelector('[data-field="equipmentOCRConfirmed"]');
+      if(check)check.checked=false;
+      return;
+    }
     if (el.dataset.field === "planName") { planForm.name = el.value; return; }
     if (el.dataset.planConfig) {
       const id = el.dataset.exerciseId, e = engine.catalog[id];
