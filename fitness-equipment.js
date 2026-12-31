@@ -131,6 +131,12 @@ const FitnessEquipment = (() => {
     return FitnessAdaptive.normalizeLoads(tokens.map(v=>/^[0-9]+(?:[.,][0-9]{1,3})?$/.test(v)?
       Number(v.replace(",",".")):NaN));
   }
+  function generateLoads(min,max,step){
+    if(![min,max,step].every(positive)||max<min)return null;
+    const a=Math.round(min*1000),b=Math.round(max*1000),d=Math.round(step*1000);
+    const count=Math.floor((b-a)/d)+1;
+    return count<=500?Array.from({length:count},(_,i)=>(a+i*d)/1000):null;
+  }
   function parseDiscs(text){
     const tokens=String(text).trim().split(/[;\n]+/).filter(v=>v.trim());
     return tokens.map(v=>{
@@ -139,6 +145,6 @@ const FitnessEquipment = (() => {
       return {weight:Number(match[1].replace(",",".")),quantity:Number(match[2])};
     });
   }
-  return {empty,kinds,fixed,modeFor,normalize,valid,put,remove,assign,assigned,compatible,resolver,linkProfile,selection,nextFor,parseLoads,parseDiscs};
+  return {empty,kinds,fixed,modeFor,normalize,valid,put,remove,assign,assigned,compatible,resolver,linkProfile,selection,nextFor,parseLoads,parseDiscs,generateLoads};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=FitnessEquipment;
