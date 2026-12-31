@@ -10,6 +10,8 @@ const FitnessInsights = (() => {
     "Abdos",
   ];
   const groupOf = (entry) => {
+    // The historic label is retained in saved rows; use the confirmed group for display and totals.
+    if ((entry?.id || entry?.exerciseId)==="ex-ecarte-unilateral-a-la-poulie-basse")return "Pectoraux";
     const muscle = entry?.muscle?.toLowerCase();
     if (
       ["abduction", "adduction", "ischios", "mollets", "quadriceps"].includes(
