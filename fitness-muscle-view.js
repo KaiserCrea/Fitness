@@ -59,11 +59,18 @@ const FitnessMuscleView=(()=>{
       '<button class="btn '+(id===key?"gold":"ghost")+'" aria-pressed="'+(id===key)+'" data-do="'+action+':'+id+'">'+esc(name)+'</button>').join("")+'</div>';
     const z=zones[view.zone],name=M.zones[view.zone]?.[0];
     const movements=z?Object.values(z.exercises).sort((a,b)=>(b.direct+b.indirect+b.plannedDirect+b.plannedIndirect)-(a.direct+a.indirect+a.plannedDirect+a.plannedIndirect)):[];
-    const summary=z?'<section class="card muscle-detail" data-muscle-detail="'+view.zone+'"><h3>'+esc(name)+'</h3><div class="metrics movement-metrics">'+
-      metric(z.direct,"Directes réalisées")+metric(z.indirect,"Indirectes réalisées")+metric(z.plannedDirect,"Directes prévues")+metric(z.plannedIndirect,"Indirectes prévues")+
-      '</div><p class="tiny muted">'+z.dates.size+' jour(s) de sollicitation · '+z.plannedDates.size+' jour(s) prévu(s)</p>'+
-      '<h4>Mouvements associés</h4>'+(movements.length?movements.map(e=>'<button class="muscle-exercise" data-do="muscleMovement:'+esc(e.id)+'"><span>'+esc(e.name)+'</span><small>'+e.direct+' directes · '+e.indirect+' indirectes réalisées / '+e.plannedDirect+' · '+e.plannedIndirect+' prévues</small></button>').join(""):'<p class="muted">Aucune série pour cette zone sur la période.</p>')+
-      '</section>':"";
+    const ratio=(actual,planned)=>actual+" / "+(hasPlan?planned:"—");
+    const countCard=(label,actual,planned)=>'<div class="muscle-count"><span>'+label+'</span><b>'+ratio(actual,planned)+'</b>'+
+      (hasPlan&&planned>0?'<div class="muscle-count-track" aria-hidden="true"><i style="width:'+Math.min(100,100*actual/planned)+'%"></i></div>':"")+'</div>';
+    const roleList=(label,actual,planned)=>{
+      const items=movements.filter(e=>e[actual]>0||e[planned]>0);
+      return items.length?'<h4>'+label+'</h4>'+items.map(e=>'<button class="muscle-exercise" data-do="muscleMovement:'+esc(e.id)+'"><span>'+esc(e.name)+'</span><b>'+ratio(e[actual],e[planned])+'</b></button>').join(""):"";
+    };
+    const summary=z?'<section class="card muscle-detail" data-muscle-detail="'+esc(view.zone)+'"><h3>'+esc(name)+'</h3>'+
+      '<div class="muscle-counts">'+countCard("Travail direct",z.direct,z.plannedDirect)+countCard("Travail indirect",z.indirect,z.plannedIndirect)+'</div>'+
+      '<p class="tiny muted muscle-frequency">Fréquence : '+ratio(z.dates.size,z.plannedDates.size)+' jours · Séries réalisées / prévues</p>'+
+      roleList("Travail direct","direct","plannedDirect")+roleList("Travail indirect","indirect","plannedIndirect")+
+      (!movements.length?'<p class="tiny muted">Aucune série sur cette période.</p>':"")+'</section>':"";
     const groups=[...new Set(Object.values(M.zones).map(x=>x[1]))];
     const list=groups.map(group=>'<details class="muscle-group" '+(M.zones[view.zone]?.[1]===group?"open":"")+'><summary>'+esc(group)+'</summary>'+Object.entries(M.zones).filter(([,v])=>v[1]===group).map(([id,v])=>{
       const n=zones[id];
@@ -80,7 +87,7 @@ const FitnessMuscleView=(()=>{
       active("muscleMetric",view.key,labels)+
       '<div class="muscle-figures">'+diagram("front",zones,view.key,view.zone,esc)+diagram("back",zones,view.key,view.zone,esc)+'</div>'+
       '<p class="tiny muted">Or plus intense = davantage de séries sur la période. Schéma indicatif ; ni mesure de recrutement ni diagnostic.</p>'+
-      summary+'<section class="card"><h3>Toutes les zones</h3>'+list+'</section>'+
+      summary+'<section class="card muscle-all-zones"><h4>Toutes les zones</h4>'+list+'</section>'+
       '<p class="tiny muted">Une série peut solliciter plusieurs zones ; les totaux musculaires ne s’additionnent pas. Une série unilatérale compte une fois selon la prescription.</p>'+
       ((model.unmappedActual||model.unmappedPlanned)?'<p class="tiny muted">'+model.unmappedActual+' série(s) réalisée(s) et '+model.unmappedPlanned+' prévue(s) sans attribution anatomique. Renseignez les muscles dans la fiche du mouvement.</p>':"")+
       '<div class="modal-actions">'+btn("close","Fermer")+'</div></div>';
