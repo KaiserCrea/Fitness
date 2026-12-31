@@ -1800,3 +1800,39 @@ test("V87 : plafond matériel distinct, récupération et analyse cohérente",()
   assert.equal(FitnessUsage.analysisRows(stable,{checks}).at(-1).trend,P.trendLabel(analysis));
   assert.equal(P.comparable({...stable[0],sets:[{load:20,reps:10,skipped:true}]},stable[0]),false);
 });
+
+test("V87 : recommandations explicables, matériel et récupération sans modification",()=>{
+  const R=FitnessRecommendations;
+  const last={id:"a"},model={history:[last],last,latest:last,analysis:{rhythm:{state:"stagnation",withoutGain:5},badge:"maintien",trend:"stagnation",advice:"recuperation_a_examiner",recovery:{signals:["fatigue","sommeil"]},dietary:{signals:["proteines"]}},proposal:{awaitingLoad:true,equipmentProposal:{state:"limit"}}};
+  const snapshot=structuredClone(model);
+  const items=R.movement(model,{mapping:{direct:["sideDelt"]},priorities:["sideDelt"]});
+  assert.deepEqual(items.map(x=>x.id),["recovery","nutrition","equipment","priority"]);
+  assert.match(items.find(x=>x.id==="equipment").reason,/Aucune charge supérieure/);
+  assert.deepEqual(model,snapshot);
+  assert.equal(R.movement({history:[]})[0].id,"calibrate");
+  assert.equal(R.movement({...model,latest:{id:"a"}})[0].id,"partial");
+});
+test("V87 : priorité musculaire uniquement sur jours écoulés, sans seuil de volume arbitraire",()=>{
+  const R=FitnessRecommendations,state={start:"2027-01-04",calendar:"civil-monday",logs:[],priorityMuscles:["sideDelt","rearDelt"]};
+  const range={start:"2027-01-04",end:"2027-01-11"};
+  const early=R.global({state,engine:E,range,today:"2027-01-04"});
+  assert.equal(early.hasPlan,false);assert.equal(early.out.some(x=>x.id==="coverage"),false);
+  const full=R.global({state,engine:E,range,today:"2027-01-11"});
+  assert.equal(full.hasPlan,true);assert.ok(full.zones[0].planned>0);assert.equal(full.zones[0].actual,0);
+  assert.ok(full.out.some(x=>x.id==="coverage"&&x.level==="review"));
+  const logs=FitnessMuscles.planned(state,range,E).map(x=>({...x,exercises:x.exercises.map(e=>({...e,sets:Array.from({length:e.sets},()=>({load:20,reps:12}))}))}));
+  const done=R.global({state:{...state,logs},engine:E,range,today:"2027-01-11"});
+  assert.equal(done.zones[0].actual,done.zones[0].planned);
+  assert.ok(done.out.some(x=>x.id==="coverage"&&x.level==="info"));
+  assert.equal(R.validPriorities(["sideDelt","sideDelt"]),false);
+  assert.equal(R.validPriorities(["wrong"]),false);
+  assert.equal(R.validPriorities([]),true);
+  assert.deepEqual(R.priorityZones({priorityMuscles:[]}),[]);
+});
+test("V87 : recommandations filtrées par date et protocole",()=>{
+  const R=FitnessRecommendations,base={id:"x",loadBasis:"machine",conditions:"",target:"8–12",restSeconds:90,perSide:false,sets:[{load:20,reps:10}]};
+  const make=(date,finishedAt,state,extra={})=>({row:{...base,date,finishedAt,...extra},analysis:{rhythm:{state}}});
+  const entries=[make("2027-01-03",1,"stagnation",{id:"out"}),make("2027-01-04",2,"stagnation"),make("2027-01-05",3,"progression"),make("2027-01-05",4,"regression",{id:"y"}),make("2027-01-06",5,"prolonged",{id:"future"})];
+  const result=R.global({state:{start:null,logs:[]},engine:E,range:{start:"2027-01-04",end:"2027-01-11"},today:"2027-01-05",entries});
+  assert.deepEqual(result.affected,["y"]);
+});
