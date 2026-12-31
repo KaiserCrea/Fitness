@@ -265,5 +265,19 @@
       dietary,
     };
   }
-  root.FITNESS_PROGRESSION_2027 = Object.freeze({ compare, comparable, analyze, contextChecks, validPaceSettings, validThreshold });
+  function trendLabel(result){
+    if(!result||result.badge==="donnees_insuffisantes")return "Données insuffisantes";
+    const state=result.rhythm?.state;
+    if(state==="reference")return "Calibration";
+    if(state==="regression"||result.trend==="regression_persistante")return "Régression";
+    if(state==="prolonged")return "Stagnation prolongée";
+    if(state==="stagnation"||result.trend==="stagnation")return "Stagnation";
+    if(state==="vigilance")return "Vigilance";
+    if(state==="ceiling")return "Plafond atteint";
+    if(state==="uncertain")return "Données insuffisantes";
+    if(state==="normal")return result.badge==="en_retrait"?"En retrait":"Stabilité";
+    if(state==="progression"||isGain(result.badge))return "Progression";
+    return result.badge==="maintien"?"Stabilité":result.badge==="en_retrait"?"En retrait":"Calibration";
+  }
+  root.FITNESS_PROGRESSION_2027 = Object.freeze({ compare, comparable, analyze, contextChecks, validPaceSettings, validThreshold, trendLabel });
 })(window);
