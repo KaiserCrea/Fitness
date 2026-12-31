@@ -20,6 +20,7 @@ for (const name of [
   "fitness-usage",
   "fitness-adaptive",
   "fitness-equipment",
+  "fitness-movement",
   "storage",
   "references-2027",
 ])
