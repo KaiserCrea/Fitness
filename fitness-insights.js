@@ -614,7 +614,7 @@ function overviewDurationBars(series,selectedAnchor=''){
           ? `<div class="field"><label>Protocole<select data-insight-date="protocol"><option value="">Dernier protocole</option>${samples
               .map(
                 (o) =>
-                  `<option value="${esc(o.sessionId)}" ${o.sessionId === ui.protocol ? "selected" : ""}>${esc([unitFor(o), o.target, `${o.restSeconds} s`, o.conditions, formatDate(o.date)].filter(Boolean).join(" · "))}</option>`,
+                  `<option value="${esc(o.sessionId)}" ${o.sessionId === ui.protocol ? "selected" : ""}>${esc([unitFor(o), o.target, `${o.restSeconds} s`, o.conditions, o.equipmentName, formatDate(o.date)].filter(Boolean).join(" · "))}</option>`,
               )
               .join("")}</select></label></div>`
           : "") +
@@ -769,7 +769,7 @@ function overviewDurationBars(series,selectedAnchor=''){
           <p class="tiny muted">Écart restant · ${esc(model.awaitingLoad ? "À mesurer après choix du palier" : remaining)}</p>
           ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, [], nutrition())))}</p></details>` : ""}`);
       })() : card("<h3>Dernière performance</h3><p>Aucun relevé sur cette période.</p>");
-      const symbols = {"Record personnel":"star","Nouveau palier de charge":"chart","Objectif atteint":"check",
+      const symbols = {"Record personnel":"star","Nouveau palier de charge":"chart","Objectif atteint":"check","Objectif intermédiaire atteint":"check",
         "Progression en répétitions":"plus","Stabilité":"grip","Assiduité":"calendar"};
       return tabs({week:"Semaine", month:"Mois", year:"Année"}, "ap", "tabs overview-period-tabs") +
         `<div class="history-year"><button data-do="${set("as",-1)}" aria-label="Période précédente">‹</button>
@@ -1094,7 +1094,7 @@ function overviewDurationBars(series,selectedAnchor=''){
                   <span class="gold">${String(i + 1).padStart(2, "0")}</span> <b>${esc(e.name)}</b>
                   <span class="history-exercise-status">${esc(status)}</span>
                   ${skipped || !series(e) ? "" :
-                    `<p>${esc(series(e))}</p><small>${e.restSeconds} s${e.conditions ? " · " + esc(e.conditions) : ""}</small>
+                    `<p>${esc(series(e))}</p><small>${e.restSeconds} s${e.conditions ? " · " + esc(e.conditions) : ""}${e.equipmentName ? " · " + esc(e.equipmentName) : ""}</small>
                     ${referenceLabel(e) && state === "Objectif atteint" ? `<p>${esc(referenceLabel(e))}</p>` : ""}
                     ${nextObjective(e) ? `<p class="tiny muted">Prochain objectif · ${esc(nextObjective(e))}</p>` : ""}
 `}
