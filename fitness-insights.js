@@ -797,6 +797,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         '<div class="metric"><b>'+cross.nutrition.days+'</b><span>Jours nutrition renseignés</span></div></div>'+
         '<details class="recommendation-item"><summary>Repères corporels</summary>'+
         '<p>Pesées · '+cross.weight.count+(cross.weight.delta===null?"":' · moyennes '+esc(cross.weight.first.toLocaleString("fr-FR")+" → "+cross.weight.last.toLocaleString("fr-FR")+" kg"))+'</p>'+
+        (cross.weight.delta===null?"":'<p class="tiny muted">Du '+esc(cross.weight.firstWindow.start)+' au '+esc(shift(cross.weight.firstWindow.end,-1))+' ('+cross.weight.firstCount+' pesées), puis du '+esc(cross.weight.lastWindow.start)+' au '+esc(shift(cross.weight.lastWindow.end,-1))+' ('+cross.weight.lastCount+' pesées).</p>')+
         (cross.weight.waterDays?'<p class="tiny muted">'+cross.weight.waterDays+' pesée(s) signalée(s) comme possiblement influencée(s) par l’eau.</p>':"")+
         '<p>Taille · '+esc(measured(cross.waist,"cm"))+'</p>'+
         cross.measures.map(m=>'<p>'+esc(m.name)+' · '+esc(measured(m,"cm"))+'</p>').join("")+
@@ -804,9 +805,11 @@ function overviewDurationBars(series,selectedAnchor=''){
         '<details class="recommendation-item"><summary>Performances et nutrition</summary><p>'+cross.sport.up+' progression · '+cross.sport.stable+' stabilité · '+cross.sport.down+' en retrait · '+cross.sport.mixed+' mixtes</p>'+
         '<p>'+cross.sport.insufficient+' protocole(s) avec données insuffisantes.</p>'+
         '<p>Énergie · '+esc(cross.nutrition.energy.percent===null?"—":cross.nutrition.energy.percent+" % de l’objectif")+' ('+cross.nutrition.energy.days+' jours)</p>'+
-        '<p>Protéines · '+esc(cross.nutrition.protein.percent===null?"—":cross.nutrition.protein.percent+" % de l’objectif")+' ('+cross.nutrition.protein.days+' jours)</p></details>'+
+        '<p>Protéines · '+esc(cross.nutrition.protein.percent===null?"—":cross.nutrition.protein.percent+" % de l’objectif")+' ('+cross.nutrition.protein.days+' jours)</p>'+
+        (cross.energy?'<p>Maintien estimé par Sculptex · '+esc(cross.energy.maintenance.toLocaleString("fr-FR"))+' kcal/j · '+esc(cross.energy.date)+(cross.energy.source?' · '+esc(cross.energy.source==="donnees"?"d’après les données":"d’après une formule"):"")+'</p>':"")+
+        '</details>'+
         cross.messages.map(m=>'<p class="tiny muted">'+esc(m)+'</p>').join("")+
-        '<p class="tiny muted">Dernier relevé disponible : '+esc(cross.latest||"—")+'. La composition corporelle et les photos restent gérées dans Sculptex. Aucun pourcentage de masse grasse n’est estimé par Fitness.</p>');
+        '<p class="tiny muted">Dernier relevé Sculptex disponible : '+esc(cross.latest||"—")+'. La composition corporelle et les photos restent gérées dans Sculptex. Aucun pourcentage de masse grasse n’est estimé par Fitness.</p>');
       const symbols = {"Record personnel":"star","Nouveau palier de charge":"chart","Objectif atteint":"check","Objectif intermédiaire atteint":"check",
         "Progression en répétitions":"plus","Stabilité":"grip","Assiduité":"calendar"};
       return tabs({week:"Semaine", month:"Mois", year:"Année"}, "ap", "tabs overview-period-tabs") +
