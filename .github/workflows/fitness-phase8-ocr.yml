@@ -1,0 +1,37 @@
+name: Fitness phase 8 — OCR local (recette isolée)
+on:
+  push:
+    branches: [fitness-optimisation-phase8]
+    paths:
+      - 'fitness-load-ocr.js'
+      - 'scripts/prepare-ocr.sh'
+      - 'tests/load-ocr.cjs'
+      - 'tests/ocr-browser.cjs'
+      - '.github/workflows/fitness-phase8-ocr.yml'
+permissions:
+  contents: read
+jobs:
+  ocr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Tests des listes de charges
+        run: node --test tests/adaptive.cjs tests/equipment.cjs tests/load-ocr.cjs
+      - name: Préparer les composants OCR locaux
+        run: bash scripts/prepare-ocr.sh
+      - name: Installer Chromium de test
+        run: |
+          npm install --prefix "$RUNNER_TEMP/fitness-ocr-test" --no-save --ignore-scripts playwright@1.51.1
+          "$RUNNER_TEMP/fitness-ocr-test/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Lire une colonne de poids synthétique
+        run: FITNESS_PLAYWRIGHT="$RUNNER_TEMP/fitness-ocr-test/node_modules/playwright" node tests/ocr-browser.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fitness-ocr-local-bundle
+          path: vendor/ocr/
+          retention-days: 7
+          if-no-files-found: error
