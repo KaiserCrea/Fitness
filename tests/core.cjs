@@ -1693,3 +1693,63 @@ test("V87 : le modèle unique fonctionne sur tout le catalogue",()=>{
     assert.equal(m.history.length,0);assert.equal(m.proposal.objective.reps,FitnessUsage.minimum(row));
   }
 });
+
+test("V87 : couverture anatomique du catalogue et exclusions explicites",()=>{
+  const M=FitnessMuscles;
+  for(const id of Object.keys(E.catalog)){
+    const map=M.mapping(id);
+    assert.equal(M.validEntry(map),true,id);
+    if(!map.direct.length)assert.ok(map.note,id);
+  }
+  assert.deepEqual(M.mapping("ex-elevations-laterales-assis-avec-halteres").direct,["sideDelt"]);
+  assert.deepEqual(M.mapping("ex-ecarte-unilateral-a-la-poulie-basse").direct,[]);
+  assert.deepEqual(M.mapping("nouveau-id").direct,[]);
+  assert.equal(M.validOverrides({"nouveau-id":{direct:["sideDelt"],indirect:["rearDelt"]}}),true);
+  assert.equal(M.validOverrides({"nouveau-id":{direct:["sideDelt"],indirect:["sideDelt"]}}),false);
+  assert.equal(M.validOverrides({"nouveau-id":{direct:["inconnu"],indirect:[]}}),false);
+});
+test("V87 : séries physiques, expositions multiples, corrections et unilatéral",()=>{
+  const M=FitnessMuscles,range={start:"2027-01-04",end:"2027-01-11"};
+  const e={id:"ex-rowing-barre",name:"Rowing",sets:[{load:30,reps:12},{load:30,reps:11},{load:30,reps:0},{load:30,reps:12,skipped:true},{load:null,reps:null}]};
+  const u={id:"ex-tirage-vertical-unilateral-poulie-haute",name:"Tirage unilatéral",perSide:true,sets:[{load:25,reps:10},{load:25,reps:10}]};
+  const unknown={id:"nouveau-id",name:"Nouveau",sets:[{load:20,reps:12}]};
+  const logs=[{date:"2027-01-04",exercises:[e,u,unknown]},{date:"2027-01-11",exercises:[e]}];
+  const snapshot=structuredClone(logs);
+  const a=M.aggregate(logs,[],range);
+  assert.equal(a.actual,5);
+  assert.equal(a.unmappedActual,1);
+  assert.equal(a.zones.lats.direct,4);
+  assert.equal(a.zones.midBack.direct,2);
+  assert.equal(a.zones.midBack.indirect,2);
+  assert.equal(a.zones.biceps.indirect,4);
+  assert.equal(a.zones.lats.dates.size,1);
+  assert.equal(a.zones.lats.exercises[u.id].direct,2);
+  const b=M.aggregate(logs,[],range,{"nouveau-id":{direct:["sideDelt"],indirect:["rearDelt"]}});
+  assert.equal(b.actual,5);assert.equal(b.unmappedActual,0);
+  assert.equal(b.zones.sideDelt.direct,1);assert.equal(b.zones.rearDelt.indirect,1);
+  assert.deepEqual(logs,snapshot);
+});
+test("V87 : périodes civiles et prévisions du cycle sans séances athlétiques",()=>{
+  const M=FitnessMuscles,state={start:"2027-01-04",calendar:"civil-monday"};
+  const week=M.period(state,"week","2027-01-07");
+  assert.deepEqual(week,{start:"2027-01-04",end:"2027-01-11"});
+  const plan=M.planned(state,week,E);
+  assert.equal(plan.length,5);
+  assert.equal(M.aggregate([],plan,week).planned,135);
+  const cycle=M.period(state,"cycle","2027-01-04");
+  assert.equal(M.aggregate([],M.planned(state,cycle,E),cycle).planned,1620);
+  assert.equal(M.planned({start:null},week,E).length,0);
+  assert.equal(M.period({start:null},"cycle","2027-01-04"),null);
+  const feb=M.period(state,"month","2028-02-20");
+  assert.deepEqual(feb,{start:"2028-02-01",end:"2028-03-01"});
+});
+test("V87 : carte interactive et distinction prévu/réalisé",()=>{
+  const M=FitnessMuscles,range=M.period({start:null},"week","2027-01-04");
+  const model=M.aggregate([],[],range);
+  const markup=FitnessMuscleView.render(model,{period:"week",key:"direct",zone:"sideDelt"},range,String,(a,b)=>b,false);
+  assert.match(markup,/data-do="muscleZone:sideDelt"/);
+  assert.match(markup,/data-muscle-detail="sideDelt"/);
+  assert.match(markup,/Directes réalisées/);
+  assert.match(markup,/Directes prévues/);
+  assert.match(markup,/Aucun cycle actif/);
+});
