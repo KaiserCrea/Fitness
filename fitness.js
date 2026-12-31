@@ -341,7 +341,7 @@ window.runFitness = async function ({
       return (
         tabs + freePlans() +
         '<h2 class="section-title">Paramètres</h2>' +
-        controls() + annualBackupReminder() +
+        card("<h3>Mon matériel</h3><p>Charges disponibles, machines et barres réutilisables dans vos exercices.</p>" + btn("equipment", "Gérer mon matériel")) + controls() + annualBackupReminder() +
         card(
           "<h3>Cycle G</h3><p>Cycle de 12 semaines · alternance des variantes 1 et 2.</p>" +
             (s.start
@@ -1725,6 +1725,46 @@ window.runFitness = async function ({
     }
     openOverlay("period", `<div class="modal">${markup}</div>`);
   }
+  const equipmentLibrary = () => s.equipment || FitnessEquipment.empty();
+  const equipmentNames = FitnessEquipment.kinds;
+  function equipmentDialog(id, type) {
+    const lib = equipmentLibrary(), existing = lib.items.find(x=>x.id===id);
+    const kind = existing?.type || type;
+    const editing = !!kind && Object.hasOwn(equipmentNames,kind);
+    const isFixed = FitnessEquipment.fixed.includes(kind);
+    const isHybrid = kind==="hybridBar";
+    const list = lib.items.map(item => '<div class="card"><b>'+E(item.name)+'</b><p class="tiny muted">'+
+      E(equipmentNames[item.type])+' · '+E(item.loads?item.loads.length+" charges":item.fixedLoads?item.fixedLoads.length+" charges fixes et "+item.discs.length+" types de disques":item.discs.length+" types de disques")+
+      '</p>'+btn("equipmentEdit:"+item.id,"Modifier")+' '+btn("equipmentDelete:"+item.id,"Supprimer")+'</div>').join("");
+    const types = Object.entries(equipmentNames).map(([key,title])=>btn("equipmentNew:"+key,title)).join(" ");
+    let body;
+    if(editing) {
+      body = '<p class="tiny muted">'+E(equipmentNames[kind])+'</p>'+
+        field("Nom du matériel","equipmentName",existing?.name||"","text")+
+        (isFixed||isHybrid?field(isHybrid?"Charges fixes (kg)":"Charges disponibles (kg)","equipmentLoads",
+          (existing?.loads||existing?.fixedLoads||[]).join("; ").replace(/\./g,","),"text")+
+          '<p class="tiny muted">Exemple : 10 ; 15 ; 22,5 ; 30</p>':"")+
+        (!isFixed?field(kind==="plateMachine"?"Charge à vide connue (kg)":"Poids de la barre à vide (kg)","equipmentTare",existing?.barWeight??"")+
+          '<p class="tiny muted">Laissez vide si inconnue. Aucun passage automatique ne sera calculé sans cette donnée.</p>'+
+          field("Disques : poids × quantité totale","equipmentDiscs",(existing?.discs||[]).map(d=>d.weight.toLocaleString("fr-FR")+" × "+d.quantity).join("; "),"text")+
+          '<p class="tiny muted">Exemple : 1,25 × 2 ; 5 × 4 ; 10 × 2</p>'+
+          (kind!=="plateMachine"?select("equipmentMode",{total:"Charge totale",plates:"Disques par côté"},existing?.preferredMode||"total","Affichage préféré"):""):"")+
+        btn("equipmentSave:"+kind+":"+(existing?.id||""),"Enregistrer",true)+" "+btn("equipment","Retour");
+    } else body=(list||'<p class="muted">Aucun matériel enregistré.</p>')+
+      '<h3>Ajouter un matériel</h3><div class="modal-actions">'+types+'</div>'+btn("close","Fermer");
+    const markup='<div class="modal"><h3>Mon matériel</h3>'+body+'</div>';
+    const current=$('dialog[data-overlay="equipment"]');
+    if(current)current.innerHTML=markup;
+    else openOverlay("equipment",markup);
+  }
+  function equipmentLinks(e, locked) {
+    const lib=equipmentLibrary(), assigned=FitnessEquipment.assigned(lib,FitnessUsage.profile(e));
+    const choices=lib.items.filter(item=>FitnessEquipment.compatible(item,e));
+    if(!choices.length)return '<p class="tiny muted">Matériel : aucun équipement compatible configuré. Disponible dans Programme → Paramètres → Mon matériel.</p>';
+    return '<div class="sheet-params"><h3>Matériel associé</h3><p class="tiny muted">Sélectionnez les équipements utilisés pour ce mouvement.</p>'+
+      choices.map(item=>'<label class="field"><span><input type="checkbox" data-equipment-id="'+E(item.id)+'" '+
+        (assigned.some(x=>x.id===item.id)?"checked ":"")+(locked?"disabled":"")+'> '+E(item.name)+'</span></label>').join("")+'</div>';
+  }
   function sheetExercise(id, code) {
     const live = s.draft?.code === code ? s.draft.exercises.find((e) => e.id === id) : null;
     const exercise = live || (code === "LIBRE" ? engine.freeDraft(id) : engine.createDraft(code))
@@ -1760,8 +1800,9 @@ window.runFitness = async function ({
               `<option value="${key}" ${key === e.loadBasis ? "selected" : ""}>${E(title)}</option>`).join("")}</select></label>
           ${FitnessUsage.bar(e) && !locked ? select("sheetMode", barModes, e.loadMode || s.barModes?.[e.id] || "total", "Mode de charge barre") : ""}
           ${field("Conditions / matériel", "sheetConditions", e.conditions, "text", locked ? "disabled" : "")}
-          ${e.loadBasis === "bodyweight" ? "" : field(FitnessUsage.bar(e) ? "Incrément (kg dans le mode choisi)" : "Incrément matériel (kg)", "sheetStep", increment, "number")}
+          ${e.loadBasis === "bodyweight" ? "" : field(FitnessUsage.bar(e) ? "Augmentation de charge (kg dans le mode choisi)" : "Augmentation de charge (kg)", "sheetStep", increment, "number")}
         </div>
+        ${e.loadBasis === "bodyweight" ? "" : equipmentLinks(e, locked)}
         ${locked ? '<p class="tiny muted">Paramètres verrouillés après la première série enregistrée.</p>' :
           `<button class="btn gold block" style="margin-top:10px" data-do="saveSheet" data-exercise-id="${E(id)}" data-session-code="${E(code)}">Enregistrer</button>`}
       </div></div>`, "sheet-overlay fitness-overlay");
@@ -1808,6 +1849,38 @@ window.runFitness = async function ({
       case "sheet":
         openExerciseSheet(raw.slice(6), trigger);
         return;
+      case "equipment":
+        equipmentDialog();
+        return;
+      case "equipmentNew":
+        equipmentDialog(null,i);
+        return;
+      case "equipmentEdit":
+        equipmentDialog(i);
+        return;
+      case "equipmentDelete": {
+        const item=equipmentLibrary().items.find(x=>x.id===i);
+        if(!item||!confirm("Supprimer "+item.name+" et ses associations ? Les performances seront conservées.")) return;
+        s.equipment=FitnessEquipment.remove(equipmentLibrary(),i);
+        await save();
+        if(!error)equipmentDialog();
+        return;
+      }
+      case "equipmentSave": {
+        const lib=equipmentLibrary(), isFixed=FitnessEquipment.fixed.includes(i);
+        const item={id:j||("eq-"+crypto.randomUUID()),name:value("equipmentName"),type:i};
+        if(isFixed)item.loads=FitnessEquipment.parseLoads(value("equipmentLoads"));
+        else {
+          item.barWeight=number("equipmentTare");
+          item.discs=FitnessEquipment.parseDiscs(value("equipmentDiscs"));
+          item.preferredMode=value("equipmentMode");
+          if(i==="hybridBar")item.fixedLoads=FitnessEquipment.parseLoads(value("equipmentLoads"));
+        }
+        s.equipment=FitnessEquipment.put(lib,item);
+        await save();
+        if(!error)equipmentDialog();
+        return;
+      }
       case "saveSheet": {
         const { exerciseId: id, sessionCode: code } = trigger.dataset;
         const data = sheetExercise(id, code);
@@ -1820,9 +1893,13 @@ window.runFitness = async function ({
         const mode = value("sheetMode") || s.barModes?.[id] || "total";
         const step = number("sheetStep");
         if (step !== null && (!Number.isFinite(step) || step <= 0))
-          throw Error("Renseignez un incrément positif ou laissez le champ vide.");
+          throw Error("Renseignez une augmentation de charge positive ou laissez le champ vide.");
         const configured = withMode({ ...data.exercise, ...preferences }, mode);
         const profile = FitnessUsage.profile(configured);
+        if (s.equipment && profile===FitnessUsage.profile(data.exercise) && loadBasis!=="bodyweight") {
+          const checked=Array.from(dialog.querySelectorAll("[data-equipment-id]:checked"),el=>el.dataset.equipmentId);
+          s.equipment=FitnessEquipment.assign(s.equipment,profile,checked);
+        }
         const steps = (s.loadSteps ??= {});
         if (step === null) delete steps[profile];
         else if (loadBasis !== "bodyweight") steps[profile] = step;
