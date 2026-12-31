@@ -25,6 +25,7 @@ for (const name of [
   "fitness-muscle-view",
   "fitness-recommendations",
   "fitness-cross",
+  "fitness-strategy",
   "storage",
   "references-2027",
 ])
