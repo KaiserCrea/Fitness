@@ -28,6 +28,7 @@ const FitnessCross=(()=>{
         const first=mean(a.map(r=>r.data.kg)),last=mean(b.map(r=>r.data.kg));
         weight.first=round(first);weight.last=round(last);weight.delta=round(last-first);
         weight.firstCount=a.length;weight.lastCount=b.length;
+        weight.firstWindow={start,end:shift(start,7)};weight.lastWindow={start:shift(end,-7),end};
       }
     }
     function measure(rows){
@@ -74,16 +75,22 @@ const FitnessCross=(()=>{
       else sport.mixed++;
     }
     const comparable=sport.up+sport.stable+sport.down+sport.mixed;
+    const energyRow=available("energy").filter(r=>finitePositive(r.data.maintenance_kcal)).at(-1);
+    const energy=energyRow?{date:energyRow.date,maintenance:energyRow.data.maintenance_kcal,source:energyRow.data.source||null}:null;
     const latest=all.filter(r=>["weight","waist","measure","nutrition","phase"].includes(r.type)).at(-1)?.date||null;
     const messages=[];
     if(!scoped.length)messages.push("Aucune donnée Sculptex exploitable dans la période sélectionnée. Fitness reste utilisable seul.");
     if(weight.delta===null)messages.push("Évolution du poids : deux fenêtres de sept jours non chevauchantes, chacune avec trois pesées au minimum, sont nécessaires.");
     if(!comparable)messages.push("Au moins deux séances distinctes dans un même protocole sont nécessaires pour comparer les performances.");
     if(phaseChanged)messages.push("Une phase Sculptex débute dans cette période ; interpréter les évolutions dans leur contexte.");
-    if(weight.delta!==null&&waist?.delta!==null&&waist&&comparable){
-      messages.push("Les évolutions corporelles et sportives sont observées sur la même période. Elles ne démontrent ni un gain de muscle, ni une perte de graisse, ni un lien causal.");
+    if(weight.delta!==null&&comparable){
+      const direction=weight.delta>0?"en hausse":weight.delta<0?"en baisse":"sans variation arrondie";
+      messages.push("Poids moyen "+direction+" ; "+sport.up+" protocole(s) en progression et "+sport.down+" en retrait sur "+comparable+" comparables. Examiner ces évolutions dans le contexte de la phase et de la récupération.");
     }
-    return {start,end,active,weight,waist,measures,phase,phaseChanged,nutrition,sport,comparable,latest,records:scoped.length,messages};
+    if(weight.delta!==null||waist?.delta!=null||measures.some(m=>m.delta!==null)){
+      messages.push("Ces évolutions ne démontrent ni un gain de muscle, ni une perte de graisse, ni un lien causal avec les performances. Aucun changement de programme ou de nutrition n’est appliqué.");
+    }
+    return {start,end,active,weight,waist,measures,phase,phaseChanged,nutrition,energy,sport,comparable,latest,records:scoped.length,messages};
   }
   return {build};
 })();
