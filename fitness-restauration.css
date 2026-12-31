@@ -530,3 +530,26 @@ body .bottom-nav button.on:focus-visible{outline:2px solid #ffe1a6;outline-offse
 .recommendation-item{border-top:1px solid #443623;margin-top:8px;padding:7px 0}
 .recommendation-item summary{color:#e5c688;cursor:pointer;line-height:1.4}
 .recommendation-item p{margin:8px 0;line-height:1.45;overflow-wrap:anywhere}
+
+/* V88 — compact muscle detail and settings, retaining original theme. */
+.muscle-detail h3{font-size:clamp(16px,4.7vw,21px);margin:0 0 8px;line-height:1.3}
+.muscle-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.muscle-count{min-width:0;display:grid;gap:4px;padding:8px;border:1px solid #55462d;border-radius:9px;background:#1a1814}
+.muscle-count span{font-size:12px;color:#c6baaa}
+.muscle-count b{font-size:clamp(17px,5vw,23px);color:#e5c688;font-variant-numeric:tabular-nums}
+.muscle-count-track{height:3px;border-radius:3px;background:#3c3325;overflow:hidden}
+.muscle-count-track i{height:100%;display:block;background:linear-gradient(90deg,#9c773b,#efd18c)}
+.muscle-detail .muscle-frequency{margin:7px 0 9px;line-height:1.4}
+.muscle-detail h4,.muscle-all-zones h4{font-size:14px;color:#e5c688;margin:8px 0 3px}
+.muscle-detail .muscle-exercise{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;padding:7px 2px;line-height:1.35}
+.muscle-detail .muscle-exercise span{min-width:0;overflow-wrap:anywhere}
+.muscle-detail .muscle-exercise b{flex:none;color:#e5c688;font-variant-numeric:tabular-nums}
+.settings-compact{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.settings-compact h3{font-size:17px;margin:0}
+.settings-backup summary{font-size:17px;font-weight:600;cursor:pointer;color:inherit}
+.settings-backup .settings-backup-actions{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px}
+.settings-voice{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;width:100%;background:transparent;color:inherit;border:0;font:inherit;cursor:pointer;padding:0}
+.settings-voice .voice-switch{flex:none;width:38px;height:22px;border-radius:12px;background:#38342c;border:1px solid #75613f;padding:2px;box-sizing:border-box;display:flex;align-items:center}
+.settings-voice .voice-switch i{width:16px;height:16px;border-radius:50%;background:#c9c0ad}
+.settings-voice[aria-checked=true] .voice-switch{background:#d9b35f;justify-content:flex-end}
+.settings-voice[aria-checked=true] .voice-switch i{background:#221b0e}
