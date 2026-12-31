@@ -23,7 +23,7 @@ const FitnessRecommendations=(()=>{
     const concerning=["regression","prolonged","stagnation","vigilance"].includes(state)||["en_retrait","charge_hors_cible"].includes(analysis?.badge);
     const recoveryNames={fatigue:"fatigue signalée",courbatures:"courbatures signalées",disponibilite:"disponibilité faible",sommeil:"durée de sommeil courte"};
     const dietNames={proteines:"protéines sous l’objectif enregistré",energie:"énergie sous l’objectif enregistré"};
-    if(recovery.length&&(concerning||p?.state==="available"||analysis.advice==="attendre_recuperation"))
+    if(recovery.length&&(concerning||p?.state==="available"||analysis?.advice==="attendre_recuperation"))
       out.push(note("recovery","Examiner la récupération",recovery.map(x=>recoveryNames[x]||x).join(" · ")+".","Confirmer ta disponibilité avant toute augmentation. Ces signaux ne prouvent pas la cause du ralentissement.","review"));
     if(dietary.length&&concerning)
       out.push(note("nutrition","Examiner les apports",dietary.map(x=>dietNames[x]||x).join(" · ")+" sur les jours renseignés.","Vérifier le suivi Sculptex et les objectifs enregistrés, sans déduire un besoin de changement automatique.","review"));
@@ -61,7 +61,7 @@ const FitnessRecommendations=(()=>{
     }
     const latest=new Map();
     for(const entry of entries){
-      if(!entry.row||!elapsed||entry.row.date<elapsed.start||entry.row.date>=elapsed.end)continue;
+      if(!entry.row||!range||!Fit.date(entry.row.date)||entry.row.date<range.start||entry.row.date>=range.end||entry.row.date>today)continue;
       const key=FitnessUsage.protocol(entry.row),old=latest.get(key);
       if(!old||entry.row.finishedAt>old.row.finishedAt)latest.set(key,entry);
     }
