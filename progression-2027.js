@@ -18,7 +18,7 @@
       o.sets.length > 0 &&
       o.sets.every(
         (s) =>
-          Number.isInteger(s.reps) &&
+          !s.skipped && Number.isInteger(s.reps) &&
           s.reps > 0 &&
           Number.isFinite(s.load) &&
           (o.loadBasis === "bodyweight" ? s.load === 0 : s.load > 0),
@@ -121,7 +121,64 @@
     if (low("kcal", "target_kcal")) signals.push("energie");
     return { days: days.length, signals };
   }
-  function analyze(current, history = [], checks = [], nutrition = []) {
+  const isGain=tag=>tag==="progression_reps"||tag==="progression_charge";
+  const median=values=>{
+    const sorted=values.slice().sort((a,b)=>a-b),mid=Math.floor(sorted.length/2);
+    return sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;
+  };
+  const validThreshold=n=>Number.isInteger(n)&&n>=4&&n<=16;
+  function validPaceSettings(value){
+    return !!value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).length<=1000&&
+      Object.entries(value).every(([id,n])=>/^[a-zA-Z0-9_-]{1,120}$/.test(id)&&validThreshold(n));
+  }
+  // Merge actual recorded sleep into dated recovery checks, without changing either source.
+  function contextChecks(checks=[],sleep={}){
+    const map=new Map(checks.map(c=>[c.date,{...c,recovery:{...c.recovery}}]));
+    for(const [date,night] of Object.entries(sleep||{})){
+      if(!Fit.date(date)||!Number.isFinite(night?.minutes)||night.minutes<0||night.minutes>1440)continue;
+      const base=map.get(date)||{date,recovery:{}};
+      map.set(date,{...base,recovery:{...base.recovery,sleep_h:night.minutes/60}});
+    }
+    return [...map.values()];
+  }
+  // Track new best performances, not rebounds from a single bad session.
+  // Learn from completed intervals between gains only; a mixed change does
+  // not establish a comparable improvement or a reliable interval.
+  function pace(sequence,manual){
+    let best=null, since=0, below=0, gains=0, usable=true, previousGain=false;
+    const intervals=[];
+    for(const row of sequence){
+      if(!best){best=row;continue;}
+      const tag=compare(row,best);
+      if(isGain(tag)){
+        if(previousGain&&usable)intervals.push(since+1);
+        previousGain=true;usable=true;since=0;below=0;best=row;gains++;
+      }else if(tag==="mixte"||tag==="incomparable"){
+        since=0;below=0;usable=false;
+      }else{
+        since++;
+        below=tag==="en_retrait"?below+1:0;
+      }
+    }
+    const recent=intervals.slice(-8);
+    const usual=recent.length>=3?median(recent):null;
+    const learned=usual!==null;
+    const stagnation=validThreshold(manual)?manual:learned?Math.min(16,Math.max(4,Math.ceil(usual)+2)):4;
+    const vigilance=validThreshold(manual)?Math.max(3,stagnation-1):learned?Math.min(stagnation-1,Math.max(3,Math.ceil(usual)+1)):3;
+    const prolonged=Math.max(6,stagnation+2);
+    let state=sequence.length<2?"reference":below>=3?"regression":
+      since>=prolonged?"prolonged":since>=stagnation?"stagnation":
+      since>=vigilance?"vigilance":since>0?"normal":usable?"progression":"uncertain";
+    const current=sequence.at(-1);
+    const ceiling=current&&current.sets.every(s=>s.reps>=Number(current.target.split(/[–-]/).at(-1)));
+    const block=current?.attempt?.next;
+    // A verified ceiling with a pending load is a material issue, not a physiological plateau.
+    if(ceiling&&(current.loadBasis==="bodyweight"||current.attempt?.status==="atteint"&&block?.awaitingLoad===true))
+      state="ceiling";
+    return {state,withoutGain:since,belowBest:below,usual,intervals:recent.length,gains,
+      vigilance,stagnation,prolonged,source:validThreshold(manual)?"manual":learned?"learned":"default"};
+  }
+  function analyze(current, history = [], checks = [], nutrition = [], options = {}) {
     if (!valid(current))
       return {
         badge: "donnees_insuffisantes",
@@ -153,6 +210,14 @@
             ? "progression_reguliere"
             : "variable";
     }
+    const rhythm=pace([...unique,current],options.threshold);
+    if(rhythm.state==="regression")trend="regression_persistante";
+    else if(rhythm.state==="prolonged")trend="stagnation_prolongee";
+    else if(rhythm.state==="stagnation")trend="stagnation";
+    else if(rhythm.state==="vigilance")trend="vigilance";
+    else if(rhythm.state==="ceiling")trend="plafond_atteint";
+    else if(rhythm.state==="normal"&&["stagnation","regression_persistante"].includes(trend))trend="ralentissement_normal";
+    else if(rhythm.state==="uncertain")trend="variable";
     const max = Number(String(current.target).split(/[–-]/).at(-1));
     let advice = "maintenir";
     if (trend === "regression_persistante") advice = "analyser_recuperation";
@@ -167,11 +232,13 @@
       )
     )
       advice = "envisager_augmentation";
-    else if (trend === "stagnation") advice = "analyser_stagnation";
+    else if (["stagnation","stagnation_prolongee"].includes(trend)) advice = "analyser_stagnation";
+    else if (trend === "vigilance") advice = "surveiller_rythme";
+    if(rhythm.state==="ceiling")advice="verifier_palier";
     const recovery = recoveryContext(checks, current.date);
     if (recovery?.signals.length) {
       if (
-        trend === "regression_persistante" ||
+        ["regression_persistante","stagnation","stagnation_prolongee","vigilance"].includes(trend) ||
         badge === "en_retrait" ||
         badge === "charge_hors_cible"
       )
@@ -184,8 +251,7 @@
       dietary?.signals.length &&
       (badge === "en_retrait" ||
         badge === "charge_hors_cible" ||
-        trend === "stagnation" ||
-        trend === "regression_persistante")
+        ["stagnation","stagnation_prolongee","vigilance","regression_persistante"].includes(trend))
     ) {
       if (advice !== "recuperation_a_examiner") advice = "nutrition_a_examiner";
     }
@@ -194,9 +260,10 @@
       trend,
       advice,
       comparisons: changes.length,
+      rhythm,
       recovery,
       dietary,
     };
   }
-  root.FITNESS_PROGRESSION_2027 = Object.freeze({ compare, comparable, analyze });
+  root.FITNESS_PROGRESSION_2027 = Object.freeze({ compare, comparable, analyze, contextChecks, validPaceSettings, validThreshold });
 })(window);
