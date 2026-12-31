@@ -1650,3 +1650,44 @@ test("V87 : les machines distinctes et les données héritées ne créent pas un
   assert.equal(seed.indicative,true);assert.equal(seed.objective.load,20);
   assert.equal(U.seed(known,[other],null,ctx).objective.load,null);
 });
+
+test("V87 : fiche dynamique sans modèle individuel, sans photo ni historique",()=>{
+  const e={id:"ex-nouveau-test",name:"Nouveau mouvement",loadBasis:"machine",muscle:"Dos",conditions:"",target:"12–15",restSeconds:90,perSide:false,sets:Array.from({length:4},()=>({load:null,reps:null}))};
+  const proposal=FitnessUsage.seed(e,[],null,{adaptive:true,resolve:()=>({state:"configure"})});
+  const m=FitnessMovement.build(e,[],proposal);
+  assert.equal(m.sameProtocol,0);
+  assert.equal(m.history.length,0);
+  assert.equal(m.record,null);
+  assert.equal(m.proposal.objective.reps,12);
+  assert.match(m.advice,/première séance/);
+  assert.equal(m.points.length,0);
+});
+test("V87 : une fiche se met à jour et conserve les protocoles séparés",()=>{
+  const e={id:"ex-nouveau-test",name:"Nouveau mouvement",loadBasis:"machine",muscle:"Dos",conditions:"",target:"12–15",restSeconds:90,perSide:false,equipmentId:"machineA",sets:Array.from({length:4},()=>({load:null,reps:null}))};
+  const make=(i,load,reps,overrides={})=>({...e,programId:"2027",exerciseId:e.id,sessionId:"s"+i,finishedAt:i,date:"2027-01-0"+i,code:"LIBRE",sets:reps.map(reps=>({load,reps})),...overrides});
+  const first=make(1,20,[12,12,12,12]);
+  const second=make(2,20,[13,13,13,13]);
+  const alternate=make(3,30,[15,15,15,15],{equipmentId:"machineB"});
+  const replacement=make(4,99,[15,15,15,15],{id:"ex-remplacement",exerciseId:"ex-remplacement"});
+  const partial=make(5,20,[14,13,13,null]);
+  const rows=[first,second,alternate,replacement,partial];
+  const snapshot=structuredClone(rows);
+  const ctx={adaptive:true,resolve:()=>({state:"configure"})};
+  const m=FitnessMovement.build(e,rows,FitnessUsage.seed(e,rows,null,ctx));
+  assert.equal(m.history.length,4);assert.equal(m.sameProtocol,2);assert.equal(m.otherProtocol,1);
+  assert.equal(m.totalSets,15);assert.equal(m.record,second);assert.equal(m.last,second);
+  assert.equal(m.latest,partial);assert.equal(m.repsRecord,second);
+  assert.equal(m.points.length,2);assert.match(m.advice,/partielle/);
+  assert.deepEqual(rows,snapshot);
+  const changed=FitnessMovement.build({...e,restSeconds:60},rows,null);
+  assert.equal(changed.sameProtocol,0);assert.equal(changed.history.length,4);
+  const other=FitnessMovement.build({...e,id:"ex-remplacement"},rows,null);
+  assert.equal(other.history.length,1);assert.equal(other.record,replacement);
+});
+test("V87 : le modèle unique fonctionne sur tout le catalogue",()=>{
+  for(const id of Object.keys(E.catalog)){
+    const row=E.freeDraft(id).exercises[0];
+    const m=FitnessMovement.build(row,[],FitnessUsage.seed(row,[]));
+    assert.equal(m.history.length,0);assert.equal(m.proposal.objective.reps,FitnessUsage.minimum(row));
+  }
+});
