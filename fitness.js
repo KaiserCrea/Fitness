@@ -2276,6 +2276,24 @@ window.runFitness = async function ({
         applyOverlay($('dialog[data-overlay="period"]'));
         return;
       }
+      case "longTermGoal": {
+        const g=FitnessStrategy.goal(s);
+        openOverlay("longTermGoal",'<div class="modal"><h3>Objectifs à long terme</h3>'+
+          '<p>Repères personnels modifiables, non prédictifs. Sculptex reste responsable du suivi corporel.</p>'+
+          field("Année cible","goalYear",g.year)+field("Poids cible (kg)","goalWeight",g.weight??"")+
+          field("Masse grasse cible (%)","goalFat",g.bodyFat??"")+
+          '<p class="tiny muted">Laissez une cible corporelle vide pour ne pas la suivre. Le pourcentage de masse grasse n’est pas transmis par Sync V1 ; aucun écart ne sera calculé.</p>'+
+          '<div class="modal-actions">'+btn("longTermGoalSave","Enregistrer",true)+' '+btn("close","Annuler")+'</div></div>');
+        return;
+      }
+      case "longTermGoalSave": {
+        const dialog=$('dialog[data-overlay="longTermGoal"]');
+        if(!dialog)return;
+        const next={year:number("goalYear"),weight:number("goalWeight"),bodyFat:number("goalFat")};
+        if(!FitnessStrategy.validGoal(next))throw Error("Objectifs invalides : vérifiez les valeurs et l’année.");
+        s.longTermGoal=next;await save();if(!error)applyOverlay(dialog);
+        return;
+      }
       case "priorityMuscles": {
         const chosen=FitnessRecommendations.priorityZones(s);
         openOverlay("priorities",'<div class="modal"><h3>Priorités musculaires</h3><p>Choisissez les zones à suivre en priorité, sans modifier votre programme.</p>'+
