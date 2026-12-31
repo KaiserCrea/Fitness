@@ -203,7 +203,16 @@ window.runFitness = async function ({
   };
   const barModes = { total: "Charge totale", plates: "Disques par côté (hors barre)" };
   const incrementFor = (e) => s.loadSteps?.[FitnessUsage.profile(e)];
-  const attemptFor = (e) => FitnessUsage.currentAttempt(e, incrementFor(e));
+  const equipmentContext = {adaptive:true,resolve:(load,row)=>
+    FitnessEquipment.nextFor(s.equipment||FitnessEquipment.empty(),row,load,incrementFor(row))};
+  const equipmentSelection=e=>FitnessEquipment.selection(s.equipment||FitnessEquipment.empty(),e);
+  function equipmentRow(e){
+    if(e.equipmentId||e.sets.some(set=>set.reps!==null))return e;
+    const item=equipmentSelection(e).item;
+    return item?{...e,equipmentId:item.id,equipmentName:item.name}:e;
+  }
+  // Recorded achievements remain anchored to the stored attempt.
+  const attemptFor = (e) => FitnessUsage.currentAttempt(e, e.attempt?.rule===3?undefined:incrementFor(e));
   const withMode = (e, mode) => {
     const row = { ...e };
     if (mode === "plates") row.loadMode = "plates";
@@ -473,15 +482,22 @@ window.runFitness = async function ({
     referenceLabel: (e) => attemptWords[attemptFor(e)?.reference] || "",
     today,
   });
-  const proposals = (e, code, rows = observations()) => FitnessUsage.seed(e, rows, FitnessUsage.plates(e) ? null : FitnessReferences.historical(
+  const proposals = (e, code, rows = observations()) => FitnessUsage.seed(equipmentRow(e), rows, FitnessUsage.plates(e) ? null : FitnessReferences.historical(
     s.archive, e, code === "LIBRE" ? engine.catalog[e.id] : engine.occurrence(code, e.id),
-  ), incrementFor(e));
+  ), equipmentContext);
   const loadLabel = (load, e) => e.loadBasis === "bodyweight" ? "Poids du corps" :
     load === null ? "À calibrer" : FitnessUsage.plates(e) ?
       `2 × ${load.toLocaleString("fr-FR")} kg (${(2 * load).toLocaleString("fr-FR")} kg de disques hors barre)` : load + " " + bases[e.loadBasis];
   const repTarget = (e, reps) => `${e.sets.length} × ${reps}${e.perSide ? " / côté" : ""}`;
-  const goalLoadLabel = (e, goal, awaitingLoad) =>
-    loadLabel(goal.load, e) + (awaitingLoad ? " · Palier à configurer" : "");
+  const equipmentNote=p=>!p?"":p.state==="limit"?"Limite du matériel atteint":
+    p.state==="select"?"Choisir le matériel":p.state==="configure"?"Palier à configurer":
+    p.kind==="plates"&&Number.isFinite(p.total)&&Number.isFinite(p.perSide)?
+      [p.confirmEquipment?"Barre à disques":"Disques",p.total.toLocaleString("fr-FR")+" kg au total",
+        "2 × "+p.perSide.toLocaleString("fr-FR")+" kg hors barre",
+        p.discsPerSide?.length?p.discsPerSide.map(d=>d.quantityPerSide+" × "+d.weight.toLocaleString("fr-FR")+" kg").join(" + ")+" par côté":""].filter(Boolean).join(" · "):
+    p.equipmentName||"";
+  const goalLoadLabel = (e, goal, awaitingLoad, proposal) =>
+    loadLabel(goal.load, e) + (awaitingLoad ? " · "+(equipmentNote(proposal)||"Palier à configurer") : "");
   function exerciseReference(e, code) {
     const row = FitnessUsage.bar(e) && !s.draft && s.barModes?.[e.id] === "plates" ? withMode(e, "plates") : e;
     const model = proposals(row, code);
@@ -489,18 +505,19 @@ window.runFitness = async function ({
       (model.indicative && model.proposal.load !== null ? " · repère indicatif" : "");
   }
   function exercise(e, i, code) {
-    const row = FitnessUsage.bar(e) ? withMode(e, s.barModes?.[e.id]) : e;
-    const { objective, indicative, awaitingLoad } = proposals(row, code);
+    const configured={...e,...s.settings[code+":"+e.id]};
+    const row = FitnessUsage.bar(configured) ? withMode(configured, s.barModes?.[e.id]) : configured;
+    const { objective, indicative, awaitingLoad, equipmentProposal } = proposals(row, code);
     return `<div class="session-row">
       ${thumb(e.id, true, code)}<div class="session-copy">
       <div class="ex-name"><span class="inline-no">${i + 1}.</span> ${E(e.name)}</div>
       <div class="ex-sub">${E(FitnessInsights.groupOf(e))}${e.note ? " · " + E(e.note) : ""}</div>
       <div class="program-prescription" data-program-goal>${E(repTarget(row, objective.reps))} · ${row.restSeconds} s</div>
-      <div class="ex-sub">${E(goalLoadLabel(row, objective, awaitingLoad))}${indicative && objective.load !== null ? " · repère indicatif" : ""}</div></div>
+      <div class="ex-sub">${E(goalLoadLabel(row, objective, awaitingLoad,equipmentProposal))}${indicative && objective.load !== null ? " · repère indicatif" : ""}</div></div>
       <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche technique">${icon("chevron")}</button></div>`;
   }
   const attemptWords = {
-    atteint: "Objectif atteint", non_atteint: "Objectif non atteint", initiale: "Référence initiale",
+    atteint: "Objectif atteint", intermediaire: "Objectif intermédiaire atteint", non_atteint: "Objectif non atteint", initiale: "Référence initiale",
     recalibrage: "Recalibrage", partiel: "Partiel",
   };
   function exerciseStatus(e) {
@@ -510,8 +527,8 @@ window.runFitness = async function ({
   function nextObjective(e) {
     const attempt = attemptFor(e);
     if (!attempt) return "";
-    const { objective, awaitingLoad } = attempt.next;
-    return `${repTarget(e, objective.reps)} · ${goalLoadLabel(e, objective, awaitingLoad)}`;
+    const { objective, awaitingLoad,equipmentProposal } = attempt.next;
+    return `${repTarget(e, objective.reps)} · ${goalLoadLabel(e, objective, awaitingLoad,equipmentProposal)}${!awaitingLoad&&equipmentNote(equipmentProposal)?" · "+equipmentNote(equipmentProposal):""}`;
   }
   const repList = (reps) => reps.some((rep) => rep !== null && rep !== undefined && rep !== "")
     ? reps.map((rep) => rep === "" ? "—" : rep ?? "—").join(" / ") : "";
@@ -521,17 +538,17 @@ window.runFitness = async function ({
     const performed = repList(e.sets.map((set) => set.reps));
     const pending = status ? null : workoutValues(e, code);
     const proposedLoad = pending ? parseWorkoutLoad(String(pending.load), pending.edited) : null;
-    const resolved = ["Réussi", "Objectif atteint"].includes(status) ? "Réussi" :
+    const resolved = ["Réussi", "Objectif atteint","Objectif intermédiaire atteint"].includes(status) ? "Réussi" :
       ["Échoué", "Objectif non atteint"].includes(status) ? "Échoué" : "";
     return `<article class="exercise-card ${current === i ? "current" : ""}" data-workout-card="${i}">
       ${thumb(e.id, true, code)}
       <div class="ex-info"><div class="ex-name"><span class="inline-no">${i + 1}.</span> ${E(e.name)}</div>
         <div class="ex-sub">${E(FitnessInsights.groupOf(e))}</div>
         ${performed ? `<div class="ex-ref" data-workout-actual>Réalisé · ${E(series(e))}</div>` : ""}
-        ${pending ? `<div class="ex-ref" data-card-goal>${E(repTarget(pending.edited, pending.target.reps))} · ${e.restSeconds} s<br>${E(goalLoadLabel(pending.edited, pending.target, pending.model.awaitingLoad))}</div>
+        ${pending ? `<div class="ex-ref" data-card-goal>${E(repTarget(pending.edited, pending.target.reps))} · ${e.restSeconds} s<br>${E(goalLoadLabel(pending.edited, pending.target, pending.model.awaitingLoad,pending.model.equipmentProposal))}</div>
           ${repList(pending.reps)
             ? `<div class="ex-ref" data-card-proposal>Prérempli · ${E(repList(pending.reps))}${proposedLoad !== null && proposedLoad !== pending.target.load ? ` · ${E(loadLabel(proposedLoad, pending.edited))}` : ""}</div>` : ""}` : ""}
-        ${attempt ? `<div class="ex-ref" data-next-objective>Prochain objectif · ${E(repTarget(e, attempt.next.objective.reps))} · ${e.restSeconds} s<br>${E(goalLoadLabel(e, attempt.next.objective, attempt.next.awaitingLoad))}</div>` : ""}
+        ${attempt ? `<div class="ex-ref" data-next-objective>Prochain objectif · ${E(repTarget(e, attempt.next.objective.reps))} · ${e.restSeconds} s<br>${E(goalLoadLabel(e, attempt.next.objective, attempt.next.awaitingLoad,attempt.next.equipmentProposal))}${!attempt.next.awaitingLoad&&equipmentNote(attempt.next.equipmentProposal)?`<br><small>${E(equipmentNote(attempt.next.equipmentProposal))}</small>`:""}</div>` : ""}
         ${attempt?.reference && attempt.status === "atteint" ? `<div class="tiny muted">${attemptWords[attempt.reference]}</div>` : ""}
       </div>
       <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche technique">${icon("chevron")}</button>
@@ -562,8 +579,18 @@ window.runFitness = async function ({
     const currentMode = e.loadMode || "total", inputMode = e.inputLoadMode || currentMode;
     const edited = withMode(e, inputMode);
     const modeChanged = inputMode !== currentMode;
-    const model = proposals(edited, code);
+    let model = proposals(edited, code);
     const saved = e.sets.some((set) => set.reps !== null);
+    // When the user explicitly changes to per-side entry, transfer only a
+    // calibrated, matching plate proposal; never reinterpret an old number.
+    if(!saved&&modeChanged&&inputMode==="plates"&&!model.source){
+      const prior=proposals(withMode(e,currentMode),code),p=prior.equipmentProposal;
+      if(p?.kind==="plates"&&p.equipmentId&&p.perSide>0&&p.total===prior.objective.load&&
+          p.equipmentId===equipmentSelection(edited).item?.id&&!prior.awaitingLoad){
+        model={...model,objective:{load:p.perSide,reps:prior.objective.reps},
+          proposal:{load:p.perSide,reps:prior.proposal.reps},equipmentProposal:{...p,mode:"plates",load:p.perSide},indicative:true};
+      }
+    }
     const { common, mixed, hasValues } = editorLoad(edited);
     const previousGoal = e.attempt?.objective || e.goal;
     const target = !modeChanged && FitnessUsage.validGoal(previousGoal, edited) ? previousGoal : model.objective;
@@ -594,14 +621,15 @@ window.runFitness = async function ({
         ${showLast && showProposal ? "<br>" : ""}
         ${showProposal ? `<span data-proposed-load>Charge proposée · ${E(loadLabel(model.proposal.load, edited))}</span>` : ""}
         ${model.indicative ? '<br>Charge proposée d’après un repère indicatif.' : ""}</p></details>` : ""}
-      ${model.awaitingLoad ? '<p class="tiny muted">Prochain palier à déterminer.</p>' : ""}
+      ${equipmentSelection(edited).item?'<p class="tiny muted">Matériel · '+E(equipmentSelection(edited).item.name)+'</p>':equipmentSelection(edited).ambiguous?'<p class="tiny muted">Plusieurs matériels : choisissez le matériel prioritaire dans la fiche du mouvement.</p>':""}
+      ${model.equipmentProposal?'<p class="tiny muted">'+E(equipmentNote(model.equipmentProposal))+'</p>':model.awaitingLoad?'<p class="tiny muted">Prochain palier à déterminer.</p>':""}
       ${load}
       <div class="phase2-series" style="--series-columns:${Math.min(4, e.sets.length)}">${e.sets.map((set, j) =>
         `<div class="field"><label for="workout-reps-${j}">Série ${j + 1}</label>
           <input id="workout-reps-${j}" data-set-reps="${j}" data-field="rep:${i}:${j}" inputmode="numeric" type="number" min="0" max="999" value="${E(reps[j])}"></div>`,
       ).join("")}</div>
       <p class="tiny muted">Un champ vide indique une série non renseignée.</p>
-      <div class="field phase6-next-step" data-next-step hidden><label>Prochain palier : incrément matériel (kg)<input data-field="nextLoadStep:${i}" type="number" inputmode="decimal" min="0.001" step="any"></label><p class="tiny muted">Indiquez l’augmentation disponible pour cette unité de charge, ou laissez vide pour la définir plus tard. Enregistrez à nouveau pour confirmer.</p></div>
+      <div class="field phase6-next-step" data-next-step hidden><label>Prochain palier : augmentation de charge (kg)<input data-field="nextLoadStep:${i}" type="number" inputmode="decimal" min="0.001" step="any"></label><p class="tiny muted">Indiquez l’augmentation disponible pour cette unité de charge, ou laissez vide pour la définir plus tard. Enregistrez à nouveau pour confirmer.</p></div>
       <div class="modal-actions">${btn("closeExercise", "Annuler")}${btn("recordExercise:" + i, "Enregistrer", true)}</div>
       </div></dialog>`;
   }
@@ -628,13 +656,14 @@ window.runFitness = async function ({
     if (!entries.some(Boolean)) throw Error("Renseignez au moins une série ou choisissez Non réalisé.");
     const ceiling = Number(edited.target.split(/[–-]/)[1]);
     const mastered = requiresLoad && entries.every(x=>x && x.reps>=ceiling && x.load===entries[0]?.load);
-    if(mastered && !(incrementFor(edited)>0)){
+    const stepProposal=mastered?equipmentContext.resolve(entries[0].load,equipmentRow(edited)):null;
+    if(mastered && stepProposal?.state==="configure" && !equipmentSelection(edited).item && !(incrementFor(edited)>0)){
       const prompt = $("[data-next-step]");
       if(prompt?.hidden){prompt.hidden=false;prompt.querySelector("input")?.focus();return false;}
       const rawStep=value("nextLoadStep:"+index).trim();
       if(rawStep){
         const step=Number(rawStep.replace(",","."));
-        if(!Number.isFinite(step)||step<=0)throw Error("Indiquez un incrément positif.");
+        if(!Number.isFinite(step)||step<=0)throw Error("Indiquez une augmentation de charge positive.");
         (s.loadSteps??={})[FitnessUsage.profile(edited)]=step;
       }
     }
@@ -651,7 +680,9 @@ window.runFitness = async function ({
     if (mode === "plates") e.loadMode = "plates";
     else delete e.loadMode;
     if (FitnessUsage.bar(e)) (s.barModes ??= {})[e.id] = mode;
-    e.attempt = FitnessUsage.assess(e, objective, incrementFor(e));
+    const selected=equipmentSelection(edited).item;
+    if(selected){e.equipmentId=selected.id;e.equipmentName=selected.name;}
+    e.attempt = FitnessUsage.assess(e, objective, equipmentContext);
     if (!previous) FitnessUsage.startTransition(h, index, now);
     return true;
   }
@@ -1815,12 +1846,13 @@ window.runFitness = async function ({
     else {const dialog=openOverlay("equipment",markup);dialog.addEventListener("close",cancelEquipmentScan,{once:true});}
   }
   function equipmentLinks(e, locked) {
-    const lib=equipmentLibrary(), assigned=FitnessEquipment.assigned(lib,FitnessUsage.profile(e));
+    const lib=equipmentLibrary(), selection=FitnessEquipment.selection(lib,e), assigned=selection.choices;
     const choices=lib.items.filter(item=>FitnessEquipment.compatible(item,e));
     if(!choices.length)return '<p class="tiny muted">Matériel : aucun équipement compatible configuré. Disponible dans Programme → Paramètres → Mon matériel.</p>';
     return '<div class="sheet-params"><h3>Matériel associé</h3><p class="tiny muted">Sélectionnez les équipements utilisés pour ce mouvement.</p>'+
       choices.map(item=>'<label class="field"><span><input type="checkbox" data-equipment-id="'+E(item.id)+'" '+
-        (assigned.some(x=>x.id===item.id)?"checked ":"")+(locked?"disabled":"")+'> '+E(item.name)+'</span></label>').join("")+'</div>';
+        (assigned.some(x=>x.id===item.id)?"checked ":"")+(locked?"disabled":"")+'> '+E(item.name)+'</span></label>').join("")+
+      (locked?"":select("equipmentPrimary",Object.fromEntries([["","Automatique si un seul matériel"],...choices.map(x=>[x.id,x.name])]),selection.item?.id||"","Matériel prioritaire"))+'</div>';
   }
   function sheetExercise(id, code) {
     const live = s.draft?.code === code ? s.draft.exercises.find((e) => e.id === id) : null;
@@ -1970,15 +2002,22 @@ window.runFitness = async function ({
           throw Error("Renseignez une augmentation de charge positive ou laissez le champ vide.");
         const configured = withMode({ ...data.exercise, ...preferences }, mode);
         const profile = FitnessUsage.profile(configured);
-        if (s.equipment && profile===FitnessUsage.profile(data.exercise) && loadBasis!=="bodyweight") {
-          const checked=Array.from(dialog.querySelectorAll("[data-equipment-id]:checked"),el=>el.dataset.equipmentId);
-          s.equipment=FitnessEquipment.assign(s.equipment,profile,checked);
+        let selectedEquipment;
+        if (s.equipment && loadBasis!=="bodyweight" && dialog.querySelector("[data-equipment-id]")) {
+          const checked=Array.from(dialog.querySelectorAll("[data-equipment-id]:checked"),el=>el.dataset.equipmentId)
+            .filter(id=>s.equipment.items.some(item=>item.id===id&&FitnessEquipment.compatible(item,configured)));
+          const primary=checked.length===1?checked[0]:value("equipmentPrimary");
+          if(checked.length>1&&!checked.includes(primary))throw Error("Choisissez le matériel prioritaire parmi les équipements cochés.");
+          const linkProfile=FitnessEquipment.linkProfile(configured);
+          const alternate=JSON.stringify([configured.id,configured.loadBasis,configured.conditions||"","plates"]);
+          s.equipment=FitnessEquipment.assign(FitnessEquipment.assign(s.equipment,alternate,[]),linkProfile,checked,checked.includes(primary)?primary:undefined);
+          selectedEquipment=FitnessEquipment.selection(s.equipment,{...configured,equipmentId:undefined}).item;
         }
         const steps = (s.loadSteps ??= {});
         if (step === null) delete steps[profile];
         else if (loadBasis !== "bodyweight") steps[profile] = step;
         if (data.live) {
-          if (data.live.loadBasis !== loadBasis || FitnessUsage.plates(data.live) !== FitnessUsage.plates(configured)) data.live.sets.forEach((set) => {
+          if (data.live.loadBasis !== loadBasis || FitnessUsage.plates(data.live) !== FitnessUsage.plates(configured)||data.live.equipmentId!==selectedEquipment?.id) data.live.sets.forEach((set) => {
             if (set.input) {
               delete set.input.kg;
               if (!Object.keys(set.input).length) delete set.input;
@@ -1986,6 +2025,8 @@ window.runFitness = async function ({
           });
           delete data.live.goal;
           Object.assign(data.live, preferences);
+          delete data.live.equipmentId;delete data.live.equipmentName;
+          if(selectedEquipment){data.live.equipmentId=selectedEquipment.id;data.live.equipmentName=selectedEquipment.name;}
           if (FitnessUsage.plates(configured)) data.live.loadMode = "plates";
           else delete data.live.loadMode;
           delete data.live.inputLoadMode;
@@ -2047,7 +2088,7 @@ window.runFitness = async function ({
         const objective = mode === (previous.loadMode || "total") && previous.attempt ?
           previous.attempt.objective : proposals(corrected, row.code, priorRows).objective;
         delete corrected.result;
-        corrected.attempt = FitnessUsage.assess(corrected, objective, incrementFor(corrected));
+        corrected.attempt = FitnessUsage.assess(corrected, objective, equipmentContext);
         const update = { ...s, logs: s.logs.map((h) => h === row ? { ...h,
           exercises: h.exercises.map((e) => e === previous ? corrected : e) } : h) };
         verifyCycle(update);
