@@ -1,0 +1,83 @@
+"""Isolated UI check: existing movement + a newly registered fixture without media."""
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from threading import Thread
+from playwright.sync_api import sync_playwright, expect
+import json
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "captures-v87-movement"
+OUT.mkdir(exist_ok=True)
+NEW = {"id":"ex-v87-fixture-new","name":"Mouvement inédit de test","sets":4,"minReps":12,
+       "maxReps":15,"restSeconds":90,"perSide":False,"note":"","catalogMatch":False,
+       "initialReference":None,"loadBasis":"machine","muscle":"dos"}
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,directory=str(ROOT),**kwargs)
+    def log_message(self,*args): pass
+
+def click(page, selector):
+    page.locator(selector).first.click()
+
+def run(browser, url, width, fixture):
+    ctx = browser.new_context(viewport={"width":width,"height":844},is_mobile=True,
+                              has_touch=True,service_workers="block")
+    page = ctx.new_page()
+    errors=[]
+    page.on("pageerror",lambda e: errors.append(str(e)))
+    page.on("dialog",lambda d: (errors.append(d.message),d.dismiss()))
+    if fixture:
+        def inject(route):
+            response=route.fetch()
+            route.fulfill(response=response,body=response.text()+
+                "\nwindow.FITNESS_PROGRAM_2027.sessions['G1.1'].push("+json.dumps(NEW)+");")
+        page.route("**/program-2027.js?*",inject)
+    page.goto(url,wait_until="domcontentloaded")
+    expect(page.locator('[data-tab="program"]').first).to_be_visible(timeout=20000)
+    click(page,'[data-tab="program"]')
+    click(page,'[data-do="detail:G1A"]')
+    ident=NEW["id"] if fixture else "ex-developpe-incline-avec-halteres"
+    click(page,'[data-exercise-id="'+ident+'"][data-do^="sheet:"]')
+    dlg=page.locator('dialog[data-overlay="sheet"]')
+    expect(dlg).to_be_visible()
+    expect(dlg.locator('[data-movement-id="'+ident+'"]')).to_be_visible()
+    expect(dlg.get_by_text("Prochain objectif",exact=True)).to_be_visible()
+    expect(dlg.get_by_text("Aucune réalisation comparable enregistrée.")).to_be_visible()
+    assert dlg.locator(".movement-sheet").evaluate("(el)=>el.scrollWidth<=el.clientWidth+2")
+    assert not dlg.locator(".movement-technique").evaluate("(el)=>el.open")
+    dlg.screenshot(path=str(OUT / ("fiche-"+str(width)+(".new" if fixture else "")+".png")))
+    dlg.locator(".movement-settings > summary").click()
+    expect(dlg.locator('[data-field="sheetRest"]')).to_be_visible()
+    dlg.locator('[data-field="sheetRest"]').fill("60")
+    dlg.locator('[data-do="saveSheet"]').click()
+    expect(dlg).to_have_count(0)
+    click(page,'[data-exercise-id="'+ident+'"][data-do^="sheet:"]')
+    expect(dlg.locator(".movement-hero")).to_contain_text("60 s")
+    dlg.locator(".movement-technique > summary").click()
+    if fixture:
+        expect(dlg.get_by_text("Fiche technique non associée.")).to_be_visible()
+    else:
+        expect(dlg.locator(".fiche-visual img")).to_be_visible()
+    dlg.locator('[data-do="close"]').click()
+    expect(dlg).to_have_count(0)
+    click(page,'[data-tab="progress"]')
+    click(page,'[data-do="insight:pview:performance"]')
+    click(page,'[data-do="insight:pd:'+ident+'"]')
+    click(page,'[data-exercise-id="'+ident+'"][data-do^="sheet:"]')
+    expect(dlg.locator('[data-movement-id="'+ident+'"]')).to_be_visible()
+    assert not errors,errors
+    ctx.close()
+
+if __name__=="__main__":
+    server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+    Thread(target=server.serve_forever,daemon=True).start()
+    try:
+        with sync_playwright() as p:
+            with p.chromium.launch(args=["--no-sandbox"]) as browser:
+                url=f"http://127.0.0.1:{server.server_port}/"
+                for width in (320,390,430): run(browser,url,width,False)
+                run(browser,url,390,True)
+        print("Fiches dynamiques : catalogue, mouvement inédit sans média, réglage, accès Progression, 320/390/430 px.")
+    finally:
+        server.shutdown()
