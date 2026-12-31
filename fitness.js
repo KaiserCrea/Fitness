@@ -2276,6 +2276,23 @@ window.runFitness = async function ({
         applyOverlay($('dialog[data-overlay="period"]'));
         return;
       }
+      case "dataAudit": {
+        const rows=observations(),diagnostic=FitnessAudit.scan({state:s,observations:rows,catalog:engine.catalog,today:today(),
+          propose:row=>proposals(row,row.code,rows)});
+        const labels={error:"Incohérences à vérifier",review:"Saisies inhabituelles",config:"Configurations à compléter"};
+        openOverlay("dataAudit",'<div class="modal"><h3>Autocontrôle des données</h3>'+
+          '<p>'+diagnostic.checked+' relevé(s) contrôlé(s) · '+(diagnostic.valid?"Structure de sauvegarde valide":"Structure à vérifier")+'</p>'+
+          Object.entries(labels).map(([level,title])=>{
+            const issues=diagnostic.issues.filter(x=>x.level===level);
+            return '<details class="recommendation-item" '+(issues.length&&level==="error"?"open":"")+'><summary>'+E(title)+' · '+issues.length+'</summary>'+
+              (issues.length?issues.slice(0,100).map(issue=>'<div class="recommendation-zone"><b>'+E(issue.title)+'</b>'+
+                '<p class="tiny muted">'+E([issue.name,issue.date].filter(Boolean).join(" · "))+'</p><p>'+E(issue.reason)+'</p></div>').join(""):"<p>Aucun signal détecté dans cette catégorie.</p>")+
+              (issues.length>100?'<p class="tiny muted">100 premiers signalements affichés.</p>':"")+'</details>';
+          }).join("")+
+          '<p class="tiny muted">Un signal n’est pas une preuve d’erreur. Le contrôle ne modifie aucune donnée et ne garantit pas l’absence de toute anomalie.</p>'+
+          '<div class="modal-actions">'+btn("close","Fermer")+'</div></div>');
+        return;
+      }
       case "longTermGoal": {
         const g=FitnessStrategy.goal(s);
         openOverlay("longTermGoal",'<div class="modal"><h3>Objectifs à long terme</h3>'+
