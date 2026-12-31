@@ -657,7 +657,7 @@ window.runFitness = async function ({
     const ceiling = Number(edited.target.split(/[–-]/)[1]);
     const mastered = requiresLoad && entries.every(x=>x && x.reps>=ceiling && x.load===entries[0]?.load);
     const stepProposal=mastered?equipmentContext.resolve(entries[0].load,equipmentRow(edited)):null;
-    if(mastered && stepProposal?.state==="configure" && !equipmentSelection(edited).item && !(incrementFor(edited)>0)){
+    if(mastered && stepProposal?.state==="configure" && (!equipmentSelection(edited).item||equipmentSelection(edited).item.type==="plateMachine") && !(incrementFor(edited)>0)){
       const prompt = $("[data-next-step]");
       if(prompt?.hidden){prompt.hidden=false;prompt.querySelector("input")?.focus();return false;}
       const rawStep=value("nextLoadStep:"+index).trim();
