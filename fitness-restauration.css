@@ -553,3 +553,20 @@ body .bottom-nav button.on:focus-visible{outline:2px solid #ffe1a6;outline-offse
 .settings-voice .voice-switch i{width:16px;height:16px;border-radius:50%;background:#c9c0ad}
 .settings-voice[aria-checked=true] .voice-switch{background:#d9b35f;justify-content:flex-end}
 .settings-voice[aria-checked=true] .voice-switch i{background:#221b0e}
+
+/* V88 — suppress browser pull-to-refresh where supported; keep normal scrolling. */
+html,body{overscroll-behavior-y:none}
+.fitness-overlay .modal,.fitness-overlay .sheet{overscroll-behavior-y:contain}
+.equipment-picker h4,.equipment-picker .field{margin:5px 0}
+.equipment-range{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.equipment-range .field{min-width:0;font-size:12px}
+.equipment-range input{min-width:0;width:100%;box-sizing:border-box}
+.equipment-chips{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0;max-height:180px;overflow:auto;overscroll-behavior:contain}
+.equipment-chip{color:#e5c688;border:1px solid #75613f;border-radius:8px;background:#262015;padding:7px 8px;font:inherit;font-size:12px;cursor:pointer}
+.equipment-chip span{margin-left:4px}
+.equipment-add{display:flex;align-items:end;gap:7px}
+.equipment-add .field{flex:1;min-width:0}
+.equipment-add input{width:100%;min-width:0;box-sizing:border-box}
+.equipment-add .btn{flex:none}
+.equipment-manual{margin:8px 0;color:#c6baaa;font-size:12px}
+.equipment-manual summary{cursor:pointer;padding:7px 0}
