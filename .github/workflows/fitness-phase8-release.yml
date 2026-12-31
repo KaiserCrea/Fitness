@@ -1,0 +1,90 @@
+name: Fitness V87 — recette générale isolée
+on:
+  push:
+    branches: [fitness-optimisation-phase8]
+    paths:
+      - '.github/workflows/fitness-phase8-release.yml'
+      - 'tests/release-v87.py'
+permissions:
+  contents: read
+jobs:
+  recette:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 0a2f91acfcf548f2d7b8c991e17845c0a0811a49
+          path: baseline-v86
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fitness-recette-v86
+          path: recette-v86
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: KaiserCrea/sculptex
+          ref: f2cd028a859879aa5dd95f709ba66de31852e298
+          path: sculptex-v35
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Tests et syntaxe
+        run: |
+          for f in *.js; do node --check "$f"; done
+          node --test tests/core.cjs tests/adaptive.cjs tests/equipment.cjs tests/load-ocr.cjs
+      - name: Préparer le moteur OCR local
+        run: |
+          if [ ! -d vendor/ocr ]; then bash scripts/prepare-ocr.sh; fi
+          (cd vendor/ocr && sha256sum -c sha256.txt)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Recette mobile des fiches et paramètres
+        run: python tests/movement-browser.py
+      - name: Migration V86, OCR, sauvegarde, Sculptex et hors-ligne
+        run: PYTHONPATH=recette-v86/tests/cross python tests/release-v87.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v87-ocr-bundle-verifie
+          path: vendor/ocr/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v87-captures-recette
+          path: |
+            captures-v87-release/
+            captures-v87-movement/
+          if-no-files-found: ignore
+  integrer_ocr:
+    needs: recette
+    if: github.ref == 'refs/heads/fitness-optimisation-phase8'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: v87-ocr-bundle-verifie
+          path: vendor/ocr/
+      - name: Intégrer exclusivement les composants vérifiés à la branche isolée
+        run: |
+          set -euo pipefail
+          (cd vendor/ocr && sha256sum -c sha256.txt)
+          git add -f vendor/ocr
+          if git diff --cached --quiet; then exit 0; fi
+          git diff --cached --name-only | awk '!/^vendor\/ocr\// {bad=1} END{exit bad}'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'V87: intégration du moteur OCR local vérifié'
+          git push origin HEAD:refs/heads/fitness-optimisation-phase8
