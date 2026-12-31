@@ -170,10 +170,10 @@
       since>=prolonged?"prolonged":since>=stagnation?"stagnation":
       since>=vigilance?"vigilance":since>0?"normal":usable?"progression":"uncertain";
     const current=sequence.at(-1);
-    const ceiling=current&&current.sets.every(s=>s.reps>=Number(current.target.split(/[–-]/).at(-1)));
+    const ceiling=current&&current.sets.every(s=>s.reps>=Number(current.target.split(/[–-]/).at(-1))&&s.load===current.sets[0].load);
     const block=current?.attempt?.next;
     // A verified ceiling with a pending load is a material issue, not a physiological plateau.
-    if(ceiling&&(current.loadBasis==="bodyweight"||current.attempt?.status==="atteint"&&block?.awaitingLoad===true))
+    if(ceiling&&(current.loadBasis==="bodyweight"&&since>0||current.attempt?.status==="atteint"&&block?.awaitingLoad===true))
       state="ceiling";
     return {state,withoutGain:since,belowBest:below,usual,intervals:recent.length,gains,
       vigilance,stagnation,prolonged,source:validThreshold(manual)?"manual":learned?"learned":"default"};
@@ -216,7 +216,7 @@
     else if(rhythm.state==="stagnation")trend="stagnation";
     else if(rhythm.state==="vigilance")trend="vigilance";
     else if(rhythm.state==="ceiling")trend="plafond_atteint";
-    else if(rhythm.state==="normal"&&["stagnation","regression_persistante"].includes(trend))trend="ralentissement_normal";
+    else if(rhythm.state==="normal")trend="ralentissement_normal";
     else if(rhythm.state==="uncertain")trend="variable";
     const max = Number(String(current.target).split(/[–-]/).at(-1));
     let advice = "maintenir";
@@ -275,7 +275,7 @@
     if(state==="vigilance")return "Vigilance";
     if(state==="ceiling")return "Plafond atteint";
     if(state==="uncertain")return "Données insuffisantes";
-    if(state==="normal")return result.badge==="en_retrait"?"En retrait":"Stabilité";
+    if(state==="normal")return ["en_retrait","charge_hors_cible"].includes(result.badge)?"En retrait":"Stabilité";
     if(state==="progression"||isGain(result.badge))return "Progression";
     return result.badge==="maintien"?"Stabilité":result.badge==="en_retrait"?"En retrait":"Calibration";
   }
