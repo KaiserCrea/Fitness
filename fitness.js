@@ -1345,6 +1345,7 @@ window.runFitness = async function ({
     const index = exerciseOpen;
     if (discard && s.draft?.exercises[index]) {
       const exercise = s.draft.exercises[index];
+      if((exercise.inputLoadMode||exercise.sets.some(set=>set.input))&&!confirm("Abandonner cette saisie non enregistrée ?"))return;
       exercise.sets.forEach((set) => delete set.input);
       delete exercise.goal;
       delete exercise.inputLoadMode;
@@ -1830,7 +1831,22 @@ window.runFitness = async function ({
     $('[data-field="equipmentLoads"]').value=loads.map(x=>x.toLocaleString("fr-FR",{useGrouping:false,maximumFractionDigits:3})).join("; ");
     equipmentChips();
   }
-  function equipmentDialog(id, type) {
+  let equipmentForm=null,equipmentInitial=null,equipmentListScroll=0;
+  function equipmentSnapshot(){
+    const dialog=$('dialog[data-overlay="equipment"]');
+    return JSON.stringify([...dialog?.querySelectorAll('input,select,textarea')||[]]
+      .filter(el=>el.dataset.field)
+      .map(el=>[el.dataset.field,el.type==="file"?[...el.files||[]].map(f=>[f.name,f.size,f.lastModified]):el.type==="checkbox"?el.checked:el.value]));
+  }
+  function equipmentDirty(){return !!equipmentForm&&equipmentInitial!==equipmentSnapshot();}
+  function equipmentBack(saved=false){
+    if(!equipmentForm)return false;
+    if(saved)equipmentInitial=equipmentSnapshot();
+    if(history.state?.equipmentForm){history.back();return true;}
+    if(equipmentDirty()&&!confirm("Abandonner les modifications non enregistrées de ce matériel ?"))return true;
+    equipmentDialog();return true;
+  }
+  function equipmentDialog(id, type, fromHistory=false) {
     cancelEquipmentScan();
     const lib = equipmentLibrary(), existing = lib.items.find(x=>x.id===id);
     const kind = existing?.type || type;
@@ -1857,9 +1873,24 @@ window.runFitness = async function ({
       '<h3>Ajouter un matériel</h3><div class="modal-actions">'+types+'</div>'+btn("close","Fermer");
     const markup='<div class="modal"><h3>Mon matériel</h3>'+body+'</div>';
     const current=$('dialog[data-overlay="equipment"]');
-    if(current)current.innerHTML=markup;
-    else {const dialog=openOverlay("equipment",markup);dialog.addEventListener("close",cancelEquipmentScan,{once:true});}
+    if(current){
+      if(editing&&!equipmentForm)equipmentListScroll=current.querySelector(".modal")?.scrollTop||0;
+      current.innerHTML=markup;
+      const panel=current.querySelector(".modal");
+      if(panel)panel.scrollTop=editing?0:equipmentListScroll;
+    }else{
+      const dialog=openOverlay("equipment",markup);
+      dialog.addEventListener("cancel",ev=>{if(equipmentForm){ev.preventDefault();equipmentBack();}});
+      dialog.addEventListener("click",ev=>{if(ev.target===dialog&&equipmentForm){ev.stopImmediatePropagation();equipmentBack();}},true);
+      dialog.addEventListener("close",()=>{cancelEquipmentScan();equipmentForm=null;equipmentInitial=null;equipmentListScroll=0;},{once:true});
+    }
+    const previous=equipmentForm;
+    equipmentForm=editing?{id:existing?.id||null,type:kind}:null;
     equipmentChips();
+    equipmentInitial=editing?equipmentSnapshot():null;
+    if(editing&&current&&!previous&&!fromHistory)
+      history.pushState({...navState(),fitnessOverlay:"equipment",equipmentForm},"");
+    if(!editing&&!fromHistory&&history.state?.equipmentForm)history.replaceState({...navState(),fitnessOverlay:"equipment"},"");
   }
   function equipmentLinks(e, locked) {
     const lib=equipmentLibrary(), selection=FitnessEquipment.selection(lib,withMode(e,"total")), assigned=selection.choices;
@@ -2045,7 +2076,7 @@ window.runFitness = async function ({
       e.goal = workoutValues(e, s.draft.code).target;
     exerciseOpen = index;
     rememberNavigation();
-    history.pushState({ ...navState(), fitnessOverlay: "exercise" }, "");
+    history.pushState({ ...navState(), fitnessOverlay: "exercise", fitnessEditor:index }, "");
     render();
     tick();
   }
@@ -2074,6 +2105,7 @@ window.runFitness = async function ({
         return;
       }
       case "equipment":
+        if(equipmentBack())return;
         equipmentDialog();
         return;
       case "equipmentScan":
@@ -2138,7 +2170,7 @@ window.runFitness = async function ({
         }
         s.equipment=FitnessEquipment.put(lib,item);
         await save();
-        if(!error)equipmentDialog();
+        if(!error&&!equipmentBack(true))equipmentDialog();
         return;
       }
       case "saveSheet": {
@@ -2192,7 +2224,8 @@ window.runFitness = async function ({
         return;
       }
       case "close":
-        $("dialog")?.close();
+        if(equipmentBack())return;
+        all("dialog[open]").at(-1)?.close();
         return;
       case "back":
         leave();
@@ -2808,6 +2841,24 @@ window.runFitness = async function ({
   function rememberNavigation() {
     history.replaceState(navState(), "");
   }
+  // Store the current route on the existing history entry, not a new entry.
+  // IndexedDB remains the sole source of workout data.
+  window.addEventListener("pagehide",()=>{
+    if(!history.state?.fitnessNav)return;
+    try{history.replaceState({...history.state,...navState(),
+      ...(history.state.fitnessOverlay==="exercise"?{fitnessEditor:exerciseOpen}:{})},"");}catch{}
+  });
+  function restoreReloadRoute(st){
+    if(!st?.fitnessNav||!Object.hasOwn(names,st.tab))return false;
+    tab=st.tab;
+    programMode=["sessions","groups","manage"].includes(st.programMode)?st.programMode:"sessions";
+    libraryGroup=typeof st.libraryGroup==="string"?st.libraryGroup:"";
+    detail=typeof st.detail==="string"&&(engine.sessions[st.detail]||st.detail==="free"||/^ATHLÉTIQUE [A-D]$/.test(st.detail))?st.detail:"";
+    if(st.insight&&typeof st.insight==="object")insights.restoreUI(st.insight);
+    if(st.fitnessOverlay==="exercise"&&tab==="today"&&s.draft?.exercises?.[st.fitnessEditor]&&!detail)exerciseOpen=st.fitnessEditor;
+    if(tab!=="today"||detail)exerciseOpen=-1;
+    return true;
+  }
   function routeAfter(before) {
     const after = navState();
     if (
@@ -2841,6 +2892,19 @@ window.runFitness = async function ({
   }
   window.addEventListener("popstate", (ev) => {
     if (!ev.state?.fitnessNav) return;
+    const eq=$('dialog[data-overlay="equipment"]');
+    if(eq?.open&&ev.state.fitnessOverlay==="equipment"){
+      if(equipmentForm&&!ev.state.equipmentForm){
+        if(equipmentDirty()&&!confirm("Abandonner les modifications non enregistrées de ce matériel ?")){
+          history.pushState({...navState(),fitnessOverlay:"equipment",equipmentForm},"");return;
+        }
+        equipmentDialog(null,null,true);return;
+      }
+      if(!equipmentForm&&ev.state.equipmentForm){
+        const {id,type}=ev.state.equipmentForm;
+        equipmentDialog(id,type,true);return;
+      }
+    }
     if ($("dialog")?.open) $("dialog").close();
     leave();
     const st = ev.state;
@@ -3076,9 +3140,19 @@ window.runFitness = async function ({
   if (s.draft?.guides)
     guide =
       Object.keys(s.draft.guides).find((k) => s.draft.guides[k].since) || "";
+  const reloadRoute=history.state;
+  const restoredRoute=restoreReloadRoute(reloadRoute);
+  if(tab!=="today"||detail)guide="";
   render();
-  rememberNavigation();
+  if(restoredRoute&&reloadRoute.fitnessOverlay==="exercise"&&exerciseOpen>=0){
+    history.replaceState({...navState(),fitnessOverlay:"exercise",fitnessEditor:exerciseOpen},"");
+  }else if(restoredRoute&&reloadRoute.fitnessGuide&&guide===reloadRoute.fitnessGuide){
+    history.replaceState({...navState(),fitnessGuide:guide},"");
+  }else rememberNavigation();
   tick();
-  requestAnimationFrame(showTransition);
+  requestAnimationFrame(()=>{
+    if(restoredRoute)window.scrollTo(0,Number.isFinite(reloadRoute.scroll)?reloadRoute.scroll:0);
+    showTransition();
+  });
   setInterval(tick, 250);
 };
