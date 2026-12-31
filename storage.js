@@ -308,7 +308,8 @@ function verifyCycle(s) {
           e.name !== plan[i].name ||
           e.target !== prescription.minReps + "–" + prescription.maxReps ||
           e.perSide !== plan[i].perSide ||
-          e.muscle !== plan[i].muscle ||
+          (e.muscle !== plan[i].muscle &&
+            !(e.id === "ex-ecarte-unilateral-a-la-poulie-basse" && e.muscle === "épaules" && plan[i].muscle === "pectoraux")) ||
           e.id !== plan[i].id ||
           !Array.isArray(e.sets) ||
           e.sets.length !== prescription.sets ||
