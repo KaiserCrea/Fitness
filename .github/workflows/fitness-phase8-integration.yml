@@ -1,0 +1,24 @@
+name: Fitness phase 8 — intégration (recette isolée)
+on:
+  push:
+    branches: [fitness-optimisation-phase8]
+    paths:
+      - '*.js'
+      - 'tests/*.cjs'
+      - '.github/workflows/fitness-phase8-integration.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntaxe
+        run: |
+          for f in fitness.js fitness-usage.js fitness-adaptive.js fitness-equipment.js progression-2027.js fitness-insights.js storage.js; do node --check "$f"; done
+      - name: Tests historiques et V87
+        run: node --test tests/core.cjs tests/adaptive.cjs tests/equipment.cjs tests/load-ocr.cjs
