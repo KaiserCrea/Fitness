@@ -898,7 +898,7 @@ window.FITNESS_PROGRAM_2027 = {
         "catalogMatch": true,
         "initialReference": null,
         "loadBasis": "machine",
-        "muscle": "épaules"
+        "muscle": "pectoraux"
       },
       {
         "id": "ex-oiseau-avec-halteres-poitrine-appuyee-sur-banc-incline",
