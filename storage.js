@@ -343,6 +343,7 @@ function verifyCycle(s) {
     if (h !== s.draft && !hasWork(h)) fail();
   }
   if (s.equipment !== undefined && !FitnessEquipment.valid(s.equipment)) fail();
+  if (s.muscleOverrides !== undefined && !FitnessMuscles.validOverrides(s.muscleOverrides)) fail();
   if (s.loadSteps !== undefined && (!s.loadSteps || typeof s.loadSteps !== "object" ||
     Array.isArray(s.loadSteps) || Object.values(s.loadSteps).some((v) =>
       !Number.isFinite(v) || v <= 0))) fail();
