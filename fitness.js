@@ -186,13 +186,13 @@ window.runFitness = async function ({
   const controls = () => {
     const issues = [publicationError, receptionError].filter(Boolean);
     return card(
-      '<h3>Données et sauvegardes</h3>' + btn("export", "Sauvegarder") +
+      '<details class="settings-backup"><summary>Données et sauvegardes</summary><div class="settings-backup-actions">' + btn("export", "Sauvegarder") +
         file +
         btn("rollback", "Annuler la restauration") +
         '<label class="btn">Vérifier une sauvegarde<input id="verify-backup" type="file" accept=".json,application/json" hidden></label>' +
-        btn("exportCSV", "Exporter l’historique (CSV)") +
+        btn("exportCSV", "Exporter l’historique (CSV)") + "</div>" +
         `<p class="tiny muted">${verifiedBackupDate() ? "Sauvegarde vérifiée le " + E(verifiedBackupDate()) : "Aucun fichier de sauvegarde vérifié sur cet appareil."}</p>` +
-        `<p class="tiny muted">${E(issues.length ? "Synchronisation suspendue · " + issues.join(" · ") : "Données locales · Synchronisation sur la même origine")}</p>`,
+        `<p class="tiny muted">${E(issues.length ? "Synchronisation suspendue · " + issues.join(" · ") : "Données locales · Synchronisation sur la même origine")}</p></details>`,
     );
   };
   const bases = {
@@ -356,19 +356,10 @@ window.runFitness = async function ({
       return (
         tabs + freePlans() +
         '<h2 class="section-title">Paramètres</h2>' +
-        card("<h3>Mon matériel</h3><p>Charges disponibles, machines et barres réutilisables dans vos exercices.</p>" + btn("equipment", "Gérer mon matériel")) + controls() + annualBackupReminder() +
-        card(
-          "<h3>Cycle G</h3><p>Cycle de 12 semaines · alternance des variantes 1 et 2.</p>" +
-            (s.start
-              ? `<p>Départ le ${E(s.start)}.</p>`
-              : btn("tabToday", "Choisir le lundi de départ")) +
-            btn(
-              "voice",
-              voice
-                ? "Désactiver les instructions vocales"
-                : "Activer les instructions vocales",
-            ),
-        )
+        card('<div class="settings-compact"><h3>Mon matériel</h3>'+btn("equipment","Gérer")+'</div>') +
+        controls() + annualBackupReminder() +
+        card('<button class="settings-voice" role="switch" aria-checked="'+Boolean(voice)+'" data-do="voice"><span>Instructions vocales</span><span class="voice-switch" aria-hidden="true"><i></i></span></button>') +
+        (!s.start?card(btn("tabToday","Choisir le lundi de départ")):"")
       );
     return (
       tabs +
