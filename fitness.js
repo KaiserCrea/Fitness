@@ -259,6 +259,12 @@ window.runFitness = async function ({
     reference_initiale: "Référence initiale",
     progression_reguliere: "Progression régulière",
     stagnation: "Stagnation",
+    stagnation_prolongee:"Stagnation prolongée",
+    vigilance:"Vigilance",
+    ralentissement_normal:"Ralentissement normal",
+    plafond_atteint:"Plafond atteint",
+    surveiller_rythme:"Observer le rythme de progression",
+    verifier_palier:"Vérifier le prochain palier",
     regression_persistante: "Régression persistante",
     variable: "Variable",
     analyser_recuperation: "Analyser fatigue et récupération",
@@ -1895,6 +1901,23 @@ window.runFitness = async function ({
       Object.entries(FitnessMuscles.zones).map(([id,z])=>select("muscleRole-"+id,{none:"Non attribué",direct:"Principal",indirect:"Secondaire"},map.direct.includes(id)?"direct":map.indirect.includes(id)?"indirect":"none",z[0])).join("")+
       '<div class="modal-actions">'+btn("muscleSave:"+e.id,"Enregistrer",true)+' '+btn("muscleReset:"+e.id,"Référence d’origine")+'</div></details></details>';
   }
+  function movementPaceMarkup(e,code,analysis){
+    const p=analysis?.rhythm;
+    const P=FITNESS_PROGRESSION_2027;
+    const title=p?P.trendLabel(analysis):"À calibrer";
+    const source=p?.source==="manual"?"Réglage personnalisé":p?.source==="learned"?"Rythme appris":"Repères provisoires";
+    const current=s.paceSettings?.[e.id];
+    const options=Object.fromEntries([["","Automatique (recommandé)"],...Array.from({length:13},(_,i)=>[String(i+4),(i+4)+" séances comparables"])]);
+    return '<section class="card movement-pace"><h3>Rythme de progression</h3><div class="pace-summary"><b>'+E(title)+'</b><small>'+E(source)+'</small></div>'+
+      (p?'<div class="metrics movement-metrics"><div class="metric"><b>'+p.withoutGain+'</b><span>Séances sans nouveau meilleur</span></div><div class="metric"><b>'+E(p.usual===null?"—":p.usual.toLocaleString("fr-FR"))+'</b><span>Intervalle habituel entre progrès</span></div></div>'+
+        '<p class="tiny muted">'+(p.usual===null?"Apprentissage : "+p.intervals+" / 3 intervalles terminés au minimum.":"Calcul sur "+p.intervals+" intervalles terminés.")+'</p>'+
+        '<p class="tiny muted">Vigilance : '+p.vigilance+' · Stagnation : '+p.stagnation+' · Prolongée : '+p.prolonged+' séances sans nouveau meilleur.</p>':
+        '<p class="tiny muted">Une première référence comparable est nécessaire.</p>')+
+      '<p class="tiny muted">Un retour au meilleur résultat après une baisse n’est pas un nouveau record. Le repos, le matériel et la prescription doivent être comparables.</p>'+
+      '<details><summary>Personnaliser le seuil d’alerte</summary>'+select("paceThreshold",options,current===undefined?"":String(current),"Stagnation après")+
+      '<p class="tiny muted">Le réglage s’applique à ce mouvement. Il ne modifie ni les séries ni les charges.</p>'+
+      btn("paceSave:"+e.id+":"+code,"Enregistrer",true)+'</details></section>';
+  }
   function movementSheetMarkup(e,code,live){
     const row=equipmentRow(e);
     let goal=proposals(row,code);
@@ -1904,7 +1927,7 @@ window.runFitness = async function ({
     }
     let nutrition=[];
     try{nutrition=Sync.decode(localStorage.getItem(Sync.cache),"sculptex");}catch(_){}
-    const model=FitnessMovement.build(row,observations(),goal,{checks:s.checks,nutrition});
+    const model=FitnessMovement.build(row,observations(),goal,{checks:FITNESS_PROGRESSION_2027.contextChecks(s.checks,s.sleep),nutrition,threshold:s.paceSettings?.[e.id]});
     const selected=equipmentSelection(row).item;
     const fmtDate=d=>typeof d==="string"?d.split("-").reverse().join("/"):"—";
     const reps=model.last?model.last.sets.map(set=>set.reps).join(" / "):"—";
@@ -1935,6 +1958,7 @@ window.runFitness = async function ({
       (e.loadBasis==="bodyweight"?"":movementChart(model.points,"load","Charges",FitnessUsage.plates(row)?"kg/côté":"kg"))+
       movementChart(model.points,"reps","Répétitions totales","rép.")+
       '<p class="tiny muted">12 dernières séances comparables au maximum. Une charge mixte interrompt sa courbe.</p></section>'+
+      movementPaceMarkup(e,code,model.analysis)+
       muscleAnatomyMarkup(e)+
       '<section class="card"><h3>Conseil de progression</h3><p>'+E(model.advice)+'</p></section>'+
       '<section class="card"><h3>Historique récent</h3>'+(history||'<p class="muted">Aucune performance enregistrée.</p>')+
@@ -2247,6 +2271,15 @@ window.runFitness = async function ({
         if (!Fit.date(date)) return;
         insights.change(i === "history" ? "ha" : "oa", date);
         applyOverlay($('dialog[data-overlay="period"]'));
+        return;
+      }
+      case "paceSave": {
+        if(!engine.catalog[i]||!sheetExercise(i,j))return;
+        const raw=value("paceThreshold"),next={...(s.paceSettings||{})};
+        if(raw==="")delete next[i];else next[i]=Number(raw);
+        if(!FITNESS_PROGRESSION_2027.validPaceSettings(next))throw Error("Seuil de stagnation invalide.");
+        s.paceSettings=next;await save();
+        if(!error)applyOverlay($('dialog[data-overlay="sheet"]'));
         return;
       }
       case "muscles":
