@@ -32,7 +32,10 @@ const FitnessAdaptive = (() => {
       for (const [sum, recipe] of [...options]) {
         for (let n=1; n<=pairs && sum+n*weight<=cap; n++) {
           const s = sum + n*weight;
-          if (!options.has(s)) options.set(s, [...recipe, {weight:kg(weight), quantityPerSide:n}]);
+          if (!options.has(s)) {
+            if (options.size >= 20000) return null;
+            options.set(s, [...recipe, {weight:kg(weight), quantityPerSide:n}]);
+          }
         }
       }
       // Never create a large table on a phone for an implausible inventory.
@@ -74,7 +77,7 @@ const FitnessAdaptive = (() => {
     }
     const fixedNext = fixed.find(v=>grams(v)>measured);
     if (fixedNext !== undefined)
-      return {state:"available", kind:"fixed", mode:"total", load:fixedNext, total:fixedNext};
+      return {state:"available", kind:"fixed", mode:"total", load:fixedNext, total:fixedNext, confirmEquipment:mode==="plates"};
     const options = plateOptions(equipment);
     if (!options) return {state:"configure"};
     const choice = options.find(o=>grams(o.total)>measured);
