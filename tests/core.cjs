@@ -1837,3 +1837,57 @@ test("V87 : recommandations filtrées par date et protocole",()=>{
   const result=R.global({state:{start:null,logs:[]},engine:E,range:{start:"2027-01-04",end:"2027-01-11"},today:"2027-01-05",entries});
   assert.deepEqual(result.affected,["y"]);
 });
+
+test("V87 : analyse croisée Sync V1 en lecture seule et périodes alignées",()=>{
+  const day=n=>"2027-01-"+String(n).padStart(2,"0");
+  const rec=(type,date,data,extra={})=>({id:"sculptex:"+type+":"+date,type,date,data,deleted:false,device_id:"sc-test",rev:1,updated_at:"2027-01-31T12:00:00Z",...extra});
+  const records=[
+    ...[1,2,3].map(n=>rec("weight",day(n),{kg:88,water_probable:n===2})),
+    ...[25,26,27].map(n=>rec("weight",day(n),{kg:89})),
+    rec("weight",day(28),{kg:120},{deleted:true}),
+    rec("weight","2027-02-01",{kg:120}),
+    rec("waist",day(2),{cm:84}),rec("waist",day(26),{cm:83}),
+    rec("measure",day(3),{site:"arm",side:"left",cm:40},{id:"sculptex:measure:"+day(3)+":arm:left"}),
+    rec("measure",day(26),{site:"arm",side:"left",cm:41},{id:"sculptex:measure:"+day(26)+":arm:left"}),
+    rec("measure",day(26),{site:"arm",side:"right",cm:42},{id:"sculptex:measure:"+day(26)+":arm:right"}),
+    rec("phase",day(1),{phase:"entretien",start:day(1)}),
+    rec("phase",day(20),{phase:"construction",start:day(20)}),
+    ...[20,21,22].map(n=>rec("nutrition",day(n),{logged:true,kcal:2200,target_kcal:2200,protein_g:140,target_protein_g:160})),
+    rec("nutrition",day(23),{logged:false,kcal:100,target_kcal:2200}),
+    rec("energy",day(25),{maintenance_kcal:2300,source:"donnees"})
+  ];
+  const envelope={schema:"kaisercrea.sync",version:1,source:"sculptex",device_id:"sc-test",generated_at:"2027-01-31T12:00:00Z",records};
+  const source=JSON.stringify(envelope),decoded=Sync.decode(source,"sculptex");
+  const e={programId:"2027",id:"a",exerciseId:"a",loadBasis:"machine",restSeconds:90,perSide:false,target:"8–12",conditions:""};
+  const row=(n,reps,extra={})=>({...e,date:day(n),sessionId:"s"+n,finishedAt:n,sets:[{load:20,reps}],...extra});
+  const observations=[row(4,8),row(26,11),row(27,12,{equipmentId:"different"}),row(28,12,{sets:[{load:20,reps:12,skipped:true}]})];
+  const snapshot=structuredClone({decoded,observations});
+  const model=FitnessCross.build({records:decoded,observations,range:{start:day(1),end:"2027-02-01"},today:day(31)});
+  assert.equal(model.weight.delta,1);assert.equal(model.weight.count,6);assert.equal(model.weight.waterDays,1);
+  assert.equal(model.waist.delta,-1);
+  assert.equal(model.measures.find(m=>m.key==="arm:left").delta,1);
+  assert.equal(model.measures.find(m=>m.key==="arm:right").delta,null);
+  assert.equal(model.phase,"construction");assert.equal(model.phaseChanged,true);
+  assert.equal(model.nutrition.days,3);assert.equal(model.nutrition.energy.percent,100);assert.equal(model.nutrition.protein.percent,88);
+  assert.equal(model.energy.maintenance,2300);
+  assert.equal(model.sport.up,1);assert.equal(model.sport.insufficient,1);assert.equal(model.comparable,1);
+  assert.ok(model.messages.some(m=>m.includes("ni un gain de muscle")));
+  assert.deepEqual({decoded,observations},snapshot);
+  assert.equal(JSON.stringify(envelope),source);
+});
+test("V87 : analyse croisée sans source, données insuffisantes et absence de projection",()=>{
+  const range={start:"2027-01-04",end:"2027-01-11"};
+  const blank=FitnessCross.build({range,today:"2027-01-08"});
+  assert.equal(blank.weight.delta,null);assert.equal(blank.comparable,0);assert.equal(blank.phase,null);
+  assert.equal(blank.end,"2027-01-09");
+  const rec=(type,date,data)=>({type,date,data,deleted:false});
+  const model=FitnessCross.build({range,today:"2027-01-08",records:[
+    rec("weight","2027-01-04",{kg:88}),rec("weight","2027-01-08",{kg:87}),
+    rec("weight","2027-01-09",{kg:90}),rec("waist","2027-01-04",{cm:84}),rec("waist","2027-01-08",{cm:82}),
+    rec("nutrition","2027-01-06",{logged:true,kcal:2200,target_kcal:2200}),
+    rec("phase","2027-01-09",{phase:"construction",start:"2027-01-09"})
+  ]});
+  assert.equal(model.weight.count,2);assert.equal(model.weight.delta,null);assert.equal(model.waist.delta,null);
+  assert.equal(model.nutrition.energy.percent,null);assert.equal(model.phase,null);
+  assert.equal(FitnessCross.build({range,today:"2027-01-02"}).active,false);
+});
