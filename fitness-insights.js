@@ -9,9 +9,8 @@ const FitnessInsights = (() => {
     "Jambes",
     "Abdos",
   ];
-  const groupOf = (entry) => {
-    // The historic label is retained in saved rows; use the confirmed group for display and totals.
-    if ((entry?.id || entry?.exerciseId)==="ex-ecarte-unilateral-a-la-poulie-basse")return "Pectoraux";
+  // Preserve the group recorded at execution for historical timing validation.
+  const prescribedGroupOf = (entry) => {
     const muscle = entry?.muscle?.toLowerCase();
     if (
       ["abduction", "adduction", "ischios", "mollets", "quadriceps"].includes(
@@ -21,6 +20,8 @@ const FitnessInsights = (() => {
       return "Jambes";
     return groups.find((g) => muscle === g.toLowerCase()) || "Autres";
   };
+  const groupOf = entry => (entry?.id || entry?.exerciseId)==="ex-ecarte-unilateral-a-la-poulie-basse"?
+    "Pectoraux":prescribedGroupOf(entry);
   function trendPresentation(result,hasHistory){
   if(result?.rhythm){const label=FITNESS_PROGRESSION_2027.trendLabel(result);return ({Progression:["up-light","trendup",label],Stabilité:["flat","trendflat",label],Vigilance:["flat","flag",label],Stagnation:["flat","trendflat",label],"Stagnation prolongée":["flat","trendflat",label],Régression:["down-light","trenddown",label],"En retrait":["down-light","trenddown",label],"Plafond atteint":["reference","target",label],Calibration:["reference","flag",label],"Données insuffisantes":["none","target",label]})[label];}
   if(result?.trend==="stagnation")return ["flat","trendflat","Stagnation"];
@@ -1251,7 +1252,7 @@ function overviewDurationBars(series,selectedAnchor=''){
   }
   return {
     create,
-    groupOf,
+    groupOf, prescribedGroupOf,
     ranges,
     comparableSeries,
     duration,
