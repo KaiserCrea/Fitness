@@ -70,7 +70,7 @@ def run(browser,url,width):
         click(p,"editPlan:new")
         p.locator('[data-field="planName"]').fill("Séance test")
         click(p,"planGroup:Pectoraux")
-        expect(p.locator('[data-do="planGroups"]')).to_be_visible()
+        expect(p.locator('[data-do="planGroups"]').first).to_be_visible()
         p.go_back()
         expect(p.locator('[data-do="planGroup:Pectoraux"]')).to_be_visible()
         expect(p.locator('[data-field="planName"]')).to_have_value("Séance test")
