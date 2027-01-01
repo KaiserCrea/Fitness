@@ -543,10 +543,14 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
     deleted = [];
   const img = { url: "https://example.test/Fitness/miniatures/a.png" };
   const js = { url: "https://example.test/Fitness/app.js" };
+  const obsolete = { url: "https://example.test/Fitness/fiches/FM1/old.png" };
+  const kept = { url: "https://example.test/Fitness/miniatures/kept.webp" };
+  const external = { url: "https://example.test/Sculptex/fiches/keep.png" };
   const make = (entries) => ({
     keys: async () => [...entries.keys()],
     match: async (r) => entries.get(r),
     put: async (r, v) => entries.set(r, v),
+    delete: async (r) => entries.delete(r),
   });
   stores.set(
     "fitness-2027-v69",
@@ -557,6 +561,7 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
       ]),
     ),
   );
+  stores.set("fitness-static-images-v24185",make(new Map([[obsolete,"old"],[kept,"thumb"],[external,"external"]])));
   stores.set("sculptex-v1", make(new Map()));
   stores.set("fitness-2027-v82", make(new Map()));
   stores.set("fitness-2027-v82-final", make(new Map()));
@@ -594,6 +599,9 @@ test("V70 : activation nettoie les anciennes versions sans perdre les images ni 
     await stores.get("fitness-static-images-v24185").match(js),
     undefined,
   );
+  assert.equal(await stores.get("fitness-static-images-v24185").match(obsolete),undefined);
+  assert.equal(await stores.get("fitness-static-images-v24185").match(kept),"thumb");
+  assert.equal(await stores.get("fitness-static-images-v24185").match(external),"external");
   assert(stores.has("sculptex-v1"));
   assert(stores.has("fitness-2027-v82-final"));
   assert(stores.has("fitness-2027-v83-final"));
@@ -606,6 +614,8 @@ test("V71 : un échec de copie conserve aussi le cache historique", async () => 
   const img = { url: "https://example.test/Fitness/miniatures/a.jpg" };
   const old = { keys: async () => [img], match: async () => "image" };
   const target = {
+    keys: async () => [],
+    delete: async () => true,
     match: async () => undefined,
     put: async () => {
       throw Error("quota");

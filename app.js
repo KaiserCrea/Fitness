@@ -243,7 +243,7 @@ let state={cycle:"A"};
 const launch=()=>{localStorage.setItem("fitness-mode","2027");location.reload()};
 {
   if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v91",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
-  window.runFitness({app,esc,header,icon,groupLabel,prepareSheetLayout,openFullscreenSheet,thumbnailPreviewMarkup,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
+  window.runFitness({app,esc,header,icon,groupLabel,thumbnailPreviewMarkup,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
     app.textContent="Ouverture interrompue. "+e.message;
 
   });

@@ -8,8 +8,6 @@ window.runFitness = async function ({
   pathUrl,
   icon,
   groupLabel,
-  prepareSheetLayout,
-  openFullscreenSheet,
   thumbnailPreviewMarkup,
   localISODate: today,
   backupChecksum,

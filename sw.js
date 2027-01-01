@@ -8,7 +8,6 @@ const CORE = [
   "./fitness-restauration.css?v=91",
   "./app.css?v=gold-reference-v8-clean",
   "./data.js?v=ath-a-sled-2",
-  "./sheet-layouts.js",
   "./thumbnail-map.js?v=91",
   "./program-2027.js?v=91",
   "./engine-2027.js?v=91",
@@ -173,10 +172,14 @@ self.addEventListener("activate", (event) => {
     (async () => {
       const images = await caches.open(IMAGE_CACHE);
       // Remove only obsolete static illustration entries; never user data or thumbnails.
-      for (const request of await images.keys()) {
-        const url=new URL(request.url);
-        if(inScope(url)&&url.pathname.slice(scope.pathname.length).startsWith("fiches/")) await images.delete(request);
-      }
+      try {
+        for (const request of await images.keys()) {
+          const url=new URL(request.url);
+          if(inScope(url)&&url.pathname.slice(scope.pathname.length).startsWith("fiches/")) {
+            try { await images.delete(request); } catch { /* Optional cleanup; keep activation available. */ }
+          }
+        }
+      } catch { /* Cache enumeration failure must not block a working release. */ }
       for (const key of (await caches.keys()).filter(olderRelease)) {
         const old = await caches.open(key);
         let preserved = true;
