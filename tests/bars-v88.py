@@ -62,6 +62,11 @@ def run(browser,url,width):
         for i in range(fixture["sets"]):
             editor.locator('[data-field="rep:0:'+str(i)+'"]').fill(str(fixture["min"]))
         editor.locator('[data-field="load:0"]').fill("11.25")
+        p.go_back()
+        expect(editor).to_have_count(0)
+        click(p,"exercise:0")
+        expect(kind).to_have_value("plates")
+        expect(editor.locator('[data-field="load:0"]')).to_have_value("11.25")
         p.reload(wait_until="domcontentloaded")
         expect(kind).to_have_value("plates",timeout=20000)
         expect(editor.locator('[data-field="loadMode:0"]')).to_have_value("plates")
@@ -75,6 +80,43 @@ def run(browser,url,width):
         assert actual["e"]["barKind"]=="plates" and actual["e"]["loadMode"]=="plates"
         assert actual["e"]["equipmentId"]=="ez-fixture"
         assert all(x["load"]==11.25 for x in actual["e"]["sets"])
+        if width==390:
+            p.locator('[data-tab="progress"]').click()
+            click(p,"insight:pview:overview")
+            click(p,"muscles")
+            muscle=p.locator('dialog[data-overlay="muscles"]')
+            click(p,"muscleZone:chestUpper")
+            muscle.locator('[data-do^="muscleMovement:"]').first.click()
+            sheet=p.locator('dialog[data-overlay="sheet"]')
+            expect(sheet).to_be_visible()
+            sheet.locator(".movement-technique > summary").click()
+            image=sheet.locator(".fiche-visual img")
+            if image.count():
+                image.click()
+                expect(sheet.locator(".fullscreen-sheet")).to_be_visible()
+                p.go_back()
+                expect(sheet.locator(".fullscreen-sheet")).to_have_count(0)
+                expect(sheet).to_be_visible()
+            p.go_back()
+            expect(sheet).to_have_count(0)
+            expect(muscle).to_be_visible()
+            expect(muscle.locator(".muscle-detail")).to_contain_text("Pectoraux")
+            p.go_back()
+            expect(muscle).to_have_count(0)
+            p.locator('[data-tab="today"]').click()
+        # Simulate the pending per-side entry written by V87, without any type metadata.
+        p.evaluate("""async()=>{
+          const store=await cycleStore(),s=await store.read();
+          const d={...FITNESS_SESSION_2027.start("LIBRE",Date.now()-60000,"ex-curl-biceps-a-la-barre-ez"),date:"2027-01-04",week:1};
+          d.exercises[0].inputLoadMode="plates";
+          d.exercises[0].sets[0].input={kg:"11.25",rep:"9"};
+          s.draft=d;await store.save(verifyCycle(s));
+        }""")
+        p.reload(wait_until="domcontentloaded")
+        expect(kind).to_have_value("plates",timeout=20000)
+        expect(editor.locator('[data-field="loadMode:0"]')).to_have_value("plates")
+        expect(editor.locator('[data-field="load:0"]')).to_have_value("11.25")
+        expect(editor.locator('[data-field="rep:0:0"]')).to_have_value("9")
         assert not errors,errors
         assert not answers,answers
         assert len(prompts)==2,prompts
