@@ -414,7 +414,7 @@ window.runFitness = async function ({
       sheet: "fiches/ABDOS/A/G2A_EX08_Releve de jambes.png",
     },
     "ex-crunch-a-la-poulie-haute-a-genoux": {
-      image: "miniatures/FM1/08_crunch_poulie_haute_a_genoux.jpg",
+      image: "miniatures/FM1/08_crunch_poulie_haute_a_genoux.jpg.webp",
       sheet: "fiches/FM1/FM1_EX08_Crunch a la poulie haute a genoux.png",
     },
   };

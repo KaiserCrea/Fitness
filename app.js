@@ -242,7 +242,7 @@ const preMigrationSnapshot=localStorage.getItem(KEY);
 let state={cycle:"A"};
 const launch=()=>{localStorage.setItem("fitness-mode","2027");location.reload()};
 {
-  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v88",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v89",{updateViaCache:"none"}).catch(error=>console.warn("Service worker Fitness",error));
   window.runFitness({app,esc,header,icon,groupLabel,prepareSheetLayout,openFullscreenSheet,thumbnailPreviewMarkup,programGCard,programCompCard,pathUrl,localISODate,backupChecksum,validateBackup,download,preMigrationSnapshot,readArchiveSnapshots,defaultState,appRevision:APP_REV}).catch(e=>{
     app.textContent="Ouverture interrompue. "+e.message;
 
@@ -444,7 +444,7 @@ const RETIRED_EXERCISES=Object.freeze({
     id:'ex-developpe-incline-a-la-smith-machine',name:'Développé incliné à la Smith Machine',
     firstSession:'FULL MIX 1',firstNo:1,
     sheet:'fiches/FM1/FM1_EX01_Developpe incline a la Smith Machine.png',
-    thumbnail:'miniatures/FM1/01_developpe_incline_smith_machine.jpg'
+    thumbnail:'miniatures/FM1/01_developpe_incline_smith_machine.jpg.webp'
   }
 });
 function exercise(id){const cid=canonicalId(id);return registry()[cid]||RETIRED_EXERCISES[cid]||{id:cid,name:canonicalDisplayName(id),remark:""};}
@@ -471,7 +471,7 @@ function sheetFor(id,session,no){
   const custom=state.customExercises?.[id]?.sheetPath;return custom?pathUrl(custom):"";
 }
 function thumbnailFor(id,session,no){
-  if(id==='ex-elevations-laterales-assis-avec-halteres')return pathUrl('miniatures/G3C/03_elevations_laterales_assis_halteres.png');
+  if(id==='ex-elevations-laterales-assis-avec-halteres')return pathUrl('miniatures/G3C/03_elevations_laterales_assis_halteres.png.webp');
   if(RETIRED_EXERCISES[id])return pathUrl(RETIRED_EXERCISES[id].thumbnail);
   const direct=THUMBNAILS[`${session}|${no}`];
   if(direct&&DATA.sessions?.[session]?.[Math.max(0,(+no||1)-1)]?.id===id)return pathUrl(direct);
@@ -3121,5 +3121,5 @@ render();
 if(isPageReload)requestAnimationFrame(()=>window.scrollTo({top:reloadScrollY,left:0,behavior:"auto"}));
 else if(view.type==="root")restoreTabScroll(tab);
 showBackupReminder();
-if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v88",{updateViaCache:"none"}).catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js?v=2027-v89",{updateViaCache:"none"}).catch(()=>{});
 })();
