@@ -34,6 +34,7 @@ const FitnessInsights = (() => {
     charge_hors_cible:["none","target","Hors cible"],
   })[result?.badge] || (hasHistory?["reference","flag","Référence"]:["none","target","À calibrer"]);
 }
+  const barTypeLabel=e=>FitnessUsage.bar(e)?e.barKind==="fixed"?"Barre préchargée":e.barKind==="plates"||e.loadMode==="plates"?"Barre à disques":"Type de barre non précisé":"";
   const civil = (date) => date.toISOString().slice(0, 10);
   const parse = (day) => new Date(day + "T12:00:00Z");
   const shift = (day, offset) =>
@@ -568,7 +569,7 @@ function overviewDurationBars(series,selectedAnchor=''){
                 .reverse()
                 .map(
                   (o) =>
-                    `<div class="last-row"><span>${formatDate(o.date)} · ${esc(label(o.code))}</span><b>${esc(series(o))}</b></div>`,
+                    `<div class="last-row"><span>${formatDate(o.date)} · ${esc(label(o.code))}${barTypeLabel(o)?" · "+esc(barTypeLabel(o)):""}</span><b>${esc(series(o))}</b></div>`,
                 )
                 .join("") || "Aucune séance enregistrée pour cet exercice.",
             )
@@ -621,7 +622,7 @@ function overviewDurationBars(series,selectedAnchor=''){
           ? `<div class="field"><label>Protocole<select data-insight-date="protocol"><option value="">Dernier protocole</option>${samples
               .map(
                 (o) =>
-                  `<option value="${esc(o.sessionId)}" ${o.sessionId === ui.protocol ? "selected" : ""}>${esc([unitFor(o), o.target, `${o.restSeconds} s`, o.conditions, o.equipmentName, formatDate(o.date)].filter(Boolean).join(" · "))}</option>`,
+                  `<option value="${esc(o.sessionId)}" ${o.sessionId === ui.protocol ? "selected" : ""}>${esc([unitFor(o), o.target, `${o.restSeconds} s`, o.conditions, o.equipmentName, barTypeLabel(o), formatDate(o.date)].filter(Boolean).join(" · "))}</option>`,
               )
               .join("")}</select></label></div>`
           : "") +
@@ -1162,7 +1163,7 @@ function overviewDurationBars(series,selectedAnchor=''){
                   <span class="gold">${String(i + 1).padStart(2, "0")}</span> <b>${esc(e.name)}</b>
                   <span class="history-exercise-status">${esc(status)}</span>
                   ${skipped || !series(e) ? "" :
-                    `<p>${esc(series(e))}</p><small>${e.restSeconds} s${e.conditions ? " · " + esc(e.conditions) : ""}${e.equipmentName ? " · " + esc(e.equipmentName) : ""}</small>
+                    `<p>${esc(series(e))}</p><small>${e.restSeconds} s${e.conditions ? " · " + esc(e.conditions) : ""}${e.equipmentName ? " · " + esc(e.equipmentName) : ""}${barTypeLabel(e)?" · "+esc(barTypeLabel(e)):""}</small>
                     ${referenceLabel(e) && state === "Objectif atteint" ? `<p>${esc(referenceLabel(e))}</p>` : ""}
                     ${nextObjective(e) ? `<p class="tiny muted">Prochain objectif · ${esc(nextObjective(e))}</p>` : ""}
 `}
