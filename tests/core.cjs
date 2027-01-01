@@ -2091,3 +2091,33 @@ test("V89 : prescription kettlebell actuelle et historique V88 conservé",()=>{
   const oldFree={code:"LIBRE",exercises:[{...e,target:"12–15"}]};
   assert.equal(E.savedPlan(oldFree)[0].minReps,12);
 });
+
+test("V89 : suggestions de matériel conservatrices et associations groupées",()=>{
+  const M=FitnessEquipment,E=FITNESS_ENGINE_2027;
+  let lib=M.empty();
+  const put=(x)=>{lib=M.put(lib,x);};
+  put({id:"db",name:"Haltères Basic Fit",type:"dumbbells",loads:[8,10,12]});
+  put({id:"multi",name:"Matrix Poulie Multifonction",type:"stack",loads:[2.3,4.5,6.8,9]});
+  put({id:"tirage",name:"Matrix Poulie de Tirage Vertical / Horizontal",type:"stack",loads:[4.5,11,18,25,32,39,45,52,59,66,73]});
+  put({id:"ez",name:"Barre EZ Basic Fit",type:"hybridBar",fixedLoads:[10,15,20,25,30],barWeight:10,discs:[{weight:1.25,quantity:2},{weight:10,quantity:2}],preferredMode:"plates"});
+  put({id:"kb",name:"Kettlebells",type:"kettlebells",loads:[8,10,12]});
+  const get=id=>E.freeDraft(id).exercises[0];
+  const rows=["ex-developpe-incline-avec-halteres","ex-tirage-vertical-poitrine","ex-tirage-horizontal-a-la-poulie-avec-double-poignee","ex-tirage-vertical-unilateral-poulie-haute","ex-barre-au-front-front-extension","ex-flexion-laterale-avec-kettlebell","ex-leg-extension","ex-ecarte-unilateral-a-la-poulie-basse"].map(get);
+  const old=structuredClone(lib);
+  assert.equal(M.selection(lib,rows[0]).item.id,"db");
+  assert.equal(M.selection(lib,rows[1]).item.id,"tirage");
+  assert.equal(M.selection(lib,rows[2]).item.id,"tirage");
+  assert.equal(M.selection(lib,rows[3]).ambiguous,true);
+  assert.equal(M.selection(lib,rows[4]).item.id,"ez");
+  assert.equal(M.selection(lib,rows[5]).item.id,"kb");
+  assert.equal(M.nextFor(lib,rows[5],8).load,10);
+  assert.equal(M.selection(lib,rows[6]).item,undefined);
+  assert.equal(M.selection(lib,rows[7]).item.id,"multi");
+  const next=M.applyUniqueSuggestions(lib,rows);
+  assert.equal(next.links.length,6);
+  assert.deepEqual(lib,old);
+  assert.equal(M.pendingSuggestions(next,rows).length,1);
+  const chosen=M.assign(next,M.linkProfile(rows[3]),["multi","tirage"],"multi");
+  assert.equal(M.selection(chosen,rows[3]).item.id,"multi");
+  assert.equal(M.nextFor(chosen,{...rows[4],barKind:"fixed"},30).total,32.5);
+});

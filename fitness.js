@@ -1867,7 +1867,9 @@ window.runFitness = async function ({
   function equipmentPhotoMarkup(){
     return '<details class="card" data-equipment-photo><summary>Photographier les charges</summary>'+
       '<p class="tiny muted">Cadrez une seule colonne de poids en kg, sans les numéros de plaques ni la colonne en livres. Vérifiez chaque valeur avant de la conserver.</p>'+
-      '<label class="field">Photo de la colonne de poids<input type="file" accept="image/*" capture="environment" data-field="equipmentPhoto"></label>'+
+      '<div class="equipment-photo-actions"><label class="btn ghost">Prendre une photo<input type="file" accept="image/*" capture="environment" data-field="equipmentCamera"></label>'+
+      '<label class="btn ghost">Importer depuis la galerie<input type="file" accept="image/*" data-field="equipmentPhoto"></label></div>'+
+      '<p class="tiny muted" data-photo-name aria-live="polite">Aucune photo sélectionnée</p>'+
       '<img data-ocr-preview alt="Photo de la colonne" hidden style="max-width:100%;max-height:240px;object-fit:contain">'+
       select("equipmentCrop",{all:"Colonne entière",left:"Moitié gauche",right:"Moitié droite"},"all","Zone à lire")+
       '<label class="field"><span><input type="checkbox" data-field="equipmentKg"> Je confirme que cette colonne est en kg.</span></label>'+
@@ -1884,7 +1886,7 @@ window.runFitness = async function ({
     const dialog=$('dialog[data-overlay="equipment"]');
     const panel=dialog?.querySelector("[data-equipment-photo]");
     if(!panel)return;
-    const photo=panel.querySelector('[data-field="equipmentPhoto"]').files?.[0];
+    const photo=panel.querySelector('[data-field="equipmentPhoto"]').files?.[0]||panel.querySelector('[data-field="equipmentCamera"]').files?.[0];
     const status=panel.querySelector("[data-ocr-status]");
     if(!photo){status.textContent="Sélectionnez une photo.";return;}
     if(!panel.querySelector('[data-field="equipmentKg"]').checked){status.textContent="Confirmez la colonne en kg.";return;}
@@ -1922,9 +1924,9 @@ window.runFitness = async function ({
       btn("equipmentGenerate","Générer les charges")+
       '<div data-equipment-chips class="equipment-chips"></div>'+
       '<div class="equipment-add">'+field("Ajouter un poids (kg)","equipmentExtra","")+btn("equipmentAddLoad","Ajouter")+'</div>'+
-      '<details class="equipment-manual"><summary>Saisie manuelle des charges</summary>'+
+      '<details class="equipment-manual"><summary>Saisir ou coller une liste de charges</summary>'+
       field("Charges (kg)","equipmentLoads",loads.join("; ").replace(/\./g,","),"text")+
-      '<p class="tiny muted">Exemple : 10 ; 15 ; 22,5 ; 30</p></details></div>';
+      '<p class="tiny muted">Collez ici tous les poids séparés par des points-virgules. Exemple : 10 ; 15 ; 22,5 ; 30</p></details></div>';
   }
   function equipmentChips(){
     const host=$('[data-equipment-chips]');if(!host)return;
@@ -1936,7 +1938,27 @@ window.runFitness = async function ({
     $('[data-field="equipmentLoads"]').value=FitnessLoadOCR.format(loads);
     equipmentChips();
   }
-  let equipmentForm=null,equipmentInitial=null,equipmentListScroll=0;
+  let equipmentForm=null,equipmentInitial=null,equipmentListScroll=0,equipmentCarry=null;
+  function equipmentFields(){
+    const out={};
+    for(const el of $('dialog[data-overlay="equipment"]')?.querySelectorAll('[data-field]')||[]){
+      if(["equipmentName","equipmentLoads","equipmentTare","equipmentDiscs","equipmentMode","equipmentMin","equipmentMax","equipmentStep","equipmentExtra"].includes(el.dataset.field))out[el.dataset.field]=el.value;
+    }
+    return out;
+  }
+  function suggestedEquipmentRows(){
+    const rows=[];
+    for(const code of Object.keys(engine.sessions)){
+      for(const row of engine.createDraft(code).exercises){
+        rows.push({...row,...s.settings[code+":"+row.id]});
+      }
+    }
+    for(const id of Object.keys(engine.catalog)){
+      const row=engine.freeDraft(id)?.exercises[0];
+      if(row)rows.push({...row,...s.settings["LIBRE:"+id]});
+    }
+    return rows;
+  }
   function equipmentSnapshot(){
     const dialog=$('dialog[data-overlay="equipment"]');
     return JSON.stringify([...dialog?.querySelectorAll('input,select,textarea')||[]]
@@ -1951,21 +1973,32 @@ window.runFitness = async function ({
     if(equipmentDirty()&&!confirm("Abandonner les modifications non enregistrées de ce matériel ?"))return true;
     equipmentDialog();return true;
   }
-  function equipmentDialog(id, type, fromHistory=false) {
+  function equipmentDialog(id, type, fromHistory=false, carry=null) {
     cancelEquipmentScan();
     const lib = equipmentLibrary(), existing = lib.items.find(x=>x.id===id);
-    const kind = existing?.type || type;
+    const kind = type || existing?.type;
+    const baseline=equipmentInitial;
     const editing = !!kind && Object.hasOwn(equipmentNames,kind);
     const isFixed = FitnessEquipment.fixed.includes(kind);
     const isHybrid = kind==="hybridBar";
-    const list = lib.items.map(item => '<div class="card"><b>'+E(item.name)+'</b><p class="tiny muted">'+
+    const list = lib.items.map(item => '<button class="card equipment-list-item" data-do="equipmentEdit:'+E(item.id)+'"><span><b>'+E(item.name)+'</b><small class="muted">'+
       E(equipmentNames[item.type])+' · '+E(item.loads?item.loads.length+" charges":item.fixedLoads?item.fixedLoads.length+" charges fixes et "+item.discs.length+" types de disques":item.discs.length+" types de disques")+
-      '</p>'+btn("equipmentEdit:"+item.id,"Modifier")+' '+btn("equipmentDelete:"+item.id,"Supprimer")+'</div>').join("");
+      '</small></span>'+icon("chevron")+'</button>').join("");
+    const suggestions=FitnessEquipment.pendingSuggestions(lib,suggestedEquipmentRows());
+    const unique=suggestions.filter(x=>x.choices.length===1),ambiguous=suggestions.filter(x=>x.choices.length>1);
+    const suggestionMarkup=suggestions.length?'<section class="card equipment-suggestions"><h4>Associations suggérées</h4>'+
+      (unique.length?'<p class="tiny muted">'+unique.length+' mouvement(s) avec un matériel reconnu.</p><details><summary>Voir les propositions</summary>'+
+      unique.map(x=>'<p class="tiny">'+E(x.exercise.name)+' · '+E(x.choices[0].name)+'</p>').join("")+'</details>'+
+      btn("equipmentAutoAssign","Associer les mouvements reconnus",true):"")+
+      ambiguous.map(x=>'<div class="equipment-ambiguous"><b>'+E(x.exercise.name)+'</b>'+
+      select("equipmentSuggestion:"+encodeURIComponent(x.profile),Object.fromEntries([["","Choisir le matériel"],...x.choices.map(item=>[item.id,item.name])]),"","Matériel compatible")+'</div>').join("")+'</section>':"";
     const types = Object.entries(equipmentNames).filter(([key])=>key!=="cable").map(([key,title])=>btn("equipmentNew:"+key,title)).join(" ");
     let body;
     if(editing) {
       body = '<p class="tiny muted">'+E(equipmentNames[kind])+'</p>'+
         field("Nom du matériel","equipmentName",existing?.name||"","text")+
+        (existing?select("equipmentType",Object.fromEntries(Object.entries(equipmentNames).filter(([k])=>k!=="cable"||kind==="cable")),kind,"Type de matériel")+
+        '<p class="tiny muted">Changez la catégorie pour corriger ce matériel. Pour un équipement physique différent, créez un nouveau matériel.</p>':"")+
         (isFixed||isHybrid?'<h4>'+ (isHybrid?"Charges fixes":"Charges disponibles") +'</h4>'+equipmentLoadPicker(existing?.loads||existing?.fixedLoads||[]):"")+
         (["cable","stack"].includes(kind)?equipmentPhotoMarkup():"")+
         (!isFixed?field(kind==="plateMachine"?"Charge à vide connue (kg)":"Poids de la barre à vide (kg)","equipmentTare",existing?.barWeight??"")+
@@ -1973,10 +2006,12 @@ window.runFitness = async function ({
           field("Disques : poids × quantité totale","equipmentDiscs",(existing?.discs||[]).map(d=>d.weight.toLocaleString("fr-FR")+" × "+d.quantity).join("; "),"text")+
           '<p class="tiny muted">Exemple : 1,25 × 2 ; 5 × 4 ; 10 × 2</p>'+
           (kind!=="plateMachine"?select("equipmentMode",{total:"Charge totale",plates:"Disques par côté"},existing?.preferredMode||"total","Affichage préféré"):""):"")+
-        btn("equipmentSave:"+kind+":"+(existing?.id||""),"Enregistrer",true)+" "+btn("equipment","Retour");
-    } else body=(list||'<p class="muted">Aucun matériel enregistré.</p>')+
-      '<h3>Ajouter un matériel</h3><div class="modal-actions">'+types+'</div>'+btn("close","Fermer");
-    const markup='<div class="modal"><h3>Mon matériel</h3>'+body+'</div>';
+        '<div class="modal-actions">'+btn("equipmentSave:"+kind+":"+(existing?.id||""),"Enregistrer",true)+" "+btn("equipment","Retour")+'</div>'+
+        (existing?btn("equipmentDelete:"+existing.id,"Supprimer ce matériel"):"");
+    } else body='<p class="tiny muted">'+lib.items.length+' équipement(s) enregistré(s)</p>'+
+      (list||'<p class="muted">Aucun matériel enregistré.</p>')+suggestionMarkup+
+      '<details class="equipment-types" '+(lib.items.length?"":"open")+'><summary>Ajouter un matériel</summary><div class="modal-actions">'+types+'</div></details>';
+    const markup='<div class="modal equipment-page"><header class="equipment-header">'+btn(editing?"equipment":"close","← Retour")+'<h3>Mon matériel</h3></header>'+body+'</div>';
     const current=$('dialog[data-overlay="equipment"]');
     if(current){
       if(editing&&!equipmentForm)equipmentListScroll=current.querySelector(".modal")?.scrollTop||0;
@@ -1989,8 +2024,15 @@ window.runFitness = async function ({
     }
     const previous=equipmentForm;
     equipmentForm=editing?{id:existing?.id||null,type:kind}:null;
+    if(carry){
+      equipmentCarry=carry;
+      for(const [key,val] of Object.entries(carry)){
+        const el=$('[data-field="'+key+'"]');if(el)el.value=val;
+      }
+    }else equipmentCarry=null;
     equipmentChips();
-    equipmentInitial=editing?equipmentSnapshot():null;
+    equipmentInitial=editing?(carry?baseline:equipmentSnapshot()):null;
+    if(carry&&history.state?.equipmentForm)history.replaceState({...history.state,equipmentForm},"");
     if(editing&&current&&!previous&&!fromHistory)
       history.pushState({...navState(),fitnessOverlay:"equipment",fitnessOverlayId:current.dataset.navId,equipmentForm},"");
     if(!editing&&!fromHistory&&history.state?.equipmentForm)history.replaceState({...navState(),fitnessOverlay:"equipment",fitnessOverlayId:current?.dataset.navId},"");
@@ -2260,6 +2302,13 @@ window.runFitness = async function ({
         if(loads)setEquipmentLoads(loads.filter(x=>x!==Number(i)));
         return;
       }
+      case "equipmentAutoAssign": {
+        const lib=equipmentLibrary(), next=FitnessEquipment.applyUniqueSuggestions(lib,suggestedEquipmentRows());
+        s.equipment=next;
+        await save();
+        if(!error)equipmentDialog();
+        return;
+      }
       case "equipmentNew":
         equipmentDialog(null,i);
         return;
@@ -2271,7 +2320,7 @@ window.runFitness = async function ({
         if(!item||!confirm("Supprimer "+item.name+" et ses associations ? Les performances seront conservées.")) return;
         s.equipment=FitnessEquipment.remove(equipmentLibrary(),i);
         await save();
-        if(!error)equipmentDialog();
+        if(!error&&!equipmentBack(true))equipmentDialog();
         return;
       }
       case "equipmentSave": {
@@ -2284,7 +2333,23 @@ window.runFitness = async function ({
           item.preferredMode=value("equipmentMode");
           if(i==="hybridBar")item.fixedLoads=FitnessEquipment.parseLoads(value("equipmentLoads"));
         }
-        s.equipment=FitnessEquipment.put(lib,item);
+        const previous=lib.items.find(x=>x.id===item.id);
+        let next=FitnessEquipment.put(lib,item);
+        if(previous&&previous.type!==item.type){
+          const incompatible=next.links.filter(link=>{
+            if(!link.ids.includes(item.id))return false;
+            try{
+              const [id,loadBasis,conditions,mode]=JSON.parse(link.profile);
+              return !FitnessEquipment.compatible(next.items.find(x=>x.id===item.id),{id,loadBasis,conditions,loadMode:mode});
+            }catch(_){return true;}
+          });
+          if(!confirm("Confirmer le changement de catégorie ? Les anciennes performances restent intactes."+(incompatible.length?" "+incompatible.length+" association(s) incompatible(s) seront retirées.":"")))return;
+          for(const link of incompatible){
+            const ids=link.ids.filter(id=>id!==item.id);
+            next=FitnessEquipment.assign(next,link.profile,ids,ids.includes(link.primary)?link.primary:undefined);
+          }
+        }
+        s.equipment=next;
         await save();
         if(!error&&!equipmentBack(true))equipmentDialog();
         return;
@@ -3189,15 +3254,18 @@ window.runFitness = async function ({
     if (committing) return;
     const el = ev.target,
       k = el.dataset.field;
-    if (["equipmentPhoto","equipmentCrop","equipmentKg"].includes(k)) {
+    if (["equipmentPhoto","equipmentCamera","equipmentCrop","equipmentKg"].includes(k)) {
       cancelEquipmentScan();
       const panel=el.closest("[data-equipment-photo]");
       if(!panel)return;
       panel.querySelector("[data-ocr-review]").hidden=true;
       panel.querySelector("[data-ocr-status]").textContent="";
       panel.querySelector('[data-do="equipmentScan"]').disabled=false;
-      if(k==="equipmentPhoto"){
-        const image=panel.querySelector("[data-ocr-preview]"),file=el.files?.[0];
+      if(k==="equipmentPhoto"||k==="equipmentCamera"){
+        const other=panel.querySelector('[data-field="'+(k==="equipmentPhoto"?"equipmentCamera":"equipmentPhoto")+'"]');
+        if(el.files?.length)other.value="";
+        const image=panel.querySelector("[data-ocr-preview]"),file=el.files?.[0]||other.files?.[0];
+        panel.querySelector("[data-photo-name]").textContent=file?.name||"Aucune photo sélectionnée";
         image.hidden=true;image.removeAttribute("src");
         if(file&&file.type.startsWith("image/")&&file.size<=25*1024*1024){
           const url=URL.createObjectURL(file);
@@ -3206,6 +3274,18 @@ window.runFitness = async function ({
           image.src=url;
         }
       }
+      return;
+    }
+    if(k==="equipmentType"&&equipmentForm?.id&&Object.hasOwn(equipmentNames,el.value)){
+      equipmentDialog(equipmentForm.id,el.value,true,{...(equipmentCarry||{}),...equipmentFields()});
+      return;
+    }
+    if(k?.startsWith("equipmentSuggestion:")&&el.value){
+      const profile=decodeURIComponent(k.slice("equipmentSuggestion:".length));
+      const lib=equipmentLibrary(), suggestion=FitnessEquipment.pendingSuggestions(lib,suggestedEquipmentRows()).find(x=>x.profile===profile);
+      if(!suggestion?.choices.some(x=>x.id===el.value))return;
+      s.equipment=FitnessEquipment.assign(lib,profile,suggestion.choices.map(x=>x.id),el.value);
+      save().then(()=>{if(!error)equipmentDialog();}).catch(report);
       return;
     }
     if (k === "sleepDate") {

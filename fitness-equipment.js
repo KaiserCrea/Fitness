@@ -89,19 +89,65 @@ const FitnessEquipment = (() => {
     .map(id=>lib.items.find(x=>x.id===id)).filter(Boolean);
   // A shared equipment association does not depend on the display mode of a bar.
   const linkProfile=e=>JSON.stringify([e.id,e.loadBasis,e.conditions||""]);
+  const norm = value => String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const barTypes = ["fixedBar","plateBar","hybridBar"];
+  // A single implement recorded as total has the same numeric mass as the
+  // equipment inventory's per-implement unit. Never reinterpret two implements.
+  const singleImplement = (item,e) => e.loadBasis==="total" && (
+    item.type==="kettlebells" && e.id==="ex-flexion-laterale-avec-kettlebell" ||
+    item.type==="dumbbells" && e.id==="ex-extension-triceps-au-dessus-de-la-tete-avec-haltere");
   function compatible(item,e){
-    return item.mode===e.loadBasis &&
+    return (item.mode===e.loadBasis||singleImplement(item,e)) &&
       (item.type!=="fixedBar"||e.loadMode!=="plates"&&e.barKind!=="plates") &&
       (item.type!=="plateBar"||e.barKind!=="fixed");
+  }
+  // Conservative, explainable recognition. A shared unit or a brand alone
+  // never identifies a particular machine. Manual associations take priority.
+  function suggests(item,e){
+    if(!compatible(item,e))return false;
+    const id=norm(e.id), name=norm(item.name), movement=norm(e.name);
+    const ex=id+" "+movement;
+    if(item.type==="dumbbells")return e.loadBasis==="per_hand"&&/\bhaltere[s]?\b/.test(ex)||singleImplement(item,e);
+    if(item.type==="kettlebells")return /\bkettlebell[s]?\b/.test(ex);
+    if(barTypes.includes(item.type)){
+      const ez=/\bez\b/.test(ex)||e.id==="ex-barre-au-front-front-extension";
+      if(ez)return /\bez\b/.test(name);
+      return ["ex-rowing-barre","ex-souleve-de-terre-roumain"].includes(e.id)&&/\bbarre droite\b/.test(name)&&! /\bez\b/.test(name);
+    }
+    const dedicated=/\btirage\b/.test(name)&&/\b(vertical|horizontal)\b/.test(name);
+    const multi=/\bpoulie\b/.test(name)&&/\b(multi\s*fonction[s]?|multiface|reglable|vis a vis)\b/.test(name);
+    const vertical=/\btirage vertical\b/.test(ex), horizontal=/\btirage horizontal\b/.test(ex);
+    if(dedicated)return vertical&&/\bvertical\b/.test(name)||horizontal&&/\bhorizontal\b/.test(name);
+    if(multi)return (/\bpoulie\b/.test(ex)&&(!vertical&&!horizontal||/\bunilateral\b/.test(ex)))||
+      ["ex-biceps-black-jack","ex-tirage-menton","ex-oiseau-poulie"].includes(e.id);
+    // Machine-specific profiles are suggested only on explicit matching names.
+    const terms=["reverse pec deck","pec deck","leg extension","leg curl assis","leg curl allonge","leg press","hack squat","mollets assis","mollets debout","chest press","adduction","abduction","dips assis","rowing assis","machine convergente"];
+    const family=terms.find(t=>name.includes(t));
+    if(!family)return false;
+    if(family==="pec deck"&&ex.includes("reverse pec deck"))return false;
+    return ex.includes(family);
+  }
+  const candidates=(lib,e)=>lib.items.filter(item=>suggests(item,e));
+  function pendingSuggestions(lib,exercises){
+    const unique=new Map(exercises.map(e=>[linkProfile(e),e]));
+    return [...unique].flatMap(([profile,e])=>{
+      if(lib.links.some(l=>l.profile===profile||l.profile===JSON.stringify([e.id,e.loadBasis,e.conditions||"","plates"])))return [];
+      const choices=candidates(lib,e);
+      return choices.length?[{profile,exercise:e,choices}]:[];
+    });
+  }
+  function applyUniqueSuggestions(lib,exercises){
+    return pendingSuggestions(lib,exercises).filter(x=>x.choices.length===1)
+      .reduce((acc,x)=>assign(acc,x.profile,[x.choices[0].id],x.choices[0].id),lib);
   }
   function selection(lib,e){
     const base=linkProfile(e);
     const link=lib.links.find(x=>x.profile===base)||
       lib.links.find(x=>x.profile===JSON.stringify([e.id,e.loadBasis,e.conditions||"","plates"]));
-    const choices=(link?.ids||[]).map(id=>lib.items.find(x=>x.id===id)).filter(x=>x&&compatible(x,e));
+    const choices=link?link.ids.map(id=>lib.items.find(x=>x.id===id)).filter(x=>x&&compatible(x,e)):candidates(lib,e);
     const item=e.equipmentId?lib.items.find(x=>x.id===e.equipmentId&&compatible(x,e)):
       choices.length===1?choices[0]:choices.find(x=>x.id===link?.primary);
-    return {choices,item,ambiguous:!!link&&!item||!!e.equipmentId&&!item};
+    return {choices,item,ambiguous:!item&&(!!link||!!e.equipmentId||choices.length>1),suggested:!link&&choices.length>0};
   }
   function nextFor(lib,e,load,increment){
     const mode=e.loadMode==="plates"?"plates":e.loadBasis;
@@ -109,6 +155,7 @@ const FitnessEquipment = (() => {
     if(ambiguous)return {state:"select"};
     if(!item)return FitnessAdaptive.nextLoad({load,mode,increment});
     let config=resolver(item);
+    if(config&&singleImplement(item,e))config={...config,mode:e.loadBasis};
     // For a machine loaded with plates the displayed resistance depends on its
     // mechanics. Only a deliberately configured manual step is permitted.
     if(!config)return FitnessAdaptive.nextLoad({load,mode,increment});
@@ -147,6 +194,6 @@ const FitnessEquipment = (() => {
       return {weight:Number(match[1].replace(",",".")),quantity:Number(match[2])};
     });
   }
-  return {empty,kinds,fixed,modeFor,normalize,valid,put,remove,assign,assigned,compatible,resolver,linkProfile,selection,nextFor,parseLoads,parseDiscs,generateLoads};
+  return {empty,kinds,fixed,modeFor,normalize,valid,put,remove,assign,assigned,compatible,resolver,linkProfile,selection,nextFor,parseLoads,parseDiscs,generateLoads,suggests,pendingSuggestions,applyUniqueSuggestions};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=FitnessEquipment;
