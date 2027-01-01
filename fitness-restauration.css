@@ -602,3 +602,47 @@ dialog[data-overlay="equipment"] [data-equipment-photo] [data-do="equipmentScan"
 
 /* Keep the equipment page independently scrollable inside the native dialog. */
 dialog[data-overlay="equipment"] .modal.equipment-page{touch-action:pan-y;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch}
+
+/* V91 — safe viewport, progressive disclosure and compact movement dashboard. */
+dialog.fitness-overlay[data-overlay="muscles"][open],
+dialog.fitness-overlay[data-overlay="sheet"][open]{
+  position:fixed;inset:0;width:100%;height:100%;height:100dvh;
+  max-width:none;max-height:100dvh;box-sizing:border-box;
+  padding:calc(var(--safe-top) + 12px) 10px calc(var(--safe-bottom) + 12px);
+  display:flex;align-items:center;justify-content:center;overflow:hidden;
+}
+dialog[data-overlay="muscles"] .muscle-modal,
+dialog[data-overlay="sheet"] .movement-sheet{
+  width:min(100%,430px);max-height:100%;min-height:0;
+  box-sizing:border-box;overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior-y:contain;border-radius:15px;
+}
+dialog[data-overlay="sheet"] .movement-sheet{height:100%;padding-bottom:8px}
+.movement-toolbar{position:sticky;top:0;z-index:15;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;background:#101112f5;border-bottom:1px solid #55462d}
+.movement-toolbar>span{font-size:12px;letter-spacing:.03em;color:#e5c688}
+.movement-toolbar .sheet-close{position:static;float:none;flex:none;margin:0;min-height:36px;padding:6px 12px;font-size:13px}
+.movement-sheet-content{padding:10px 10px 0;gap:9px}
+.movement-sheet-content .card{padding:11px 12px;box-shadow:none;border-color:#594b33}
+.movement-sheet-content .movement-synthesis{border-color:#b5975d;background:linear-gradient(140deg,#2b2417,#111313 75%);box-shadow:inset 0 1px 0 #f1d39328,0 0 7px #cfa35625}
+.movement-kicker{font-size:11px;font-weight:600;letter-spacing:.055em;text-transform:uppercase;color:#cfb47d;margin-bottom:6px}
+.movement-status{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.movement-status strong{font-family:Georgia,serif;font-size:21px;color:#f2d394}
+.movement-status span,.movement-last small{font-size:11px;color:#c6baaa}
+.movement-target{border-top:1px solid #55462d;margin-top:9px;padding-top:9px}
+.movement-target h3{font-size:14px;margin:0 0 4px;color:#d9bd87}
+.movement-goal-main{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:3px 8px}
+.movement-goal-main b{font-size:clamp(23px,6vw,29px)}
+.movement-goal-main strong{font-size:14px}
+.movement-reps{padding:6px;font-size:16px}
+.movement-last{margin-top:9px;padding-top:8px;border-top:1px solid #55462d;display:grid;gap:3px}
+.movement-last h4{font-size:12px;color:#d9bd87;margin:0}
+.movement-last p{margin:0}
+.movement-recommendations h3{margin:0 0 5px;font-size:18px}
+.movement-action-text{font-size:14px;line-height:1.45}
+.movement-subsection{padding:10px 0;border-top:1px solid #443623;min-width:0}
+.movement-analysis>summary,.movement-history>summary,.movement-anatomy>summary,.movement-settings>summary{font-size:16px;font-weight:500;min-height:34px}
+.movement-sheet .movement-settings{margin:9px 10px;padding:11px 12px;border-color:#594b33;box-shadow:none}
+.muscle-modal>h3{margin-top:0;outline:none}
+.muscle-modal .modal-actions{padding-bottom:4px}
+.muscle-selection-hint{margin:10px 0;color:#d2c19e;text-align:center}
+@media(max-width:340px){.movement-sheet-content{padding:8px 8px 0}.movement-hero{gap:8px}.movement-hero .thumb{width:64px;height:64px;flex-basis:64px}.movement-toolbar{padding:7px 10px}.movement-sheet-content .card{padding:10px}}

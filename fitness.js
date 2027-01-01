@@ -411,11 +411,11 @@ window.runFitness = async function ({
   }
   const verifiedMedia = {
     "ex-releve-jambes-suspendu": {
-      sheet: "fiches/ABDOS/A/G2A_EX08_Releve de jambes.png",
+      // L’ancienne illustration statique n’est plus utilisée.
     },
     "ex-crunch-a-la-poulie-haute-a-genoux": {
       image: "miniatures/FM1/08_crunch_poulie_haute_a_genoux.jpg.webp",
-      sheet: "fiches/FM1/FM1_EX08_Crunch a la poulie haute a genoux.png",
+
     },
   };
   function media(id, code) {
@@ -429,7 +429,7 @@ window.runFitness = async function ({
           {
             code: s,
             image: FITNESS_THUMBNAILS[slot],
-            sheet: FITNESS_OCCURRENCE_SHEETS[slot],
+
           },
         ];
       },
@@ -437,11 +437,11 @@ window.runFitness = async function ({
     const exact = matches.find((m) => m.code === code);
     return {
       image: exact?.image || matches.find((m) => m.image)?.image,
-      sheet: exact?.sheet || matches.find((m) => m.sheet)?.sheet,
+
     };
   }
-  const sheetAction = (id, code, sheet) =>
-    `data-do="sheet:${E(sheet||"")}" data-exercise-id="${E(id)}" data-session-code="${E(code||"LIBRE")}"`;
+  const sheetAction = (id, code) =>
+    `data-do="sheet:" data-exercise-id="${E(id)}" data-session-code="${E(code||"LIBRE")}"`;
   function thumb(id, clickable = true, code) {
     const { image } = media(id, code);
     if (!image) return '<span class="thumb"><span class="workout-placeholder" aria-hidden="true">' + icon("dumbbell") + "</span></span>";
@@ -480,7 +480,7 @@ window.runFitness = async function ({
             if(!first)return "";
             return `<details class="library-row"><summary>${thumb(e.id, false)}<span class="library-copy"><b class="ex-name">${E(e.name)}</b>
           <span class="ex-sub">${codes.length} séance(s) · ${first.sets.length} × ${E(first.target)} · ${first.restSeconds} s</span></span></summary>
-          <div><button class="btn ghost" ${sheetAction(e.id, codes[0]||"LIBRE", media(e.id).sheet)}>Fiche intelligente</button>
+          <div><button class="btn ghost" ${sheetAction(e.id, codes[0]||"LIBRE")}>Fiche intelligente</button>
           ${codes.map((code) => btn("detail:" + code, label(code))).join("")}${btn("performance:" + e.id, "Performances")}</div></details>`;
           })
           .join("") || '<div class="empty">Aucun exercice dans ce groupe.</div>'
@@ -505,7 +505,7 @@ window.runFitness = async function ({
     loadLabel: (...args) => loadLabel(...args),
     nextObjective: (...args) => nextObjective(...args),
     referenceLabel: (e) => attemptWords[attemptFor(e)?.reference] || "",
-    movementSheetButton:(id)=>{const code=Object.keys(engine.sessions).find(code=>engine.occurrence(code,id))||"LIBRE";return `<button class="btn ghost block" ${sheetAction(id,code,media(id,code).sheet)}>Fiche intelligente</button>`;},
+    movementSheetButton:(id)=>{const code=Object.keys(engine.sessions).find(code=>engine.occurrence(code,id))||"LIBRE";return `<button class="btn ghost block" ${sheetAction(id,code)}>Fiche intelligente</button>`;},
     today,
   });
   const proposals = (e, code, rows = observations()) => FitnessUsage.seed(equipmentRow(e), rows, FitnessUsage.plates(e) ? null : FitnessReferences.historical(
@@ -540,7 +540,7 @@ window.runFitness = async function ({
       <div class="ex-sub">${E(FitnessInsights.groupOf(e))}${e.note ? " · " + E(e.note) : ""}</div>
       <div class="program-prescription" data-program-goal>${E(repTarget(row, objective.reps))} · ${row.restSeconds} s</div>
       <div class="ex-sub">${E(goalLoadLabel(row, objective, awaitingLoad,equipmentProposal))}${indicative && objective.load !== null ? " · repère indicatif" : ""}</div></div>
-      <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche intelligente">${icon("chevron")}</button></div>`;
+      <button class="backlink chev" ${sheetAction(e.id, code)} aria-label="Fiche intelligente">${icon("chevron")}</button></div>`;
   }
   const attemptWords = {
     atteint: "Objectif atteint", intermediaire: "Objectif intermédiaire atteint", non_atteint: "Objectif non atteint", initiale: "Référence initiale",
@@ -577,7 +577,7 @@ window.runFitness = async function ({
         ${attempt ? `<div class="ex-ref" data-next-objective>Prochain objectif · ${E(repTarget(e, attempt.next.objective.reps))} · ${e.restSeconds} s<br>${E(goalLoadLabel(e, attempt.next.objective, attempt.next.awaitingLoad,attempt.next.equipmentProposal))}${!attempt.next.awaitingLoad&&equipmentNote(attempt.next.equipmentProposal)?`<br><small>${E(equipmentNote(attempt.next.equipmentProposal))}</small>`:""}</div>` : ""}
         ${attempt?.reference && attempt.status === "atteint" ? `<div class="tiny muted">${attemptWords[attempt.reference]}</div>` : ""}
       </div>
-      <button class="backlink chev" ${sheetAction(e.id, code, media(e.id, code).sheet)} aria-label="Fiche intelligente">${icon("chevron")}</button>
+      <button class="backlink chev" ${sheetAction(e.id, code)} aria-label="Fiche intelligente">${icon("chevron")}</button>
       <div class="status-actions">
         <button class="status-btn ${resolved ? "sel" : ""}" data-status="${resolved}" data-do="exercise:${i}" aria-haspopup="dialog"
           ${hasTransition && status === "Non réalisé" ? 'disabled title="Retirez le statut Non réalisé pour choisir cet exercice."' : ""}>
@@ -2061,19 +2061,19 @@ window.runFitness = async function ({
       '<svg viewBox="0 0 320 96" role="img" aria-label="'+E(title+" · "+usable.length+" relevés comparables")+'"><path d="M24 18 H296 M24 48 H296 M24 78 H296" stroke="#483a27" stroke-width="1" fill="none"/>'+lines+dots+'</svg>'+
       '<div class="movement-dates"><span>'+E(points[0].date)+'</span><span>'+E(points.at(-1).date)+'</span></div></div>';
   }
-  let muscleView={period:"week",anchor:today(),key:"direct",zone:"sideDelt"};
+  let muscleView={period:"week",anchor:today(),key:"direct",zone:null};
   function muscleDialog(reset=false){
-    if(reset){const u=insights.saveUI();muscleView={period:u.op||"week",anchor:u.oa||today(),key:"direct",zone:"sideDelt"};}
+    if(reset){const u=insights.saveUI();muscleView={period:u.op||"week",anchor:u.oa||today(),key:"direct",zone:null};}
     const range=FitnessMuscles.period(s,muscleView.period,muscleView.anchor);
     const planRows=FitnessMuscles.planned(s,range,engine);
     const model=FitnessMuscles.aggregate(s.logs,planRows,range,s.muscleOverrides||{});
     const markup=FitnessMuscleView.render(model,muscleView,range,E,btn,!!s.start);
     const dialog=$('dialog[data-overlay="muscles"]');
     if(dialog){
-      const scroll=dialog.querySelector(".modal")?.scrollTop||0;
+      const scroll=reset?0:(dialog.querySelector(".modal")?.scrollTop||0);
       dialog.innerHTML=markup;
       dialog.querySelector(".modal").scrollTop=scroll;
-    }else openOverlay("muscles",markup);
+    }else {const opened=openOverlay("muscles",markup);opened.querySelector(".modal").scrollTop=0;}
   }
   function muscleAnatomyMarkup(e,open=false){
     const map=FitnessMuscles.mapping(e.id,s.muscleOverrides||{});
@@ -2094,7 +2094,7 @@ window.runFitness = async function ({
     const source=p?.source==="manual"?"Réglage personnalisé":p?.source==="learned"?"Rythme appris":"Repères provisoires";
     const current=s.paceSettings?.[e.id];
     const options=Object.fromEntries([["","Automatique (recommandé)"],...Array.from({length:13},(_,i)=>[String(i+4),(i+4)+" séances comparables"])]);
-    return '<section class="card movement-pace"><h3>Rythme de progression</h3><div class="pace-summary"><b>'+E(title)+'</b><small>'+E(source)+'</small></div>'+
+    return '<section class="movement-pace movement-subsection"><h3>Rythme de progression</h3><div class="pace-summary"><b>'+E(title)+'</b><small>'+E(source)+'</small></div>'+
       (p?'<div class="metrics movement-metrics"><div class="metric"><b>'+p.withoutGain+'</b><span>Séances sans nouveau meilleur</span></div><div class="metric"><b>'+E(p.usual===null?"—":p.usual.toLocaleString("fr-FR"))+'</b><span>Intervalle habituel entre progrès</span></div></div>'+
         '<p class="tiny muted">'+(p.usual===null?"Apprentissage : "+p.intervals+" / 3 intervalles terminés au minimum.":"Calcul sur "+p.intervals+" intervalles terminés.")+'</p>'+
         '<p class="tiny muted">Vigilance : '+p.vigilance+' · Stagnation : '+p.stagnation+' · Prolongée : '+p.prolonged+' séances sans nouveau meilleur.</p>':
@@ -2127,32 +2127,41 @@ window.runFitness = async function ({
     const repRecord=model.repsRecord?model.repsRecord.sets.reduce((n,set)=>n+set.reps,0)+" rép.":"—";
     const recordNote=model.repsRecord?"À "+loadLabel(FitnessUsage.uniformLoad(model.repsRecord.sets),row):"À charge identique";
     const suggestion=goal.proposal.reps.some(n=>Number.isInteger(n))?goal.proposal.reps.map(n=>n??"—").join(" / "):"À calibrer";
+    const trend=model.analysis?FITNESS_PROGRESSION_2027.trendLabel(model.analysis):"À calibrer";
+    const primary=recommendations[0];
+    const remaining=recommendations.slice(1);
+    const recommendationDetails=r=>'<details class="recommendation-item"><summary>'+E(r.title)+'</summary><p>'+E(r.reason)+'</p><p>'+E(r.action)+'</p></details>';
+    const lastMarkup=model.last?
+      '<b>'+E(loadLabel(FitnessUsage.uniformLoad(model.last.sets),row))+' · '+E(reps)+'</b><small>'+E(fmtDate(model.last.date))+' · '+E(label(model.last.code))+'</small>':
+      '<p class="muted">Aucune réalisation comparable enregistrée.</p>';
     return '<section class="movement-sheet-content" data-movement-id="'+E(e.id)+'">'+
-      '<div class="movement-hero">'+thumb(e.id,false,code)+'<div><span class="tiny muted">FICHE INTELLIGENTE</span><h2>'+E(e.name)+'</h2><p>'+E(FitnessInsights.groupOf(e))+' · '+E(repTarget(e,e.target))+' · '+e.restSeconds+' s</p></div></div>'+
-      '<section class="card movement-goal"><h3>Prochain objectif</h3><div class="movement-goal-main"><b>'+E(repTarget(row,goal.objective.reps))+'</b><strong>'+E(goalLoadLabel(row,goal.objective,goal.awaitingLoad,goal.equipmentProposal))+'</strong></div>'+
+      '<div class="movement-hero">'+thumb(e.id,false,code)+'<div><span class="tiny muted">ANALYSE ADAPTATIVE</span><h2>'+E(e.name)+'</h2><p>'+E(FitnessInsights.groupOf(e))+' · '+E(repTarget(e,e.target))+' · '+e.restSeconds+' s</p></div></div>'+
+      '<section class="card movement-goal movement-synthesis"><div class="movement-kicker">Synthèse intelligente</div>'+
+      '<div class="movement-status"><strong>'+E(trend)+'</strong><span>'+model.sameProtocol+' séance'+(model.sameProtocol===1?'':'s')+' comparable'+(model.sameProtocol===1?'':'s')+'</span></div>'+
+      '<div class="movement-target"><h3>Prochain objectif</h3><div class="movement-goal-main"><b>'+E(repTarget(row,goal.objective.reps))+'</b><strong>'+E(goalLoadLabel(row,goal.objective,goal.awaitingLoad,goal.equipmentProposal))+'</strong></div>'+
       '<p class="tiny muted">Suggestion série par série</p><div class="movement-reps">'+E(suggestion)+'</div>'+
       (selected?'<p class="tiny muted">Matériel · '+E(selected.name)+'</p>':"")+
       (goal.equipmentProposal?'<p class="tiny muted">'+E(equipmentNote(goal.equipmentProposal))+'</p>':"")+
-      (goal.indicative?'<p class="tiny muted">Repère indicatif, à confirmer en séance.</p>':"")+'</section>'+
-      '<section class="card"><h3>Dernière réalisation comparable</h3>'+(model.last?
-      '<b>'+E(loadLabel(FitnessUsage.uniformLoad(model.last.sets),row))+' · '+E(reps)+'</b><p class="tiny muted">'+E(fmtDate(model.last.date))+' · '+E(label(model.last.code))+'</p>':
-      '<p class="muted">Aucune réalisation comparable enregistrée.</p>')+
+      (goal.indicative?'<p class="tiny muted">Repère indicatif, à confirmer en séance.</p>':"")+'</div>'+
+      '<div class="movement-last"><h4>Dernière réalisation comparable</h4>'+lastMarkup+
       (latest&&latest!==model.last?'<p class="tiny muted">Dernière saisie : '+E(series(latest)||"Partiel")+' · non comparable</p>':"")+
-      (model.latestAttempt?'<p class="tiny muted">'+E(attemptWords[model.latestAttempt.status]||"")+'</p>':"")+'</section>'+
-      '<section class="card"><h3>Évolution & records</h3><p class="tiny muted">'+E(summary)+'</p>'+
+      (model.latestAttempt?'<p class="tiny muted">'+E(attemptWords[model.latestAttempt.status]||"")+'</p>':"")+'</div></section>'+
+      '<section class="card movement-recommendations"><div class="movement-kicker">Action recommandée</div>'+
+      (primary?'<h3>'+E(primary.title)+'</h3><p class="movement-action-text">'+E(primary.action)+'</p><details class="recommendation-item"><summary>Pourquoi cette recommandation ?</summary><p>'+E(primary.reason)+'</p></details>':'<p>'+E(model.advice)+'</p>')+
+      remaining.map(recommendationDetails).join("")+
+      '<p class="tiny muted">Conseils indicatifs · aucune modification automatique.</p></section>'+
+      '<details class="card movement-analysis"><summary>Analyse & progression</summary><section class="movement-subsection"><h3>Évolution & records</h3><p class="tiny muted">'+E(summary)+'</p>'+
       '<div class="metrics movement-metrics">'+metric(model.sameProtocol,"Séances comparables")+metric(loadRecord,"Charge maximale comparable")+metric(repRecord,"Record à charge égale")+metric(model.totalSets,"Séries réalisées · tous protocoles")+'</div>'+
       '<p class="tiny muted">'+E(recordNote)+' · Les différents matériels, repos et prescriptions sont séparés.</p>'+
       (e.loadBasis==="bodyweight"?"":movementChart(model.points,"load","Charges",FitnessUsage.plates(row)?"kg/côté":"kg"))+
       movementChart(model.points,"reps","Répétitions totales","rép.")+
       '<p class="tiny muted">12 dernières séances comparables au maximum. Une charge mixte interrompt sa courbe.</p></section>'+
-      movementPaceMarkup(e,code,model.analysis)+
+      movementPaceMarkup(e,code,model.analysis)+'</details>'+
       muscleAnatomyMarkup(e)+
-      '<section class="card movement-recommendations"><h3>Conseils de progression</h3>'+
-      recommendations.map(r=>'<details class="recommendation-item"><summary>'+E(r.title)+'</summary><p>'+E(r.reason)+'</p><p>'+E(r.action)+'</p></details>').join("")+
-      '<p class="tiny muted">Conseils indicatifs · aucune modification automatique.</p></section>'+
-      '<section class="card"><h3>Historique récent</h3>'+(history||'<p class="muted">Aucune performance enregistrée.</p>')+
+      '<details class="card movement-history"><summary>Historique & tendance'+(model.history.length?' · '+model.history.length:'')+'</summary>'+
+      (history||'<p class="muted">Aucune performance enregistrée.</p>')+
       (model.otherProtocol?'<p class="tiny muted">'+model.otherProtocol+' réalisation(s) dans d’autres protocoles, conservées sans comparaison directe.</p>':"")+
-      (live?"":btn("movementPerformance:"+e.id,"Historique et graphiques détaillés"))+'</section></section>';
+      (live?"":btn("movementPerformance:"+e.id,"Historique et graphiques détaillés"))+'</details></section>';
   }
   function sheetExercise(id, code) {
     const live = s.draft?.code === code ? s.draft.exercises.find((e) => e.id === id) : null;
@@ -2163,22 +2172,16 @@ window.runFitness = async function ({
     const configured = { ...exercise, ...preferences };
     return { exercise: live || withMode(configured, FitnessUsage.bar(configured) ? s.barModes?.[id] : undefined), live };
   }
-  function openExerciseSheet(sheet, trigger) {
+  function openExerciseSheet(trigger) {
     const {exerciseId: id, sessionCode: code} = trigger?.dataset || {};
     const data = sheetExercise(id, code);
     if (!data) return;
-    if (sheet && !Object.values(FITNESS_OCCURRENCE_SHEETS).includes(sheet) &&
-        !Object.values(verifiedMedia).some((entry) => entry.sheet === sheet)) return;
     const { exercise: e } = data;
     const locked = data.live?.sets.some((set) => set.reps !== null);
     const increment = s.loadSteps?.[FitnessUsage.profile(e)];
     const dialog = openOverlay("sheet", `<div class="sheet movement-sheet">
-      <button class="sheet-close" data-do="close">Fermer</button>
+      <div class="movement-toolbar"><span>Fiche intelligente</span><button class="sheet-close" data-do="close" autofocus>Fermer</button></div>
       ${movementSheetMarkup(e,code,data.live)}
-      <details class="movement-technique card"><summary>Fiche technique originale</summary>
-      <div class="sheet-canvas fiche-visual">${sheet ?
-        `<img alt="${E(e.name)}" src="${E(pathUrl(sheet))}">` :
-        '<div class="empty" style="min-height:80px">Fiche technique non associée.</div>'}</div></details>
       <details class="movement-settings card"><summary>Paramètres du mouvement</summary>
       <div class="sheet-params"><h3>Paramètres de l’exercice</h3>
         <div class="rep-target-callout"><span>Répétitions cibles</span><b>${E(e.target)}</b></div>
@@ -2198,35 +2201,7 @@ window.runFitness = async function ({
         ${locked ? '<p class="tiny muted">Paramètres verrouillés après la première série enregistrée.</p>' :
           `<button class="btn gold block" style="margin-top:10px" data-do="saveSheet" data-exercise-id="${E(id)}" data-session-code="${E(code)}">Enregistrer</button>`}
       </div></details></div>`, "sheet-overlay fitness-overlay");
-    const canvas = dialog.querySelector(".fiche-visual");
-    const image = canvas.querySelector("img");
-    if (image) {
-      const technical=canvas.closest("details");
-      technical?.addEventListener("toggle",()=>{if(technical.open)prepareSheetLayout(image,canvas);});
-      canvas.tabIndex = 0;
-      canvas.setAttribute("role", "button");
-      canvas.setAttribute("aria-label", "Ouvrir l’image en plein écran");
-      const zoom = () => {
-        if(dialog.querySelector(".fullscreen-sheet"))return;
-        openFullscreenSheet(image.src,e.name,dialog);
-        const close=dialog.querySelector("[data-zoom-close]");
-        if(!close)return;
-        zoomClosers.set(dialog,close.onclick);
-        close.onclick=()=>history.state?.fitnessZoom?history.back():zoomClosers.get(dialog)?.();
-        history.pushState({...history.state,fitnessZoom:true},"");
-      };
-      dialog.addEventListener("keydown",ev=>{
-        if(ev.key==="Escape"&&dialog.querySelector(".fullscreen-sheet")&&history.state?.fitnessZoom){
-          ev.preventDefault();ev.stopImmediatePropagation();history.back();
-        }
-      },true);
-      canvas.addEventListener("click", zoom);
-      canvas.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        zoom();
-      });
-    }
+    dialog.querySelector(".movement-sheet").scrollTop=0;
   }
   function openExercise(index) {
     const e = s.draft.exercises[index];
@@ -2253,7 +2228,7 @@ window.runFitness = async function ({
         return;
       }
       case "sheet":
-        openExerciseSheet(raw.slice(6), trigger);
+        openExerciseSheet(trigger);
         return;
       case "movementPerformance": {
         if(!engine.catalog[i])return;
@@ -2614,7 +2589,7 @@ window.runFitness = async function ({
       case "muscleMovement": {
         if(!engine.catalog[i])return;
         const code=Object.keys(engine.sessions).find(code=>engine.occurrence(code,i))||"LIBRE";
-        openExerciseSheet(media(i,code).sheet||"",{dataset:{exerciseId:i,sessionCode:code}});
+        openExerciseSheet({dataset:{exerciseId:i,sessionCode:code}});
         return;
       }
       case "muscleSave":

@@ -1,46 +1,44 @@
-const RELEASE = 90;
+const RELEASE = 91;
 const CACHE = "fitness-2027-v" + RELEASE + "-final";
 const IMAGE_CACHE = "fitness-static-images-v24185";
 const CORE = [
   "./index.html",
   "./manifest.webmanifest?v=24240",
   "./icon-192-v241.png",
-  "./fitness-restauration.css?v=90",
+  "./fitness-restauration.css?v=91",
   "./app.css?v=gold-reference-v8-clean",
   "./data.js?v=ath-a-sled-2",
   "./sheet-layouts.js",
-  "./thumbnail-map.js?v=90",
-  "./program-2027.js?v=90",
-  "./engine-2027.js?v=90",
-  "./session-2027.js?v=90",
-  "./progression-2027.js?v=90",
-  "./bridge-2027.js?v=90",
-  "./attendance-2027.js?v=90",
-  "./athletic-2027.js?v=90",
-  "./cardio-session-2027.js?v=90",
-  "./cycle.js?v=90",
-  "./fitness-usage.js?v=90",
+  "./thumbnail-map.js?v=91",
+  "./program-2027.js?v=91",
+  "./engine-2027.js?v=91",
+  "./session-2027.js?v=91",
+  "./progression-2027.js?v=91",
+  "./bridge-2027.js?v=91",
+  "./attendance-2027.js?v=91",
+  "./athletic-2027.js?v=91",
+  "./cardio-session-2027.js?v=91",
+  "./cycle.js?v=91",
+  "./fitness-usage.js?v=91",
   "./fitness-adaptive.js",
-  "./fitness-equipment.js?v=90",
+  "./fitness-equipment.js?v=91",
   "./fitness-load-ocr.js",
   "./fitness-movement.js",
   "./fitness-muscles.js",
-  "./fitness-muscle-view.js",
+  "./fitness-muscle-view.js?v=91",
   "./fitness-recommendations.js",
   "./fitness-cross.js",
   "./fitness-strategy.js",
   "./fitness-audit.js",
-  "./storage.js?v=90",
-  "./sync.js?v=90",
-  "./references-2027.js?v=90",
-  "./fitness-insights.js?v=90",
-  "./fitness.js?v=90",
-  "./app.js?v=2027-v90",
+  "./storage.js?v=91",
+  "./sync.js?v=91",
+  "./references-2027.js?v=91",
+  "./fitness-insights.js?v=91",
+  "./fitness.js?v=91",
+  "./app.js?v=2027-v91",
 ];
 const OPTIONAL_IMAGES = [
-  "./fiches/ABDOS/A/G2A_EX08_Releve de jambes.png",
   "./miniatures/FM1/08_crunch_poulie_haute_a_genoux.jpg.webp",
-  "./fiches/FM1/FM1_EX08_Crunch a la poulie haute a genoux.png",
   "./assets/guide/G1B-01.jpg",
   "./assets/guide/G1B-06.jpg",
   "./assets/guide/G1B-05.jpg",
@@ -63,7 +61,6 @@ const OPTIONAL_IMAGES = [
   "./assets/hero-history-v20.jpg",
   "./assets/today-waiting-v20.jpg",
   "./assets/guide/mensurations.jpg",
-  "./fiches/FM1/FM1_EX01_Developpe incline avec halteres_VALIDE.jpg",
   "./miniatures/FM4/01_developpe_incline_halteres.jpg.webp",
   "./assets/hero-program-v2412.jpg",
   "./assets/hero-program-official.jpg",
@@ -96,7 +93,7 @@ function fitnessImage(url) {
   if (!inScope(url)) return false;
   const path = url.pathname.slice(scope.pathname.length);
   return (
-    /^(?:(?:miniatures|fiches|assets)\/.*|icon-(?:192|512)-v241\.png)$/i.test(
+    /^(?:(?:miniatures|assets)\/.*|icon-(?:192|512)-v241\.png)$/i.test(
       path,
     ) && /\.(?:png|jpe?g|webp|gif|svg|avif)$/i.test(path)
   );
@@ -175,6 +172,11 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const images = await caches.open(IMAGE_CACHE);
+      // Remove only obsolete static illustration entries; never user data or thumbnails.
+      for (const request of await images.keys()) {
+        const url=new URL(request.url);
+        if(inScope(url)&&url.pathname.slice(scope.pathname.length).startsWith("fiches/")) await images.delete(request);
+      }
       for (const key of (await caches.keys()).filter(olderRelease)) {
         const old = await caches.open(key);
         let preserved = true;

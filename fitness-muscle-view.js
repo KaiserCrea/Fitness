@@ -78,7 +78,7 @@ const FitnessMuscleView=(()=>{
     }).join("")+'</details>').join("");
     const fmt=d=>d.split("-").reverse().join("/");
     const period=range?fmt(range.start)+" – "+fmt(M.shift(range.end,-1)):"Cycle non activé";
-    return '<div class="modal muscle-modal"><h3>Cartographie musculaire</h3>'+
+    return '<div class="modal muscle-modal"><h3 tabindex="-1" autofocus>Cartographie musculaire</h3>'+
       '<p class="tiny muted">Séries de musculation · données du cycle 2027</p>'+active("musclePeriod",view.period,periodLabels)+
       '<div class="muscle-period-nav"><button class="btn ghost" data-do="muscleMove:-1" aria-label="Période précédente" '+(view.period==="cycle"?"disabled":"")+'>‹</button><b>'+esc(period)+'</b><button class="btn ghost" data-do="muscleMove:1" aria-label="Période suivante" '+(view.period==="cycle"?"disabled":"")+'>›</button></div>'+
       '<div class="metrics movement-metrics">'+metric(model.actual,"Séries réalisées")+metric(hasPlan?model.planned:"—","Séries prévues")+'</div>'+
@@ -87,7 +87,7 @@ const FitnessMuscleView=(()=>{
       active("muscleMetric",view.key,labels)+
       '<div class="muscle-figures">'+diagram("front",zones,view.key,view.zone,esc)+diagram("back",zones,view.key,view.zone,esc)+'</div>'+
       '<p class="tiny muted">Or plus intense = davantage de séries sur la période. Schéma indicatif ; ni mesure de recrutement ni diagnostic.</p>'+
-      summary+'<section class="card muscle-all-zones"><h4>Toutes les zones</h4>'+list+'</section>'+
+      (summary||'<p class="tiny muscle-selection-hint">Sélectionnez un muscle sur le schéma ou dans la liste pour afficher son détail.</p>')+'<section class="card muscle-all-zones"><h4>Toutes les zones</h4>'+list+'</section>'+
       '<p class="tiny muted">Une série peut solliciter plusieurs zones ; les totaux musculaires ne s’additionnent pas. Une série unilatérale compte une fois selon la prescription.</p>'+
       ((model.unmappedActual||model.unmappedPlanned)?'<p class="tiny muted">'+model.unmappedActual+' série(s) réalisée(s) et '+model.unmappedPlanned+' prévue(s) sans attribution anatomique. Renseignez les muscles dans la fiche du mouvement.</p>':"")+
       '<div class="modal-actions">'+btn("close","Fermer")+'</div></div>';

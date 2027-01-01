@@ -668,7 +668,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v90"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v91"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -834,7 +834,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v90"></script>'
+          ? '<script src="./app.js?v=2027-v91"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -875,7 +875,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v90"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v91"));
   },
 );
 
@@ -1760,6 +1760,11 @@ test("V87 : carte interactive et distinction prévu/réalisé",()=>{
   assert.match(markup,/Directes réalisées/);
   assert.match(markup,/Directes prévues/);
   assert.match(markup,/Aucun cycle actif/);
+  const neutral=FitnessMuscleView.render(model,{period:"week",key:"direct",zone:null},range,String,(a,b)=>b,false);
+  assert.doesNotMatch(neutral,/data-muscle-detail=/);
+  assert.doesNotMatch(neutral,/aria-pressed="true" data-do="muscleZone:/);
+  assert.doesNotMatch(neutral,/<details class="muscle-group" open/);
+  assert.match(neutral,/Sélectionnez un muscle/);
 });
 
 test("V87 : seuils provisoires, vigilance, stagnation et retour au meilleur",()=>{
