@@ -78,7 +78,7 @@ async function readOptimizedThumbnail(url,persist){
   let response,error;
   try{
     response=await fetch(pair.next);
-    if(validResponse(new URL(pair.next),response)&&/^image\\\\/webp(?:;|$)/i.test(response.headers.get("Content-Type")||"")){
+    if(validResponse(new URL(pair.next),response)&&(response.headers.get("Content-Type")||"").split(";")[0].trim().toLowerCase()==="image/webp"){
       const copy=response.clone();
       persist((async()=>{
         await images.put(pair.next,copy);
