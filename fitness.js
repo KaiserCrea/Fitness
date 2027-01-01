@@ -1884,7 +1884,7 @@ window.runFitness = async function ({
       '<p class="tiny muted">'+(raw.trim()?"Liste invalide : vérifiez la saisie manuelle.":"Aucune charge ajoutée.")+'</p>';
   }
   function setEquipmentLoads(loads){
-    $('[data-field="equipmentLoads"]').value=loads.map(x=>x.toLocaleString("fr-FR",{useGrouping:false,maximumFractionDigits:3})).join("; ");
+    $('[data-field="equipmentLoads"]').value=FitnessLoadOCR.format(loads);
     equipmentChips();
   }
   let equipmentForm=null,equipmentInitial=null,equipmentListScroll=0;
