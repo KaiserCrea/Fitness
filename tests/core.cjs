@@ -2040,7 +2040,7 @@ test("V88 : deux types de barres, même poids total, aucune comparaison artifici
 });
 test("V88 : la sauvegarde distingue les types de barre et les brouillons sans toucher à V87",()=>{
   const day="2027-01-04",at=Date.parse(day+"T11:00:00Z");
-  const h=S.start("G2A",at),e=h.exercises.find(e=>FitnessUsage.bar(e));
+  const h={...S.start("G2A",at),date:day,week:1},e=h.exercises.find(e=>FitnessUsage.bar(e));
   const i=h.exercises.indexOf(e);
   const state={schema:1,calendar:"civil-monday",start:day,archive:{history:[]},archives:[],
     logs:[],visits:[],checks:[],draft:h,settings:{},strategy:{}};
