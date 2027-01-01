@@ -80,6 +80,7 @@ def run(browser,url,width):
         # General editable modal: refuse then accept a close.
         p.locator('[data-tab="progress"]').click()
         click(p,"insight:pview:analysis")
+        p.locator(".analysis-strategy > summary").click()
         click(p,"longTermGoal")
         goal=p.locator('dialog[data-overlay="longTermGoal"]')
         goal.locator('[data-field="goalYear"]').fill("2035")
