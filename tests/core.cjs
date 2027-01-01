@@ -2007,3 +2007,54 @@ test("V88 : une ancienne séance avec le libellé épaules reste valide et intac
   const bad=structuredClone(state);bad.logs[0].exercises[i].muscle="dos";
   assert.throws(()=>verifyCycle(bad));
 });
+
+test("V88 : deux types de barres, même poids total, aucune comparaison artificielle",()=>{
+  const U=FitnessUsage,M=FitnessEquipment,P=FITNESS_PROGRESSION_2027;
+  const base={...E.createDraft("G2A").exercises.find(e=>e.id==="ex-rowing-barre"),exerciseId:"ex-rowing-barre",programId:"2027",sessionId:"fixed-1",finishedAt:1,equipmentId:"ez"};
+  const e={...base,barKind:"fixed",sets:base.sets.map(()=>({reps:U.maximum(base),load:30}))};
+  const fixedRack={id:"ez",name:"EZ mixte",type:"hybridBar",fixedLoads:[10,15,20,25,30],barWeight:10,
+    discs:[{weight:1.25,quantity:4},{weight:10,quantity:2}],preferredMode:"total"};
+  let lib=M.put(M.empty(),fixedRack);lib=M.assign(lib,M.linkProfile(e),["ez"]);
+  const ctx={adaptive:true,resolve:(load,row)=>M.nextFor(lib,row,load,2.5)};
+  const loaded={...e,barKind:"plates",sessionId:"loaded-2",finishedAt:2};
+  assert.notEqual(U.protocol(e),U.protocol(loaded));
+  assert.equal(P.comparable(e,loaded),false);
+  assert.equal(P.comparable(e,{...e,barKind:undefined}),false);
+  const p=M.nextFor(lib,e,30,2.5);
+  assert.equal(p.kind,"plates");assert.equal(p.load,32.5);assert.equal(p.confirmEquipment,true);
+  const first=U.seed({...loaded,sets:base.sets},[e],null,ctx);
+  assert.equal(first.source,"transition");assert.equal(first.proposal.load,32.5);
+  assert.equal(first.proposal.reps[0],U.minimum(e));assert.equal(first.indicative,true);
+  const side=U.seed({...loaded,loadMode:"plates",sets:base.sets},[e],null,ctx);
+  assert.equal(side.proposal.load,11.25);
+  assert.equal(side.equipmentProposal.mode,"plates");
+  assert.equal(M.nextFor(lib,loaded,15,2.5).kind,"plates");
+  const mixed=U.seed({...loaded,sets:base.sets},[e,{...loaded,sets:loaded.sets.map(()=>({reps:U.minimum(base),load:20}))}],null,ctx);
+  assert.equal(mixed.source,"séance");assert.equal(mixed.load,20);
+  const old=U.seed({...e,sets:base.sets},[{...e,barKind:undefined}],null,ctx);
+  assert.equal(old.indicative,true);assert.equal(old.objective.load,30);
+  const unsupported=U.seed({...loaded,sets:base.sets},[{...e,sets:e.sets.map(()=>({load:30,reps:U.minimum(e)}))}],null,ctx);
+  assert.notEqual(unsupported.source,"transition");
+  lib=M.put(lib,{...fixedRack,barWeight:null});
+  assert.equal(M.nextFor(lib,e,30,2.5).state,"configure");
+});
+test("V88 : la sauvegarde distingue les types de barre et les brouillons sans toucher à V87",()=>{
+  const day="2027-01-04",at=Date.parse(day+"T11:00:00Z");
+  const h=S.start("G2A",at),e=h.exercises.find(e=>FitnessUsage.bar(e));
+  const i=h.exercises.indexOf(e);
+  const state={schema:1,calendar:"civil-monday",start:day,archive:{history:[]},archives:[],
+    logs:[],visits:[],checks:[],draft:h,settings:{},strategy:{}};
+  e.inputBarKind="fixed";assert.equal(verifyCycle(state).draft.exercises[i].inputBarKind,"fixed");
+  delete e.inputBarKind;e.barKind="fixed";
+  S.record(h,i,0,10,30,at+1000);
+  h.exercises.forEach((ex,j)=>ex.sets.forEach((set,k)=>{if(set.reps===null)S.skip(h,j,k);}));
+  const log={...S.finish(h,at+3600000),date:day,week:1};
+  const finished={...state,draft:null,logs:[log]};
+  assert.equal(verifyCycle(finished).logs[0].exercises[i].barKind,"fixed");
+  const legacy=structuredClone(finished);delete legacy.logs[0].exercises[i].barKind;
+  assert.deepEqual(verifyCycle(legacy).logs,legacy.logs);
+  const bad=structuredClone(finished);bad.logs[0].exercises[i].loadMode="plates";
+  assert.throws(()=>verifyCycle(bad));
+  const invalid=structuredClone(finished);invalid.logs[0].exercises[i].inputBarKind="plates";
+  assert.throws(()=>verifyCycle(invalid));
+});
