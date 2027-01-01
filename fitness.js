@@ -203,7 +203,7 @@ window.runFitness = async function ({
   };
   const barModes = { total: "Charge totale", plates: "Disques par côté (hors barre)" };
   const barKinds = {unknown:"Type non précisé",fixed:"Barre préchargée",plates:"Barre à disques"};
-  const barKindLabel=e=>barKinds[e.barKind||"unknown"];
+  const barKindLabel=e=>barKinds[e.barKind||(e.loadMode==="plates"?"plates":"unknown")];
   function barKindFor(e){
     if(!FitnessUsage.bar(e))return undefined;
     if(e.inputBarKind)return e.inputBarKind;
@@ -221,7 +221,8 @@ window.runFitness = async function ({
     if(!FitnessUsage.bar(e))return e;
     const row={...e};
     delete row.inputBarKind;
-    if(kind==="unknown")delete row.barKind;else row.barKind=kind;
+    if(kind==="unknown"){delete row.barKind;if(e.inputBarKind==="unknown")row.inputBarKind="unknown";}
+    else row.barKind=kind;
     if(kind==="fixed")delete row.loadMode;
     if(row.equipmentId&&e.inputBarKind&&kind!==(e.barKind||"unknown")&&!equipmentSelection(row).item){
       delete row.equipmentId;delete row.equipmentName;
@@ -617,6 +618,11 @@ window.runFitness = async function ({
           proposal:{load:p.perSide,reps:prior.proposal.reps},equipmentProposal:{...p,mode:"plates",load:p.perSide},indicative:true};
       }
     }
+    // Do not prefill a loaded-bar weight in the fixed-bar entry.
+    if(kind==="fixed"&&model.equipmentProposal?.confirmEquipment&&model.equipmentProposal.kind==="plates"){
+      const held={load:model.load,reps:FitnessUsage.maximum(edited)};
+      model={...model,objective:held,proposal:{load:held.load,reps:edited.sets.map(()=>held.reps)}};
+    }
     const { common, mixed, hasValues } = editorLoad(edited);
     const previousGoal = e.attempt?.objective || e.goal;
     const target = !modeChanged && FitnessUsage.validGoal(previousGoal, edited) ? previousGoal : model.objective;
@@ -671,6 +677,11 @@ window.runFitness = async function ({
     const common = parseWorkoutLoad(raw, edited);
     const requiresLoad = e.loadBasis !== "bodyweight";
     if (requiresLoad && raw.trim() && common === null) throw Error("Indiquez une charge valide.");
+    const barItem=FitnessUsage.bar(e)?equipmentSelection(edited).item:null;
+    if(kind==="fixed"&&common!==null&&barItem){
+      const available=barItem.type==="hybridBar"?barItem.fixedLoads:barItem.type==="fixedBar"?barItem.loads:null;
+      if(available&&!available.includes(common)&&!confirm("Cette charge ne figure pas parmi les barres préchargées enregistrées. Confirmer la charge et le type de barre réellement utilisés ?"))return false;
+    }
     const previous = e.attempt || e.result || e.sets.some((set) => set.reps !== null);
     const entries = e.sets.map((set, j) => {
       const rep = value("rep:" + index + ":" + j);
@@ -713,7 +724,7 @@ window.runFitness = async function ({
     else delete e.loadMode;
     if (FitnessUsage.bar(e)) (s.barModes ??= {})[e.id] = mode;
     const selected=equipmentSelection(edited).item;
-    if(kindChanged){delete e.equipmentId;delete e.equipmentName;}
+    if(kindChanged||modeChanged&&!selected){delete e.equipmentId;delete e.equipmentName;}
     if(selected){e.equipmentId=selected.id;e.equipmentName=selected.name;}
     e.attempt = FitnessUsage.assess(e, objective, equipmentContext);
     if (!previous) FitnessUsage.startTransition(h, index, now);
@@ -2364,6 +2375,7 @@ window.runFitness = async function ({
         const loads = e.sets.filter((set) => set.reps !== null);
         openOverlay("correctBarLoad", `<div class="modal"><h3>Corriger la charge</h3>
           <p>${E(e.name)} · ${E(row.date)}</p><p>${E(series(e))}</p>
+          ${select("correctBarKind", barKinds, e.barKind||(mode==="plates"?"plates":"unknown"), "Type de barre utilisée")}
           ${select("correctBarMode", barModes, mode, "Mode de charge")}
           ${field("Charge utilisée dans le mode choisi (kg)", "correctBarWeight", FitnessUsage.uniformLoad(loads), "text", 'inputmode="decimal"')}
           <div class="modal-actions">${btn("close", "Annuler")}${btn(`saveBarLoad:${i}:${j}`, "Enregistrer la correction", true)}</div></div>`);
@@ -2372,14 +2384,22 @@ window.runFitness = async function ({
       case "saveBarLoad": {
         const row = s.logs.find((entry) => entry.sessionId === i);
         const previous = row?.exercises[j];
-        const mode = value("correctBarMode");
-        if (!FitnessUsage.bar(previous) || !Object.hasOwn(barModes, mode)) return;
+        const mode = value("correctBarMode"),kind=value("correctBarKind");
+        if (!FitnessUsage.bar(previous) || !Object.hasOwn(barModes, mode)||!Object.hasOwn(barKinds,kind)) return;
+        if(kind==="fixed"&&mode==="plates")throw Error("Une barre préchargée se saisit en charge totale.");
         const load = enteredLoad(value("correctBarWeight"), mode === "plates" ? "plates" : "bar_total");
         if (load === null) throw Error("Indiquez la charge réellement utilisée dans le mode choisi.");
         const corrected = withMode(previous, mode);
+        if(mode==="plates"||kind!=="unknown")corrected.barKind=mode==="plates"?"plates":kind;
+        else delete corrected.barKind;
+        const typeChanged=(previous.barKind||null)!==(corrected.barKind||null);
+        if(typeChanged&&corrected.equipmentId&&!equipmentSelection(corrected).item){
+          if(!confirm("Ce matériel ne correspond pas au type choisi. Retirer cette association du relevé corrigé ?"))return;
+          delete corrected.equipmentId;delete corrected.equipmentName;
+        }
         corrected.sets = previous.sets.map((set) => set.reps === null ? set : { ...set, load });
         const priorRows = observations().filter((o) => o.finishedAt < row.finishedAt);
-        const objective = mode === (previous.loadMode || "total") && previous.attempt ?
+        const objective = !typeChanged&&mode === (previous.loadMode || "total") && previous.attempt ?
           previous.attempt.objective : proposals(corrected, row.code, priorRows).objective;
         delete corrected.result;
         corrected.attempt = FitnessUsage.assess(corrected, objective, corrected.equipmentId?equipmentContext:{adaptive:true,resolve:(load,row)=>FitnessAdaptive.nextLoad({load,mode:FitnessUsage.plates(row)?"plates":row.loadBasis,increment:incrementFor(row)})});
@@ -3192,7 +3212,10 @@ window.runFitness = async function ({
       if (!sleepStart && Fit.date(el.value) && el.value <= today()) dialog.innerHTML = sleepForm(el.value, false);
       return;
     }
-    if (k === "correctBarMode") {
+    if (k === "correctBarMode"||k==="correctBarKind") {
+      const mode=$('[data-field="correctBarMode"]'),kind=$('[data-field="correctBarKind"]');
+      if(k==="correctBarKind"&&kind.value==="fixed")mode.value="total";
+      if(k==="correctBarMode"&&mode.value==="plates")kind.value="plates";
       $('[data-field="correctBarWeight"]').value = "";
       return;
     }
