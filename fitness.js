@@ -1417,6 +1417,12 @@ window.runFitness = async function ({
       '<p class="tiny muted phase4-plan-empty">Aucune séance personnalisée enregistrée.</p>'}</div>`;
 }
   let planForm;
+  function planFormDirty(){
+    if(detail!=="freePlan"||!planForm)return false;
+    const saved=(s.freePlans||[]).find(x=>x.id===planForm.id);
+    return JSON.stringify([planForm.name,planForm.ids,planForm.prescriptions])!==JSON.stringify([saved?.name||"",saved?.ids||[],saved?.prescriptions||{}]);
+  }
+  function allowPlanLeave(){return !planFormDirty()||confirm("Abandonner les modifications non enregistrées de cette séance personnalisée ?");}
   function planGroupsAvailable(){
   const groups=new Set(Object.values(engine.catalog).map(FitnessInsights.groupOf));
   return ["Pectoraux","Dos","Épaules","Biceps","Triceps","Jambes","Abdos","Autres"].filter(g=>groups.has(g));
@@ -1715,7 +1721,7 @@ window.runFitness = async function ({
     download("fitness-" + today() + ".json", text, "application/json");
   }
   let committing = false;
-  const overlayBaselines=new WeakMap();
+  const overlayBaselines=new WeakMap(),zoomClosers=new WeakMap();
   const topDialog=()=>all("dialog[open]").at(-1);
   function overlayFields(dialog){
     const fields=new Map();
@@ -1763,6 +1769,7 @@ window.runFitness = async function ({
     markOverlaySaved(dialog);
     dialog.onclose = () => {
       dialog.remove();
+      if(kind==="sheet"&&parent?.dataset.overlay==="muscles"&&parent.open)muscleDialog();
       if (history.state?.fitnessOverlayId === dialog.dataset.navId) history.back();
     };
     dialog.addEventListener("cancel", event=>{
@@ -2108,7 +2115,20 @@ window.runFitness = async function ({
       canvas.tabIndex = 0;
       canvas.setAttribute("role", "button");
       canvas.setAttribute("aria-label", "Ouvrir l’image en plein écran");
-      const zoom = () => openFullscreenSheet(image.src, e.name, dialog);
+      const zoom = () => {
+        if(dialog.querySelector(".fullscreen-sheet"))return;
+        openFullscreenSheet(image.src,e.name,dialog);
+        const close=dialog.querySelector("[data-zoom-close]");
+        if(!close)return;
+        zoomClosers.set(dialog,close.onclick);
+        close.onclick=()=>history.state?.fitnessZoom?history.back():zoomClosers.get(dialog)?.();
+        history.pushState({...history.state,fitnessZoom:true},"");
+      };
+      dialog.addEventListener("keydown",ev=>{
+        if(ev.key==="Escape"&&dialog.querySelector(".fullscreen-sheet")&&history.state?.fitnessZoom){
+          ev.preventDefault();ev.stopImmediatePropagation();history.back();
+        }
+      },true);
       canvas.addEventListener("click", zoom);
       canvas.addEventListener("keydown", (event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -2274,6 +2294,8 @@ window.runFitness = async function ({
         closeOverlayRequest(topDialog());
         return;
       case "back":
+        if(!allowPlanLeave())return;
+        if(detail==="freePlan")planForm=null;
         leave();
         render();
         return;
@@ -2879,6 +2901,7 @@ window.runFitness = async function ({
       programMode,
       libraryGroup,
       freePlanEdit,
+      planGroup:detail==="freePlan"?planForm?.group||"":"",
       insight: insights.saveUI(),
       scroll: window.scrollY,
     };
@@ -2891,7 +2914,8 @@ window.runFitness = async function ({
   window.addEventListener("pagehide",()=>{
     if(!history.state?.fitnessNav)return;
     try{history.replaceState({...history.state,...navState(),
-      ...(history.state.fitnessOverlay==="exercise"?{fitnessEditor:exerciseOpen}:{})},"");}catch{}
+      ...(history.state.fitnessOverlay==="exercise"?{fitnessEditor:exerciseOpen}:{}),
+      ...(detail==="freePlan"&&planForm?{fitnessPlanDraft:planForm}:{})},"");}catch{}
   });
   function restoreReloadRoute(st){
     if(!st?.fitnessNav||!Object.hasOwn(names,st.tab))return false;
@@ -2899,9 +2923,16 @@ window.runFitness = async function ({
     programMode=["sessions","groups","manage"].includes(st.programMode)?st.programMode:"sessions";
     libraryGroup=typeof st.libraryGroup==="string"?st.libraryGroup:"";
     detail=typeof st.detail==="string"&&(engine.sessions[st.detail]||st.detail==="free"||/^ATHLÉTIQUE [A-D]$/.test(st.detail))?st.detail:"";
+    if(st.detail==="freePlan"&&(st.freePlanEdit==="new"||s.freePlans?.some(p=>p.id===st.freePlanEdit))){
+      detail="freePlan";freePlanEdit=st.freePlanEdit;
+      const p=st.fitnessPlanDraft;
+      if(p?.id===freePlanEdit&&typeof p.name==="string"&&Array.isArray(p.ids)&&p.ids.every(id=>Object.hasOwn(engine.catalog,id))&&p.prescriptions&&typeof p.prescriptions==="object")
+        planForm={...p,group:planGroupsAvailable().includes(p.group)?p.group:""};
+    }
     if(st.insight&&typeof st.insight==="object")insights.restoreUI(st.insight);
     if(st.fitnessOverlay==="exercise"&&tab==="today"&&s.draft?.exercises?.[st.fitnessEditor]&&!detail)exerciseOpen=st.fitnessEditor;
     if(tab!=="today"||detail)exerciseOpen=-1;
+    if(tab==="today"&&!detail&&st.fitnessGuide&&s.draft?.guides?.[st.fitnessGuide])guide=st.fitnessGuide;
     return true;
   }
   function routeAfter(before) {
@@ -2924,6 +2955,8 @@ window.runFitness = async function ({
       );
   }
   function navigate(next) {
+    if(!allowPlanLeave())return;
+    if(detail==="freePlan")planForm=null;
     const previous = tab;
     leave();
     if (next === "progress") insights.change("pd", "");
@@ -2959,14 +2992,19 @@ window.runFitness = async function ({
     }
     if(target){
       if(top&&top!==target)top.close();
-      if(target.dataset.overlay==="muscles"&&top?.dataset.overlay==="sheet")muscleDialog();
+      if(target.querySelector(".fullscreen-sheet")&&!ev.state.fitnessZoom)zoomClosers.get(target)?.();
       return;
     }
     if(top?.open)top.close();
-    leave();
     const st = ev.state;
+    if(detail==="freePlan"&&(st.detail!=="freePlan"||st.freePlanEdit!==freePlanEdit)){
+      if(!allowPlanLeave()){history.pushState(navState(),"");return;}
+      planForm=null;
+    }
+    leave();
     const previous = tab;
     ({ tab, detail, programMode, libraryGroup, freePlanEdit } = st);
+    if(detail==="freePlan"&&planForm?.id===freePlanEdit)planForm.group=planGroupsAvailable().includes(st.planGroup)?st.planGroup:"";
     insights.restoreUI(st.insight);
     render();
     animateTab(previous);
@@ -3064,6 +3102,9 @@ window.runFitness = async function ({
           "tabProgress",
           "tabHistory",
           "editPlan",
+          "planGroups",
+          "planGroup",
+          "planSelection",
           "back",
         ].includes(b.dataset.do.split(":")[0]);
         action(b.dataset.do, b)
