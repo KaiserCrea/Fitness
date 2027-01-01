@@ -264,6 +264,7 @@ const FitnessInsights = (() => {
     data,
     progressRows,
     proposals,
+    currentGoal,
     loadLabel,
     nextObjective,
     referenceLabel,
@@ -719,15 +720,19 @@ function overviewDurationBars(series,selectedAnchor=''){
       const from = inPeriod.at(-1)?.row;
       const latestByProtocol = new Map(inPeriod.map((entry) => [FitnessUsage.protocol(entry.row), entry]));
       const seen = new Set([...latestByProtocol.values()].map(({row}) => row.id));
-      for (const e of Object.values(FITNESS_ENGINE_2027.catalog).filter((e) => !seen.has(e.id)))
-        latestByProtocol.set(e.id, {row: e, trend: "Calibration"});
+      const unobserved=Object.values(FITNESS_ENGINE_2027.catalog).filter(e=>!seen.has(e.id));
+      const trendNames=["Progression","Stabilité","Vigilance","Stagnation","Stagnation prolongée","En retrait","Régression","Plafond atteint","Calibration","Données insuffisantes"];
+      const trends=trendNames.map(name=>({name,items:[...latestByProtocol.values()].filter(item=>item.trend===name)})).filter(t=>t.items.length);
+      const measuredTrends=trends.filter(t=>!["Calibration","Données insuffisantes"].includes(t.name));
+      const count=name=>trends.find(t=>t.name===name)?.items.length||0;
+      const trendTotal=measuredTrends.reduce((n,t)=>n+t.items.length,0);
       const badges = new Map();
       for (const {row, badges: names} of inPeriod) {
         for (const name of names) {
           const unit = FitnessUsage.bar(row) && ["Record personnel", "Nouveau palier de charge"].includes(name)
             ? " · " + unitFor(row) : "";
           badges.set(JSON.stringify([row.sessionId, row.id, name]),
-            {name, text: row.name + unit, date: row.date});
+            {name, text: row.name + unit, date: row.date, code:row.code, sets:row.sets.length, group:JSON.stringify([row.sessionId,row.id])});
         }
       }
       const active = new Set([...data().visits, ...archiveRows().map((row) => row.date),
@@ -758,28 +763,38 @@ function overviewDurationBars(series,selectedAnchor=''){
       const sleepMinutes = sleep.map(([,row]) => row.minutes).filter(Number.isInteger);
       const qualities = sleep.filter(([,row]) => row.quality);
       const detail = from ? (() => {
-        const model = proposals(from, from.code, rows.filter((row) => row.finishedAt <= from.finishedAt));
-        const goal = model.objective;
+        const next=currentGoal?.(from);
+        const row=next?.row;
+        const model=next?.goal;
+        const goal=model?.objective;
+        const same=row&&FitnessUsage.protocol(from)===FitnessUsage.protocol(row);
         const actual = from.sets.map((entry) => entry.reps ?? "—");
         const load = FitnessUsage.uniformLoad(from.sets.filter((entry) => entry.reps !== null));
-        const remaining = goal.load === FitnessUsage.uniformLoad(from.sets) && FitnessUsage.allRecorded(from)
+        const remaining = same&&goal&&goal.load === FitnessUsage.uniformLoad(from.sets) && FitnessUsage.allRecorded(from)
           ? from.sets.map((entry) => Math.max(0, goal.reps - entry.reps)).join(" / ") + " rép."
           : "À mesurer à la charge cible";
-        return card(`<h3>Dernière performance</h3><b>${esc(from.name)}</b><div class="tiny muted">${formatDate(from.date)} · ${esc(label(from.code))}</div>
-          <p>${esc(load === null ? "Charges variées" : loadLabel(load, from))} · ${esc(actual.join(" / "))} rép.</p>
-          <p>Prochain objectif · ${esc(from.sets.length + " × " + goal.reps +
-            (from.perSide ? " / côté" : "") + " · " + loadLabel(goal.load, from))}${model.awaitingLoad ? " · Palier à configurer" : ""}</p>
-          <p class="tiny muted">Écart restant · ${esc(model.awaitingLoad ? "À mesurer après choix du palier" : remaining)}</p>
-          ${isComplete(from) ? `<details><summary>Repères d’analyse</summary><p class="tiny muted">${esc(badgeText(analyze(from, rows, nutrition())))}</p></details>` : ""}`);
-      })() : card("<h3>Dernière performance</h3><p>Aucun relevé sur cette période.</p>");
+        return '<section class="analysis-last"><h4>Dernière performance</h4><b>'+esc(from.name)+'</b><div class="tiny muted">'+formatDate(from.date)+' · '+esc(label(from.code))+'</div>'+
+          '<p>'+esc(load===null?"Charges variées":loadLabel(load,from))+' · '+esc(actual.join(" / "))+' rép.</p>'+
+          (row&&goal?'<p class="analysis-current-goal"><b>Objectif actuel</b> · '+esc(row.sets.length+" × "+goal.reps+(row.perSide?" / côté":"")+" · "+loadLabel(goal.load,row))+(model.awaitingLoad?" · Palier à configurer":"")+'</p>'+
+          (!same?'<p class="tiny muted">Prescription actuelle : '+esc(row.sets.length+" × "+row.target+(row.perSide?" / côté":""))+'. Le dernier relevé relève d’une autre configuration ; aucun ancien palier n’est validé automatiquement.</p>':
+            '<p class="tiny muted">Écart restant · '+esc(model.awaitingLoad?"À mesurer après choix du palier":remaining)+'</p>')+
+          (model.indicative?'<p class="tiny muted">Repère indicatif, à confirmer en séance.</p>':"")+
+          '<button class="btn ghost" data-do="sheet:" data-exercise-id="'+esc(from.id)+'" data-session-code="'+esc(from.code)+'">Ouvrir la fiche intelligente</button>':
+          '<p class="tiny muted">Consulter le programme actuel pour définir le prochain objectif.</p>')+
+          (isComplete(from)?'<details><summary>Repères d’analyse</summary><p class="tiny muted">'+esc(badgeText(analyze(from,rows,nutrition())))+'</p></details>':"")+'</section>';
+      })() : "<p>Aucun relevé sur cette période.</p>";
       const guidance=FitnessRecommendations.global({state:data(),engine:FITNESS_ENGINE_2027,entries:inPeriod,
         range:{start:limits[0].start,end:limits.at(-1).end},today:today()});
+      const sortedGuidance=guidance.out.slice().sort((a,b)=>(b.level==="review")-(a.level==="review"));
+      const primary=sortedGuidance[0];
       const guideMarkup=card('<h3>Recommandations personnalisées</h3>'+
-        '<p class="tiny muted">Bilan de la période sélectionnée. Les prévisions sont comparées aux jours entièrement écoulés.</p>'+
-        '<div class="recommendation-priorities">'+(guidance.zones.length?guidance.zones.map(z=>
-          '<div class="recommendation-zone"><b>'+esc(z.name)+'</b><span>'+z.actual+' réalisées / '+(guidance.hasPlan?z.planned:"—")+' prévues · '+z.secondary+' indirectes</span></div>').join(""):'<p>Aucune zone prioritaire sélectionnée.</p>')+'</div>'+
+        (primary?'<div class="analysis-guidance"><h4>'+esc(primary.title)+'</h4><p>'+esc(primary.action)+'</p><details><summary>Pourquoi ?</summary><p>'+esc(primary.reason)+'</p></details></div>':'<p>Aucun conseil prioritaire actuellement.</p>')+
+        sortedGuidance.slice(1).map(r=>'<details class="recommendation-item"><summary>'+esc(r.title)+'</summary><p>'+esc(r.reason)+'</p><p>'+esc(r.action)+'</p></details>').join("")+
+        '<h4>Priorités musculaires</h4><div class="recommendation-priorities">'+(guidance.zones.length?guidance.zones.map(z=>
+          '<div class="recommendation-zone"><b>'+esc(z.name)+'</b><span>'+z.actual+' / '+(guidance.hasPlan?z.planned:"—")+' séries directes'+(z.secondary?' · '+z.secondary+' indirectes':"")+'</span>'+
+          (guidance.hasPlan&&z.planned>0?'<div class="analysis-priority-track" role="progressbar" aria-label="'+esc(z.name)+'" aria-valuemin="0" aria-valuemax="'+z.planned+'" aria-valuenow="'+Math.min(z.actual,z.planned)+'"><i style="width:'+Math.min(100,z.actual/z.planned*100)+'%"></i></div>':"")+'</div>').join(""):'<p>Aucune zone prioritaire sélectionnée.</p>')+'</div>'+
+        '<p class="tiny muted">Prévisions limitées aux jours entièrement écoulés.</p>'+
         button("priorityMuscles","Modifier mes priorités")+
-        guidance.out.map(r=>'<details class="recommendation-item"><summary>'+esc(r.title)+'</summary><p>'+esc(r.reason)+'</p><p>'+esc(r.action)+'</p></details>').join("")+
         (guidance.affected.length?'<details><summary>Fiches à examiner</summary>'+guidance.affected.map(id=>
           '<p>'+esc(FITNESS_ENGINE_2027.catalog[id]?.name||id)+' '+(movementSheetButton?movementSheetButton(id):"")+'</p>').join("")+'</details>':"")+
         '<p class="tiny muted">Conseils indicatifs : aucune modification automatique du programme.</p>');
@@ -787,13 +802,12 @@ function overviewDurationBars(series,selectedAnchor=''){
       const signed=(n,unit)=>n===null?"—":(n>0?"+":"")+n.toLocaleString("fr-FR")+" "+unit;
       const measured=(m,unit)=>!m?"—":m.delta===null?m.last.toLocaleString("fr-FR")+" "+unit+" · relevé isolé":signed(m.delta,unit)+" · "+m.firstDate+" → "+m.lastDate;
       const phaseLabels={seche:"Sèche",entretien:"Entretien",construction:"Construction"};
-      const crossMarkup=card('<h3>Analyse croisée Fitness / Sculptex</h3>'+
+      const crossMarkup=('<p class="tiny muted">Analyse croisée Fitness / Sculptex</p>'+
         '<p class="tiny muted">Lecture des données synchronisées, sans modification de Sculptex. Période commune : '+esc(cross.active?cross.start+" → "+shift(cross.end,-1):"aucun jour écoulé")+'</p>'+
         '<p>Phase Sculptex · '+esc(phaseLabels[cross.phase]||"Non renseignée")+'</p>'+
         '<div class="metrics movement-metrics"><div class="metric"><b>'+esc(signed(cross.weight.delta,"kg"))+'</b><span>Évolution du poids moyen</span></div>'+
         '<div class="metric"><b>'+esc(cross.waist?.delta==null?"—":signed(cross.waist.delta,"cm"))+'</b><span>Évolution de la taille</span></div>'+
-        '<div class="metric"><b>'+cross.sport.up+' / '+cross.comparable+'</b><span>Protocoles en progression</span></div>'+
-        '<div class="metric"><b>'+cross.nutrition.days+'</b><span>Jours nutrition renseignés</span></div></div>'+
+        '</div>'+
         '<details class="recommendation-item"><summary>Repères corporels</summary>'+
         '<p>Pesées · '+cross.weight.count+(cross.weight.delta===null?"":' · moyennes '+esc(cross.weight.first.toLocaleString("fr-FR")+" → "+cross.weight.last.toLocaleString("fr-FR")+" kg"))+'</p>'+
         (cross.weight.delta===null?"":'<p class="tiny muted">Du '+esc(cross.weight.firstWindow.start)+' au '+esc(shift(cross.weight.firstWindow.end,-1))+' ('+cross.weight.firstCount+' pesées), puis du '+esc(cross.weight.lastWindow.start)+' au '+esc(shift(cross.weight.lastWindow.end,-1))+' ('+cross.weight.lastCount+' pesées).</p>')+
@@ -801,12 +815,6 @@ function overviewDurationBars(series,selectedAnchor=''){
         '<p>Taille · '+esc(measured(cross.waist,"cm"))+'</p>'+
         cross.measures.map(m=>'<p>'+esc(m.name)+' · '+esc(measured(m,"cm"))+'</p>').join("")+
         '<p class="tiny muted">Même site et même côté, deux relevés espacés d’au moins sept jours pour calculer une évolution.</p></details>'+
-        '<details class="recommendation-item"><summary>Performances et nutrition</summary><p>'+cross.sport.up+' progression · '+cross.sport.stable+' stabilité · '+cross.sport.down+' en retrait · '+cross.sport.mixed+' mixtes</p>'+
-        '<p>'+cross.sport.insufficient+' protocole(s) avec données insuffisantes.</p>'+
-        '<p>Énergie · '+esc(cross.nutrition.energy.percent===null?"—":cross.nutrition.energy.percent+" % de l’objectif")+' ('+cross.nutrition.energy.days+' jours)</p>'+
-        '<p>Protéines · '+esc(cross.nutrition.protein.percent===null?"—":cross.nutrition.protein.percent+" % de l’objectif")+' ('+cross.nutrition.protein.days+' jours)</p>'+
-        (cross.energy?'<p>Maintien estimé par Sculptex · '+esc(cross.energy.maintenance.toLocaleString("fr-FR"))+' kcal/j · '+esc(cross.energy.date)+(cross.energy.source?' · '+esc(cross.energy.source==="donnees"?"d’après les données":"d’après une formule"):"")+'</p>':"")+
-        '</details>'+
         cross.messages.map(m=>'<p class="tiny muted">'+esc(m)+'</p>').join("")+
         '<p class="tiny muted">Dernier relevé Sculptex disponible : '+esc(cross.latest||"—")+'. La composition corporelle et les photos restent gérées dans Sculptex. Aucun pourcentage de masse grasse n’est estimé par Fitness.</p>');
       const strategy=FitnessStrategy.build({state:data(),engine:FITNESS_ENGINE_2027,records:nutrition(),observations:rows,today:today()});
@@ -817,7 +825,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         '<div class="metric"><b>'+r.sport.up+' / '+r.comparable+'</b><span>Protocoles en progression</span></div></div>'+
         '<p>Poids moyen · '+esc(signed(r.weightDelta,"kg"))+' · Taille · '+esc(signed(r.waistDelta,"cm"))+'</p>'+
         r.zones.map(z=>'<p class="tiny muted">'+esc(z.name)+' · '+z.actual+(z.planned===null?"":" / "+z.planned)+' séries directes</p>').join("");
-      const strategyMarkup=card('<h3>Stratégie et bilans de cycle</h3>'+
+      const strategyMarkup=('<p class="tiny muted">Stratégie et bilans de cycle</p>'+
         '<p class="tiny muted">Objectifs personnels · horizon '+strategy.target.year+' · aucune projection automatique</p>'+
         '<div class="metrics movement-metrics"><div class="metric"><b>'+esc(fmt(strategy.target.weight))+(strategy.target.weight===null?"":" kg")+'</b><span>Poids cible</span></div>'+
         '<div class="metric"><b>'+esc(fmt(strategy.target.bodyFat))+(strategy.target.bodyFat===null?"":" %")+'</b><span>Masse grasse cible</span></div></div>'+
@@ -832,29 +840,45 @@ function overviewDurationBars(series,selectedAnchor=''){
             '<p class="tiny muted">Fenêtre de suivi de 12 semaines, sans nouveau programme présumé.</p>'+reviewStats(b.summary)+'</details>').join("")+
           '<p class="tiny muted">Bilans recalculés à partir des données conservées et des classifications actuelles ; les corrections restent répercutées.</p>':
           '<p class="tiny muted">Les bilans S0, S4, S8 et S12 seront disponibles après activation du cycle.</p>'));
-      const symbols = {"Record personnel":"star","Nouveau palier de charge":"chart","Objectif atteint":"check","Objectif intermédiaire atteint":"check",
-        "Progression en répétitions":"plus","Stabilité":"grip","Assiduité":"calendar"};
-      return tabs({week:"Semaine", month:"Mois", year:"Année"}, "ap", "tabs overview-period-tabs") +
-        `<div class="history-year"><button data-do="${set("as",-1)}" aria-label="Période précédente">‹</button>
-          <b>${esc(periodTitle(ui.ap, anchor))}</b><button data-do="${set("as",1)}" aria-label="Période suivante">›</button></div>` + detail + guideMarkup + crossMarkup + strategyMarkup +
-        card('<h3>Autocontrôle des données</h3><p class="tiny muted">Diagnostic à la demande : cohérence des objectifs, saisies inhabituelles et matériel à configurer. Aucune correction automatique.</p>'+button("dataAudit","Vérifier mes données")) +
-        card(`<h3>Badges</h3>${badges.size ? `<div class="analysis-badges">${[...badges].sort((a, b) => b[1].date.localeCompare(a[1].date))
-          .map(([id, badge]) => `<div class="analysis-badge" data-badge="${esc(id)}"><span aria-hidden="true">${icon(symbols[badge.name])}</span>
-            <b>${esc(badge.name)}</b><small>${esc(badge.text)} · ${formatDate(badge.date)}</small></div>`).join("")}</div>` :
-          '<p>Aucun badge acquis sur cette période.</p>'}`) +
-        card(`<h3>Tendances sportives</h3>${["Progression", "Stabilité", "Vigilance", "Stagnation", "Stagnation prolongée", "En retrait", "Régression", "Plafond atteint", "Calibration", "Données insuffisantes"]
-          .map((trend) => {
-            const items = [...latestByProtocol.values()].filter((item) => item.trend === trend);
-            return `<details><summary>${trend} · ${items.length}</summary>${items.length ? items.map(({row,analysis}) =>
-              `<p>${esc(row.name)}${row.code ? " · " + esc(label(row.code)) : ""}${row.target ? " · " + esc(row.target) : ""}${analysis?.rhythm ? " · "+analysis.rhythm.withoutGain+" séance(s) sans nouveau meilleur" : ""}</p>`).join("") : "<p>—</p>"}</details>`;
-          }).join("")}`) +
-        card(`<h3>Sommeil et nutrition</h3><p>${sleep.length} nuit(s) renseignée(s)${hasContext ? " · " + formatDate(start) + " au " + formatDate(shift(end,-1)) : ""}</p>
-          ${sleepMinutes.length >= 2 ? `<p>Durée moyenne · ${formatMinutes(mean(sleepMinutes))} (${sleepMinutes.length} nuits)</p>` : ""}
-          ${qualities.length >= 2 ? `<p>${FitnessUsage.qualities.map((q) => q + " " + qualities.filter(([,row]) => row.quality === q).length).join(" · ")}</p>` : ""}
-          <p>${trackedNutrition.length} jour(s) de nutrition enregistrés dans Sculptex.</p>
-          <p>Énergie · ${nutritionRate("kcal", "target_kcal")}<br>Protéines · ${nutritionRate("protein_g", "target_protein_g")}</p>
-          <p class="tiny muted">Le sommeil et la nutrition éclairent les tendances sur plusieurs semaines. Une observation isolée ne permet pas de tirer une conclusion.</p>
-          ${button("check", "Consulter ou modifier le sommeil")}`);
+      const fold=(title,body,cls="",hint="")=>'<details class="card analysis-fold '+cls+'"><summary><span>'+esc(title)+'</span>'+(hint?'<small>'+esc(hint)+'</small>':"")+'</summary><div class="analysis-fold-body">'+body+'</div></details>';
+      const grouped=new Map();
+      for(const [id,badge] of [...badges].sort((a,b)=>b[1].date.localeCompare(a[1].date))){
+        if(badge.name==="Stabilité")continue;
+        const key=badge.group||id;
+        if(!grouped.has(key))grouped.set(key,{...badge,items:[]});
+        grouped.get(key).items.push(badge.name);
+      }
+      const achievements=[...grouped.values()].map(b=>'<div class="analysis-achievement"><b>'+esc(b.text)+'</b><small>'+formatDate(b.date)+(b.code?" · "+esc(label(b.code))+" · "+b.sets+" séries":"")+'</small><p>'+esc(b.items.join(" · "))+'</p></div>').join("");
+      const trendDetails=trends.map(t=>'<details class="analysis-trend"><summary>'+esc(t.name)+' · '+t.items.length+'</summary>'+t.items.map(({row,analysis})=>
+        '<p>'+esc(row.name)+(row.code?' · '+esc(label(row.code)):"")+(row.target?' · '+esc(row.sets.length+" × "+row.target):"")+(analysis?.rhythm?' · '+analysis.rhythm.withoutGain+' séance(s) sans nouveau meilleur':"")+'</p>').join("")+'</details>').join("");
+      const summary=card('<div class="movement-kicker">Synthèse sportive</div><h3>'+(trendTotal?"Tendances observées":"Analyse en apprentissage")+'</h3>'+
+        (trendTotal?'<div class="analysis-summary-metrics">'+measuredTrends.map(t=>'<div><b>'+t.items.length+'</b><span>'+esc(t.name)+'</span></div>').join("")+'</div>':'<p>Aucun protocole avec tendance établie sur cette période.</p>')+
+        '<p class="tiny muted">'+trendTotal+' protocole(s) avec tendance'+(count("Calibration")?' · '+count("Calibration")+' en calibration':"")+(count("Données insuffisantes")?' · '+count("Données insuffisantes")+' insuffisant(s)':"")+'</p>'+
+        fold("Tendances sportives",trendDetails+(unobserved.length?'<details><summary>'+unobserved.length+' mouvement(s) sans relevé sur la période</summary>'+unobserved.map(e=>'<p>'+esc(e.name)+'</p>').join("")+'</details>':"")||'<p>Aucun relevé.</p>',"analysis-trend-fold"));
+      const recovery='<p class="tiny muted">Contexte de récupération'+(hasContext?" · "+formatDate(start)+" au "+formatDate(shift(end,-1)):"")+'</p>'+
+        '<p>'+sleep.length+' nuit(s) renseignée(s)'+(sleepMinutes.length>=2?' · Durée moyenne '+formatMinutes(mean(sleepMinutes)):"")+'</p>'+
+        (qualities.length>=2?'<p>'+esc(FitnessUsage.qualities.map(q=>q+" "+qualities.filter(([,row])=>row.quality===q).length).join(" · "))+'</p>':"")+
+        '<p>'+trackedNutrition.length+' jour(s) de nutrition renseignés dans Sculptex.</p>'+
+        (trackedNutrition.length>=3?'<p>Énergie · '+nutritionRate("kcal","target_kcal")+' · Protéines · '+nutritionRate("protein_g","target_protein_g")+'</p>':'<p class="tiny muted">Données nutritionnelles encore insuffisantes pour une tendance.</p>')+
+        button("check","Consulter ou modifier le sommeil")+
+        '<p class="tiny muted">Une observation isolée ne permet pas de tirer une conclusion.</p>'+
+        '<details class="recommendation-item"><summary>Lecture croisée · période sélectionnée</summary><p>'+cross.sport.up+' progression · '+cross.sport.stable+' stabilité · '+cross.sport.down+' en retrait · '+cross.sport.mixed+' mixtes</p>'+
+        (cross.sport.insufficient?'<p>'+cross.sport.insufficient+' protocole(s) avec données insuffisantes.</p>':"")+
+        '<p>Énergie · '+esc(cross.nutrition.energy.percent===null?"—":cross.nutrition.energy.percent+" % de l’objectif")+' ('+cross.nutrition.energy.days+' jours)</p>'+
+        '<p>Protéines · '+esc(cross.nutrition.protein.percent===null?"—":cross.nutrition.protein.percent+" % de l’objectif")+' ('+cross.nutrition.protein.days+' jours)</p>'+
+        (cross.energy?'<p>Maintien estimé par Sculptex · '+esc(cross.energy.maintenance.toLocaleString("fr-FR"))+' kcal/j · '+esc(cross.energy.date)+(cross.energy.source?' · '+esc(cross.energy.source==="donnees"?"d’après les données":"d’après une formule"):"")+'</p>':"")+
+        '</details>'+
+
+        "";
+      const performance=detail+'<h4>Réussites de la période</h4>'+(achievements||'<p>Aucune nouvelle réussite enregistrée.</p>');
+      return tabs({week:"Semaine",month:"Mois",year:"Année"},"ap","tabs overview-period-tabs")+
+        '<div class="history-year"><button data-do="'+set("as",-1)+'" aria-label="Période précédente">‹</button><b>'+esc(periodTitle(ui.ap,anchor))+'</b><button data-do="'+set("as",1)+'" aria-label="Période suivante">›</button></div>'+
+        '<div class="analysis-dashboard">'+summary+guideMarkup+
+        fold("Performances & records",performance,"analysis-performances",grouped.size?grouped.size+" réussite(s) regroupée(s)":"")+
+        fold("Récupération & nutrition",recovery,"analysis-recovery")+
+        fold("Analyse corporelle · Sculptex",crossMarkup,"analysis-body")+
+        fold("Stratégie & bilans de cycle",strategyMarkup,"analysis-strategy")+
+        fold("Autocontrôle des données",'<p class="tiny muted">Cohérence des objectifs, saisies inhabituelles et matériel à configurer. Aucune correction automatique.</p>'+button("dataAudit","Vérifier mes données"),"analysis-audit")+'</div>';
     }
     function progress() {
       const e = FITNESS_ENGINE_2027.catalog[ui.pd];

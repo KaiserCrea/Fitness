@@ -678,7 +678,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v92"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v93"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -844,7 +844,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v92"></script>'
+          ? '<script src="./app.js?v=2027-v93"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -885,7 +885,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v92"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v93"));
   },
 );
 
@@ -2172,4 +2172,20 @@ test("V92 : analyse anatomique de chaque mouvement, sans actions de cartographie
     for(const z of map.direct)assert.ok(html.includes('data-muscle-anatomy="'+z+'" data-role="direct"'),id+z);
     for(const z of map.indirect)assert.ok(html.includes('data-muscle-anatomy="'+z+'" data-role="indirect"'),id+z);
   }
+});
+
+test("V93 : les confirmations prioritaires restent limitées au protocole ouvert",()=>{
+  const U=FitnessUsage,M=FitnessMovement;
+  const e=E.createDraft("G1A").exercises.find(x=>x.id==="ex-developpe-incline-avec-halteres");
+  const item={id:"db-v93",name:"Haltères test",type:"dumbbells",mode:"per_hand",loads:[30,32]};
+  const row={...e,equipmentId:item.id};
+  const source=(id,reps)=>({...e,sessionId:id,date:"2027-01-01",finishedAt:1,sets:reps.map(reps=>({load:30,reps}))});
+  const rows=[source("g",[12,12,12,11]),source("f",[12,12,12])];
+  const initial=M.reconcileGroups(row,rows);
+  assert.equal(initial.current.length,1);assert.equal(initial.other.length,1);
+  const links=M.confirmEquipment(row,item,rows,[],initial.current.map(M.key));
+  const result=M.reconcileGroups(row,rows,links);
+  assert.equal(result.current.length,0);assert.equal(result.other.length,1);assert.equal(result.confirmed.length,1);
+  assert.equal(M.reconcileGroups({...row,sets:row.sets.slice(0,3)},rows,links).current.length,1);
+  assert.equal(M.reconcileGroups(row,rows,[]).current.length,1);
 });

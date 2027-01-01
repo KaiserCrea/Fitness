@@ -133,6 +133,8 @@ def run(browser, url, width, fixture):
     expect(priority.locator('[data-priority-muscle="frontDelt"]')).to_be_checked()
     priority.locator('[data-do="close"]').click()
     expect(priority).to_have_count(0)
+    expect(page.locator(".analysis-body")).not_to_have_attribute("open","")
+    page.locator(".analysis-body > summary").click()
     expect(page.get_by_text("Analyse croisée Fitness / Sculptex",exact=True)).to_be_visible()
     expect(page.get_by_text("Aucune donnée Sculptex exploitable dans la période sélectionnée. Fitness reste utilisable seul.")).to_be_visible()
     source=page.evaluate("""() => {
@@ -148,10 +150,12 @@ def run(browser, url, width, fixture):
       window.dispatchEvent(new StorageEvent("storage",{key:"kc-sync:sculptex",newValue:raw}));
       return raw;
     }""")
+    if not page.locator(".analysis-body").evaluate("e=>e.open"): page.locator(".analysis-body > summary").click()
     expect(page.get_by_text("Phase Sculptex · Construction",exact=True)).to_be_visible()
     page.get_by_text("Repères corporels",exact=True).click()
     expect(page.get_by_text("Taille · 84 cm · relevé isolé",exact=True)).to_be_visible()
     assert page.evaluate('localStorage.getItem("kc-sync:sculptex")')==source
+    page.locator(".analysis-strategy > summary").click()
     expect(page.get_by_text("Stratégie et bilans de cycle",exact=True)).to_be_visible()
     click(page,'[data-do="longTermGoal"]')
     goal=page.locator('dialog[data-overlay="longTermGoal"]')
@@ -161,12 +165,14 @@ def run(browser, url, width, fixture):
     goal.locator('[data-field="goalFat"]').fill("")
     goal.locator('[data-do="longTermGoalSave"]').click()
     expect(goal).to_have_count(0)
+    if not page.locator(".analysis-strategy").evaluate("e=>e.open"): page.locator(".analysis-strategy > summary").click()
     click(page,'[data-do="longTermGoal"]')
     expect(goal.locator('[data-field="goalYear"]')).to_have_value("2034")
     expect(goal.locator('[data-field="goalWeight"]')).to_have_value("92")
     expect(goal.locator('[data-field="goalFat"]')).to_have_value("")
     goal.locator('[data-do="close"]').click()
     expect(goal).to_have_count(0)
+    page.locator(".analysis-audit > summary").click()
     click(page,'[data-do="dataAudit"]')
     audit=page.locator('dialog[data-overlay="dataAudit"]')
     expect(audit).to_contain_text("Structure de sauvegarde valide")

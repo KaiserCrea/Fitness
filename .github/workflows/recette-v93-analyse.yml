@@ -1,0 +1,42 @@
+name: Fitness V93 - recette intelligence isolée
+on:
+  push:
+    branches: [fitness-optimisation-phase13-analyse]
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check fitness-insights.js && node --check fitness.js && node --check fitness-muscle-view.js && node --check fitness-movement.js && node --check sw.js
+      - run: node --test tests/core.cjs
+  mobile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 11821e9410f0baf9dad9ea1abf457f2876787bc5
+          path: baseline-v92
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/scroll-v90.py
+      - run: python tests/navigation-v88.py
+      - run: python tests/bars-v88.py
+      - run: python tests/movement-browser.py
+      - run: python tests/reconciliation-v93.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apercus-v93
+          path: |
+            captures-v87-movement
+            captures-v93-reconciliation
+          if-no-files-found: ignore

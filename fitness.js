@@ -500,6 +500,18 @@ window.runFitness = async function ({
     data: () => s,
     progressRows: observations,
     proposals: (...args) => proposals(...args),
+    currentGoal: from => {
+      // A past observation is never the prescription of the next session.
+      const data=sheetExercise(from.id,from.code);
+      if(!data)return null;
+      const row=equipmentRow(data.exercise);
+      let goal=proposals(row,from.code);
+      if(data.live?.sets.some(set=>set.reps!==null)){
+        const next=attemptFor(data.live)?.next;
+        if(next)goal={...goal,objective:next.objective,proposal:{load:next.load,reps:next.reps},awaitingLoad:next.awaitingLoad,equipmentProposal:next.equipmentProposal};
+      }
+      return {row,goal};
+    },
     loadLabel: (...args) => loadLabel(...args),
     nextObjective: (...args) => nextObjective(...args),
     referenceLabel: (e) => attemptWords[attemptFor(e)?.reference] || "",
@@ -2115,21 +2127,24 @@ window.runFitness = async function ({
       Object.entries(FitnessMuscles.zones).map(([id,z])=>select("muscleRole-"+id,{none:"Non attribué",direct:"Principal",indirect:"Secondaire"},map.direct.includes(id)?"direct":map.indirect.includes(id)?"indirect":"none",z[0])).join("")+
       '<div class="modal-actions">'+btn("muscleSave:"+e.id,"Enregistrer",true)+' '+btn("muscleReset:"+e.id,"Référence d’origine")+'</div></details>')+'</details>';
   }
-  function historicalEquipmentMarkup(row,code,item){
-    const entries=s.equipmentReconciliations||[];
-    const candidates=FitnessMovement.reconcileCandidates(row,rawObservations(),entries);
-    const confirmed=observations().filter(o=>o.id===row.id&&o.reconciled);
-    if(!candidates.length&&!confirmed.length)return "";
+  function historicalEquipmentMarkup(row,code,item,scope="current"){
+    const groups=FitnessMovement.reconcileGroups(row,rawObservations(),s.equipmentReconciliations||[]);
     const format=o=>E(o.date.split("-").reverse().join("/"))+' · '+E(label(o.code))+' · '+o.sets.length+' séries · '+E(series(o)||"Partiel");
-    const compatible=o=>FitnessUsage.protocol({...o,equipmentId:row.equipmentId,...(row.barKind?{barKind:row.barKind}:{})})===FitnessUsage.protocol(row);
-    return '<section class="card movement-reconcile"><div class="movement-kicker">Références historiques</div>'+
-      (candidates.length&&item?'<h3>'+candidates.length+' performance(s) à confirmer</h3><p>Ces relevés n’indiquent pas de matériel. Sélectionnez uniquement ceux réalisés avec <b>'+E(item.name)+(row.barKind? " · "+E(barKindLabel(row)):"")+'</b>. Les protocoles restent séparés.</p>'+
-      '<details><summary>Confirmer les performances</summary>'+
+    if(scope==="confirmed"){
+      if(!groups.confirmed.length)return "";
+      return '<details class="movement-confirmed-history"><summary>Associations historiques confirmées · '+groups.confirmed.length+'</summary>'+
+        groups.confirmed.map(o=>'<div class="reconcile-confirmed"><span>'+format(o)+'<small>'+E(o.equipmentName)+'</small></span><button class="btn ghost" data-do="reconcileUndo" data-exercise-id="'+E(row.id)+'" data-session-code="'+E(code)+'" data-reconcile-key="'+E(FitnessMovement.key(o))+'">Annuler</button></div>').join("")+
+        '<p class="tiny muted">Les données originales restent intactes. Chaque association est réversible.</p></details>';
+    }
+    const candidates=groups[scope];
+    if(!item||!candidates?.length)return "";
+    const form='<div data-reconcile-scope="'+scope+'"><p>Ces relevés n’indiquent pas de matériel. Sélectionnez uniquement ceux réalisés avec <b>'+E(item.name)+(row.barKind?" · "+E(barKindLabel(row)):"")+'</b>. Les protocoles restent séparés.</p>'+
       '<button class="btn ghost" data-do="reconcileAll">Tout sélectionner</button>'+
-      candidates.map((o,i)=>'<label class="equipment-choice reconcile-choice"><input type="checkbox" data-field="reconcile-'+i+'" data-reconcile-key="'+E(FitnessMovement.key(o))+'"><span>'+format(o)+'<small>'+(compatible(o)?"Protocole actuel si confirmé":"Autre prescription ou repos")+'</small></span></label>').join("")+
-      '<button class="btn gold block" data-do="reconcileSave" data-exercise-id="'+E(row.id)+'" data-session-code="'+E(code)+'">Confirmer la sélection</button></details>':"")+
-      (confirmed.length?'<details><summary>Associations confirmées · '+confirmed.length+'</summary>'+confirmed.map(o=>'<div class="reconcile-confirmed"><span>'+format(o)+'<small>'+E(o.equipmentName)+'</small></span><button class="btn ghost" data-do="reconcileUndo" data-exercise-id="'+E(row.id)+'" data-session-code="'+E(code)+'" data-reconcile-key="'+E(FitnessMovement.key(o))+'">Annuler</button></div>').join("")+'</details>':"")+
-      '<p class="tiny muted">Les données originales restent intactes. Une association confirmée peut être annulée.</p></section>';
+      candidates.map((o,i)=>'<label class="equipment-choice reconcile-choice"><input type="checkbox" data-field="reconcile-'+scope+'-'+i+'" data-reconcile-key="'+E(FitnessMovement.key(o))+'"><span>'+format(o)+'</span></label>').join("")+
+      '<button class="btn gold block" data-do="reconcileSave" data-exercise-id="'+E(row.id)+'" data-session-code="'+E(code)+'">Confirmer la sélection</button></div>';
+    return scope==="current"?
+      '<section class="card movement-reconcile"><div class="movement-kicker">Références historiques</div><h3>'+candidates.length+' performance(s) à confirmer</h3><p class="tiny muted">Protocole actuel uniquement.</p><details><summary>Confirmer les performances</summary>'+form+'</details></section>':
+      '<details class="movement-other-reconcile"><summary>Références d’autres protocoles à confirmer · '+candidates.length+'</summary>'+form+'</details>';
   }
   function movementPaceMarkup(e,code,analysis){
     const p=analysis?.rhythm;
@@ -2209,7 +2224,7 @@ window.runFitness = async function ({
       muscleAnatomyMarkup(e)+
       '<details class="card movement-history"><summary>Historique & tendance'+(model.protocolHistory.length?' · '+model.protocolHistory.length:'')+'</summary><p class="tiny muted">Protocole actuel · '+E(repTarget(row,row.target))+' · '+row.restSeconds+' s</p>'+
       (history||'<p class="muted">Aucune performance enregistrée pour ce protocole.</p>')+
-      (model.otherProtocol?'<details class="movement-other-history"><summary>Autres protocoles · '+model.otherProtocol+'</summary><p class="tiny muted">Conservés à titre indicatif, exclus des records et objectifs du protocole actuel.</p>'+otherHistory+'</details>':"")+
+      (model.otherProtocol?'<details class="movement-other-history"><summary>Autres protocoles · '+model.otherProtocol+'</summary><p class="tiny muted">Conservés à titre indicatif, exclus des records et objectifs du protocole actuel.</p>'+otherHistory+historicalEquipmentMarkup(row,code,selected,"other")+'</details>':"")+
       (live?"":'<button class="btn ghost" data-do="movementPerformance:'+E(e.id)+'" data-protocol="'+E(model.last?.sessionId||"")+'">'+(model.last?"Historique et graphiques détaillés":"Consulter l’historique global")+'</button>')+'</details></section>';
   }
   function sheetExercise(id, code) {
@@ -2251,7 +2266,7 @@ window.runFitness = async function ({
         ${e.loadBasis === "bodyweight" ? "" : equipmentLinks(e, locked)}
         ${locked ? '<p class="tiny muted">Paramètres verrouillés après la première série enregistrée.</p>' :
           `<button class="btn gold block" style="margin-top:10px" data-do="saveSheet" data-exercise-id="${E(id)}" data-session-code="${E(code)}">Enregistrer</button>`}
-      </div></details></div>`, "sheet-overlay fitness-overlay");
+      </div><div class="movement-reconcile-settings">${historicalEquipmentMarkup(equipmentRow(e),code,automaticSteps,"confirmed")}</div></details></div>`, "sheet-overlay fitness-overlay");
     dialog.querySelector(".movement-sheet").scrollTop=0;
   }
   function openExercise(index) {
@@ -2382,7 +2397,9 @@ window.runFitness = async function ({
       }
       case "reconcileAll": {
         const dialog=$('dialog[data-overlay="sheet"]');
-        const boxes=[...dialog.querySelectorAll("[data-reconcile-key][type=checkbox]")];
+        const scope=trigger.closest("[data-reconcile-scope]");
+        if(!scope||!dialog?.contains(scope))return;
+        const boxes=[...scope.querySelectorAll("[data-reconcile-key][type=checkbox]")];
         const checked=boxes.some(b=>!b.checked);
         boxes.forEach(b=>b.checked=checked);return;
       }
@@ -2395,7 +2412,9 @@ window.runFitness = async function ({
         const previous=s.equipmentReconciliations||[];
         let next;
         if(a==="reconcileSave"){
-          const keys=[...dialog.querySelectorAll("[data-reconcile-key][type=checkbox]:checked")].map(b=>b.dataset.reconcileKey);
+          const scope=trigger.closest("[data-reconcile-scope]");
+          if(!scope||!dialog.contains(scope))return;
+          const keys=[...scope.querySelectorAll("[data-reconcile-key][type=checkbox]:checked")].map(b=>b.dataset.reconcileKey);
           if(!keys.length)throw Error("Sélectionnez les performances à confirmer.");
           if(!confirm("Confirmer que ces performances ont été réalisées avec le matériel indiqué ?"))return;
           next=FitnessMovement.confirmEquipment(row,item,rawObservations(),previous,keys);
@@ -2406,7 +2425,12 @@ window.runFitness = async function ({
         s.equipmentReconciliations=next;
         verifyCycle(s);
         await save(false,true);
-        if(!error){dialog.querySelector(".movement-sheet-content").outerHTML=movementSheetMarkup(data.exercise,code,data.live);markOverlaySaved(dialog,"reconcile-");}
+        if(!error){
+          dialog.querySelector(".movement-sheet-content").outerHTML=movementSheetMarkup(data.exercise,code,data.live);
+          dialog.querySelector(".movement-reconcile-settings").innerHTML=historicalEquipmentMarkup(row,code,item,"confirmed");
+          markOverlaySaved(dialog,"reconcile-");
+          dialog.querySelector(".movement-sheet").scrollTop=0;
+        }
         return;
       }
       case "saveSheet": {

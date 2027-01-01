@@ -666,3 +666,30 @@ dialog[data-overlay="sheet"] .movement-sheet{height:100%;padding-bottom:8px}
 .reconcile-confirmed{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #443623;font-size:13px}
 .reconcile-confirmed>span{min-width:0;overflow-wrap:anywhere}
 .reconcile-confirmed .btn{flex:none;padding:6px 8px;min-height:34px}
+
+/* V93: analysis dashboard and progressive disclosure. */
+.analysis-dashboard{display:grid;gap:10px}
+.analysis-dashboard>.card{margin:0;padding:13px 12px}
+.analysis-dashboard h3{margin:0 0 9px;font-size:19px;color:#e6c789}
+.analysis-dashboard h4{margin:10px 0 5px;color:#dfc187;font-size:15px}
+.analysis-summary-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(85px,1fr));gap:7px}
+.analysis-summary-metrics>div{background:#131413;border:1px solid #55462d;border-radius:8px;padding:8px 4px;display:grid;gap:4px;text-align:center}
+.analysis-summary-metrics b{font-size:23px;color:#efce87;font-family:Georgia,serif}
+.analysis-summary-metrics span{font-size:11px;overflow-wrap:anywhere}
+.analysis-fold>summary{display:flex;align-items:center;gap:7px;min-height:36px;font-size:16px;color:#e3c58a;cursor:pointer}
+.analysis-fold>summary::before{content:"▸";flex:none;color:#d6b56e}
+.analysis-fold[open]>summary::before{content:"▾"}
+.analysis-fold>summary small{margin-left:auto;font-size:11px;text-align:right;color:#c0b49e;max-width:40%}
+.analysis-fold-body{padding-top:8px;border-top:1px solid #4f432c}
+.analysis-trend-fold{margin:8px 0 0;padding:0!important;background:transparent!important;box-shadow:none!important;border:none!important}
+.analysis-trend{padding:6px 0;border-bottom:1px solid #473a26}
+.analysis-priority-track{height:5px;background:#393226;border-radius:6px;overflow:hidden;margin-top:8px}
+.analysis-priority-track i{height:100%;display:block;background:linear-gradient(90deg,#9d773c,#efd18b);border-radius:6px}
+.analysis-guidance p,.analysis-fold-body p{margin:6px 0;font-size:14px;line-height:1.45}
+.analysis-achievement{padding:9px 0;border-bottom:1px solid #51432d}
+.analysis-achievement b{display:block;color:#e4c487;font-size:14px}
+.analysis-achievement small{display:block;color:#b9ad99;font-size:11px;margin:3px 0}
+.analysis-achievement p{font-size:12px}
+.analysis-last{padding-bottom:10px;border-bottom:1px solid #51432d}
+.movement-confirmed-history,.movement-other-reconcile{padding:10px 0;border-top:1px solid #51432d}
+.movement-reconcile-settings:empty{display:none}

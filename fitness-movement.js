@@ -27,6 +27,16 @@ const FitnessMovement=(()=>{
       (!o.barKind||o.barKind===exercise.barKind)&&o.sets.some(present)&&
       confirmed.get(key(o))?.signature!==signature(o)).sort((a,b)=>b.finishedAt-a.finishedAt);
   }
+  function reconcileGroups(exercise,rows,entries=[]){
+    const candidates=reconcileCandidates(exercise,rows,entries);
+    const current=[],other=[];
+    for(const o of candidates){
+      const effective={...o,equipmentId:exercise.equipmentId,...(exercise.barKind?{barKind:exercise.barKind}:{})};
+      (FitnessUsage.protocol(effective)===FitnessUsage.protocol(exercise)?current:other).push(o);
+    }
+    const confirmed=reconcileRows(rows,entries).filter(o=>o.id===exercise.id&&o.reconciled);
+    return {current,other,confirmed};
+  }
   function confirmEquipment(exercise,item,rows,entries,selectedKeys){
     if(!item||item.id!==exercise.equipmentId||!FitnessEquipment.compatible(item,exercise))throw Error("Matériel historique incompatible.");
     const eligible=reconcileCandidates(exercise,rows,entries).filter(o=>selectedKeys.includes(key(o)));
@@ -86,6 +96,6 @@ const FitnessMovement=(()=>{
       totalSets:history.reduce((n,o)=>n+o.sets.filter(present).length,0),
       sameProtocol:unique.length,otherProtocol:history.length-same.length};
   }
-  return {build,key,signature,validReconciliations,reconcileCandidates,confirmEquipment,reconcileRows};
+  return {build,key,signature,validReconciliations,reconcileCandidates,reconcileGroups,confirmEquipment,reconcileRows};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=FitnessMovement;
