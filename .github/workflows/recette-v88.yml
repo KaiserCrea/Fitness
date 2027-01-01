@@ -1,0 +1,34 @@
+name: Recette V88 - développement isolé
+on:
+  push:
+    branches: [fitness-optimisation-phase9]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/core.cjs
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/navigation-v88.py
+      - run: python tests/movement-browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v88-navigation-captures
+          path: |
+            captures-v88/
+            captures-v87-movement/
