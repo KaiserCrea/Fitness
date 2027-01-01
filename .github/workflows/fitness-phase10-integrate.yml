@@ -1,0 +1,54 @@
+name: Fitness V89 - intégration des miniatures
+on:
+  push:
+    branches: [fitness-optimisation-phase10-miniatures]
+    paths: ['scripts/optimize-miniatures-v89.py','.github/workflows/fitness-phase10-integrate.yml']
+permissions:
+  contents: write
+jobs:
+  integrate:
+    if: github.ref == 'refs/heads/fitness-optimisation-phase10-miniatures'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install Pillow==11.3.0
+      - run: python scripts/optimize-miniatures-v89.py
+      - run: node --check sw.js && node --check fitness.js && node --test tests/core.cjs
+      - name: Commit only on the isolated development branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/fitness-optimisation-phase10-miniatures
+          git fetch origin refs/heads/fitness-optimisation-phase10-miniatures
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git add -- miniatures app.js index.html sw.js fitness.js thumbnail-map.js data.js app.css fitness-restauration.css tests/core.cjs
+          git diff --cached --stat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "V89 bloc 3 : intégrer les 240 WebP et sécuriser le cache des miniatures"
+          git push origin HEAD:refs/heads/fitness-optimisation-phase10-miniatures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v89-miniatures-optimisees
+          path: miniatures/
+          if-no-files-found: error
+      - run: python -m pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/navigation-v88.py
+      - run: python tests/bars-v88.py
+      - run: python tests/movement-browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v89-captures
+          path: |
+            captures-v88/
+            captures-v87-movement/
+          if-no-files-found: ignore
