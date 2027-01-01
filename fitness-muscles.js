@@ -161,6 +161,6 @@ const FitnessMuscles=(()=>{
     consume(logs||[],false);consume(plannedRows||[],true);
     return result;
   }
-  return {zones,mapping,validEntry,validOverrides,performed,period,planned,aggregate,shift};
+  return {zones,mapping,hasReference:id=>Object.hasOwn(ref,id),validEntry,validOverrides,performed,period,planned,aggregate,shift};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=FitnessMuscles;

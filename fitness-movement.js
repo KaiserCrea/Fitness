@@ -5,6 +5,49 @@ const FitnessMovement=(()=>{
   const completed=o=>o.sets.length>0&&o.sets.every(present);
   const sum=o=>o.sets.filter(present).reduce((n,s)=>n+s.reps,0);
   const load=o=>FitnessUsage.uniformLoad(o.sets);
+  // V92: explicit historical equipment confirmations are a reversible overlay.
+  // Never edit the original observation or infer a machine from a missing id.
+  const key=o=>JSON.stringify([o.sessionId,o.id]);
+  const signature=o=>JSON.stringify([FitnessUsage.protocol(o),o.sets.map(s=>[s.load,s.reps,!!s.skipped])]);
+  const idOk=x=>typeof x==="string"&&/^[a-zA-Z0-9_-]{1,120}$/.test(x);
+  function validReconciliations(list){
+    return Array.isArray(list)&&list.length<=20000&&list.every(x=>x&&
+      typeof x.sessionId==="string"&&x.sessionId.length>0&&x.sessionId.length<=200&&idOk(x.id)&&
+      typeof x.signature==="string"&&x.signature.length>0&&x.signature.length<=20000&&
+      idOk(x.equipmentId)&&typeof x.equipmentName==="string"&&x.equipmentName.trim().length>0&&x.equipmentName.length<=100&&
+      (x.barKind===undefined||["fixed","plates"].includes(x.barKind)))&&
+      new Set(list.map(key)).size===list.length;
+  }
+  function reconcileCandidates(exercise,rows,entries=[]){
+    if(!exercise.equipmentId||FitnessUsage.bar(exercise)&&!["fixed","plates"].includes(exercise.barKind))return [];
+    const confirmed=new Map(entries.map(x=>[key(x),x]));
+    return rows.filter(o=>o.id===exercise.id&&!o.equipmentId&&o.loadBasis===exercise.loadBasis&&
+      (o.conditions||"")===(exercise.conditions||"")&&o.perSide===exercise.perSide&&
+      (o.loadMode||"total")===(exercise.loadMode||"total")&&
+      (!o.barKind||o.barKind===exercise.barKind)&&o.sets.some(present)&&
+      confirmed.get(key(o))?.signature!==signature(o)).sort((a,b)=>b.finishedAt-a.finishedAt);
+  }
+  function confirmEquipment(exercise,item,rows,entries,selectedKeys){
+    if(!item||item.id!==exercise.equipmentId||!FitnessEquipment.compatible(item,exercise))throw Error("Matériel historique incompatible.");
+    const eligible=reconcileCandidates(exercise,rows,entries).filter(o=>selectedKeys.includes(key(o)));
+    if(!eligible.length||eligible.length!==new Set(selectedKeys).size)throw Error("Sélection historique à vérifier.");
+    const updates=eligible.map(o=>({sessionId:o.sessionId,id:o.id,signature:signature(o),equipmentId:item.id,equipmentName:item.name,
+      ...(FitnessUsage.bar(exercise)?{barKind:exercise.barKind}:{})}));
+    const next=[...entries.filter(x=>!updates.some(y=>key(y)===key(x))),...updates];
+    if(!validReconciliations(next))throw Error("Associations historiques invalides.");
+    return next;
+  }
+  function reconcileRows(rows,entries=[]){
+    if(!entries.length)return rows;
+    const confirmed=new Map(entries.map(x=>[key(x),x]));
+    return rows.map(o=>{
+      const a=confirmed.get(key(o));
+      if(!a||o.equipmentId||a.signature!==signature(o)||
+        (a.barKind&&!FitnessUsage.bar(o))||(o.barKind&&a.barKind!==o.barKind))return o;
+      return {...o,equipmentId:a.equipmentId,equipmentName:a.equipmentName,
+        ...(a.barKind?{barKind:a.barKind}:{}),reconciled:true};
+    });
+  }
   function build(exercise,rows,proposal,{checks=[],nutrition=[],threshold}={}){
     const P=FITNESS_PROGRESSION_2027;
     const history=rows.filter(o=>o.id===exercise.id&&Array.isArray(o.sets)&&
@@ -39,10 +82,10 @@ const FitnessMovement=(()=>{
     else if(proposal?.objective?.load!==null&&load(last)!==null&&proposal?.objective?.load>load(last))
       advice="Le prochain palier est proposé. Confirme la charge réellement disponible et conserve une exécution maîtrisée.";
     else advice="Conserve les conditions et progresse à ton rythme vers l’objectif en cours.";
-    return {history,comparable:unique,last,first,latest,latestAttempt,record,repsRecord,analysis,points,proposal,advice,
+    return {history,protocolHistory:same,otherHistory:history.filter(o=>FitnessUsage.protocol(o)!==FitnessUsage.protocol(exercise)),comparable:unique,last,first,latest,latestAttempt,record,repsRecord,analysis,points,proposal,advice,
       totalSets:history.reduce((n,o)=>n+o.sets.filter(present).length,0),
       sameProtocol:unique.length,otherProtocol:history.length-same.length};
   }
-  return {build};
+  return {build,key,signature,validReconciliations,reconcileCandidates,confirmEquipment,reconcileRows};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=FitnessMovement;

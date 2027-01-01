@@ -646,3 +646,23 @@ dialog[data-overlay="sheet"] .movement-sheet{height:100%;padding-bottom:8px}
 .muscle-modal .modal-actions{padding-bottom:4px}
 .muscle-selection-hint{margin:10px 0;color:#d2c19e;text-align:center}
 @media(max-width:340px){.movement-sheet-content{padding:8px 8px 0}.movement-hero{gap:8px}.movement-hero .thumb{width:64px;height:64px;flex-basis:64px}.movement-toolbar{padding:7px 10px}.movement-sheet-content .card{padding:10px}}
+
+/* V92 — consistent gold checkbox controls and movement-specific anatomy. */
+#app input[type="checkbox"]{appearance:auto!important;accent-color:#d6b56e!important;width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;max-width:20px!important;flex:0 0 20px;margin:0 6px 0 0!important;padding:0!important;vertical-align:middle}
+.equipment-choice{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #665333;border-radius:9px;background:#171613;margin:7px 0;font-size:14px;cursor:pointer;min-height:44px}
+.equipment-choice span{min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.movement-equipment-links .field{display:grid;gap:6px;margin-top:12px}
+.movement-equipment-links .field select{width:100%;min-width:0}
+.automatic-step{padding:10px 0;color:#e5c688;grid-column:1/-1}
+.movement-maturity{margin:3px 0 0!important}
+.movement-anatomy-figures{margin:8px auto;max-width:260px;gap:12px}
+.movement-anatomy-figures svg{max-height:230px}
+.anatomy-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:9px;font-size:11px;color:#d9bd87;margin:6px 0 10px}
+.anatomy-legend span{display:flex;align-items:center;gap:5px}
+.anatomy-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.anatomy-legend i.direct{background:#f1cb75}.anatomy-legend i.indirect{background:#96743b}
+.movement-other-history{border-top:1px solid #443623;margin-top:9px;padding-top:5px}
+.reconcile-choice small,.reconcile-confirmed small{display:block;color:#b8ab97;font-size:11px;margin-top:3px}
+.reconcile-confirmed{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #443623;font-size:13px}
+.reconcile-confirmed>span{min-width:0;overflow-wrap:anywhere}
+.reconcile-confirmed .btn{flex:none;padding:6px 8px;min-height:34px}

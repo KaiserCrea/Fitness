@@ -347,6 +347,7 @@ function verifyCycle(s) {
   }
   if (s.equipment !== undefined && !FitnessEquipment.valid(s.equipment)) fail();
   if (s.muscleOverrides !== undefined && !FitnessMuscles.validOverrides(s.muscleOverrides)) fail();
+  if (s.equipmentReconciliations !== undefined && !FitnessMovement.validReconciliations(s.equipmentReconciliations)) fail();
   if (s.longTermGoal !== undefined && !FitnessStrategy.validGoal(s.longTermGoal)) fail();
   if (s.priorityMuscles !== undefined && !FitnessRecommendations.validPriorities(s.priorityMuscles)) fail();
   if (s.paceSettings !== undefined && !FITNESS_PROGRESSION_2027.validPaceSettings(s.paceSettings)) fail();

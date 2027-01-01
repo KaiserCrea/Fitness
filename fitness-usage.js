@@ -91,8 +91,12 @@ const FitnessUsage = (() => {
     let planned;
     if(sameProtocol&&!legacy) {
       const established = occurred.filter(row=>protocol(row)===protocol(e)).findLast(row=>row.attempt?.next ||
-        (allRecorded(row) && uniformLoad(row.sets)!==null && row.sets.every(set=>set.reps>=maximum(row))));
-      const attempt = established && currentAttempt(established,increment);
+        (allRecorded(row) && uniformLoad(row.sets)!==null && (row.reconciled||row.sets.every(set=>set.reps>=maximum(row)))));
+      // For a confirmed old reading without an attempt, resume from its actual best series,
+      // never from a different series count or an arbitrary initial target.
+      const attempt = established && (established.reconciled&&!established.attempt&&adaptive(increment)&&allRecorded(established)&&uniformLoad(established.sets)!==null
+        ? assess(established,{load:uniformLoad(established.sets),reps:Math.min(maximum(established),Math.max(minimum(established),...established.sets.map(set=>set.reps)))},increment)
+        : currentAttempt(established,increment));
       planned = attempt?.next;
       if(planned && (!adaptive(increment)||attempt.status==="partiel") && ["non_atteint","partiel"].includes(attempt.status))
         planned = heldObjective(established,planned.objective,planned.reps);

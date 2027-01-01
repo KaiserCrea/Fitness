@@ -1,0 +1,35 @@
+name: Fitness V92 - recette intelligence isolée
+on:
+  push:
+    branches: [fitness-optimisation-phase12-intelligence]
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check fitness.js && node --check fitness-muscle-view.js && node --check fitness-movement.js && node --check sw.js
+      - run: node --test tests/core.cjs
+  mobile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/scroll-v90.py
+      - run: python tests/navigation-v88.py
+      - run: python tests/bars-v88.py
+      - run: python tests/movement-browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apercus-v92
+          path: captures-v87-movement
+          if-no-files-found: ignore

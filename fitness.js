@@ -261,8 +261,8 @@ window.runFitness = async function ({
     date: h.date,
     code: h.code,
   });
-  const observations = () =>
-    s.logs.flatMap((h) => h.exercises.map((e) => obs(h, e)));
+  const rawObservations = () => s.logs.flatMap((h) => h.exercises.map((e) => obs(h,e)));
+  const observations = () => FitnessMovement.reconcileRows(rawObservations(),s.equipmentReconciliations||[]);
   const badgeText = (a) =>
     [a.badge, a.trend, a.advice]
       .map((k) => words[k])
@@ -2039,9 +2039,9 @@ window.runFitness = async function ({
     const lib=equipmentLibrary(), selection=FitnessEquipment.selection(lib,withMode(e,"total")), assigned=selection.choices;
     const choices=lib.items.filter(item=>FitnessEquipment.compatible(item,withMode(e,"total")));
     if(!choices.length)return '<p class="tiny muted">Matériel : aucun équipement compatible configuré. Disponible dans Programme → Paramètres → Mon matériel.</p>';
-    return '<div class="sheet-params"><h3>Matériel associé</h3><p class="tiny muted">Sélectionnez les équipements utilisés pour ce mouvement.</p>'+
-      choices.map(item=>'<label class="field"><span><input type="checkbox" data-equipment-id="'+E(item.id)+'" '+
-        (assigned.some(x=>x.id===item.id)?"checked ":"")+(locked?"disabled":"")+'> '+E(item.name)+'</span></label>').join("")+
+    return '<div class="sheet-params movement-equipment-links"><h3>Matériel associé</h3><p class="tiny muted">Sélectionnez les équipements utilisés pour ce mouvement.</p>'+
+      choices.map(item=>'<label class="equipment-choice"><input type="checkbox" data-equipment-id="'+E(item.id)+'" '+
+        (assigned.some(x=>x.id===item.id)?"checked ":"")+(locked?"disabled":"")+'> <span>'+E(item.name)+'</span></label>').join("")+
       (locked?"":select("equipmentPrimary",Object.fromEntries([["","Automatique si un seul matériel"],...choices.map(x=>[x.id,x.name])]),selection.item?.id||"","Matériel prioritaire"))+'</div>';
   }
   function movementChart(points,key,title,unit){
@@ -2076,14 +2076,60 @@ window.runFitness = async function ({
   function muscleAnatomyMarkup(e,open=false){
     const map=FitnessMuscles.mapping(e.id,s.muscleOverrides||{});
     const names=ids=>ids.map(id=>FitnessMuscles.zones[id][0]).join(" · ")||"À renseigner";
-    return '<details class="movement-anatomy card" '+(open?"open":"")+'><summary>Muscles sollicités</summary>'+
+    const advice={
+      chestUpper:"Pour un développé incliné, une inclinaison modérée du banc est généralement un bon repère ; adapter à la mobilité et au confort.",
+      chest:"Contrôler la trajectoire et l’amplitude ; garder une position stable sans forcer une amplitude douloureuse.",
+      frontDelt:"Contrôler la trajectoire du bras et éviter de compenser par une extension excessive du dos.",
+      sideDelt:"Guider l’élévation avec le bras, sans élan ni haussement forcé de l’épaule.",
+      rearDelt:"Contrôler l’ouverture du bras sans transformer le mouvement en tirage avec élan.",
+      lats:"Privilégier une trajectoire maîtrisée du coude et éviter les compensations du tronc.",
+      midBack:"Contrôler le retour et la position des omoplates sans rechercher une amplitude forcée.",
+      lowTrap:"Contrôler l’élévation du bras et le mouvement des omoplates.",
+      biceps:"Limiter l’élan et contrôler la flexion puis le retour du coude.",
+      brachialis:"Garder une prise confortable et contrôler le mouvement du coude.",
+      triceps:"Contrôler l’extension du coude, avec une position stable et confortable du bras.",
+      quads:"Contrôler la flexion et l’extension du genou dans une amplitude confortable.",
+      hamstrings:"Garder une trajectoire maîtrisée et une amplitude adaptée au mouvement.",
+      glutes:"Contrôler l’extension de hanche sans compensation excessive du bas du dos.",
+      gastro:"Contrôler la montée et la descente du talon sans rebond.",
+      soleus:"Contrôler la montée et la descente du talon, sans rebond.",
+      abs:"Contrôler le mouvement sans tirer sur la nuque ni utiliser d’élan.",
+      obliques:"Contrôler le mouvement du tronc sans à-coups ni amplitude forcée.",
+      hipFlexors:"Éviter le balancement et adapter le mouvement du bassin à l’objectif.",
+      adductors:"Contrôler l’amplitude de hanche sans forcer les extrémités.",
+      abductors:"Stabiliser le bassin et éviter les compensations du tronc."
+    };
+    const specific=e.id==="ex-developpe-incline-avec-halteres"?advice.chestUpper:
+      (map.direct[0]==="chestUpper"?"Contrôler la trajectoire ascendante du bras et choisir une amplitude confortable.":advice[map.direct[0]]);
+    const known=FitnessMuscles.hasReference(e.id);
+    return '<details class="movement-anatomy card" '+(open?"open":"")+'><summary>Analyse musculaire</summary>'+
+      FitnessMuscleView.movement(map,E)+
+      '<div class="anatomy-legend"><span><i class="direct"></i>Travail principal</span><span><i class="indirect"></i>Travail secondaire</span></div>'+
       '<h4>Muscles principaux</h4><p>'+E(names(map.direct))+'</p>'+
       '<h4>Muscles secondaires</h4><p>'+E(map.indirect.length?names(map.indirect):"Aucun attribué")+'</p>'+
+      (map.direct.length?'<h4>Fonction du mouvement</h4><p>Travail principalement orienté vers '+E(names(map.direct).toLowerCase())+'.</p>':"")+
+      (specific?'<h4>Repère biomécanique</h4><p>'+E(specific)+'</p>':"")+
       (map.note?'<p class="tiny muted">'+E(map.note)+'</p>':"")+
-      '<p class="tiny muted">'+(map.custom?"Classification personnalisée.":"Référence anatomique indicative.")+' Modifiable selon l’exécution réelle.</p>'+
-      '<details><summary>Modifier la répartition</summary><p class="tiny muted">Cette classification recalcule les statistiques musculaires, sans modifier les séries ni les performances enregistrées.</p>'+
+      '<p class="tiny muted">'+(map.custom?"Classification personnalisée conservée.":"Référence anatomique indicative.")+' Le schéma indique les rôles, pas une mesure de recrutement.</p>'+
+      (known?"":'<details><summary>Renseigner la répartition</summary><p class="tiny muted">Mouvement non référencé : renseignez les muscles concernés. Cette classification recalcule les statistiques sans modifier les performances.</p>'+
       Object.entries(FitnessMuscles.zones).map(([id,z])=>select("muscleRole-"+id,{none:"Non attribué",direct:"Principal",indirect:"Secondaire"},map.direct.includes(id)?"direct":map.indirect.includes(id)?"indirect":"none",z[0])).join("")+
-      '<div class="modal-actions">'+btn("muscleSave:"+e.id,"Enregistrer",true)+' '+btn("muscleReset:"+e.id,"Référence d’origine")+'</div></details></details>';
+      '<div class="modal-actions">'+btn("muscleSave:"+e.id,"Enregistrer",true)+' '+btn("muscleReset:"+e.id,"Référence d’origine")+'</div></details>')+'</details>';
+  }
+  function historicalEquipmentMarkup(row,code,item){
+    const entries=s.equipmentReconciliations||[];
+    const candidates=FitnessMovement.reconcileCandidates(row,rawObservations(),entries);
+    const confirmed=observations().filter(o=>o.id===row.id&&o.reconciled);
+    if(!candidates.length&&!confirmed.length)return "";
+    const format=o=>E(o.date.split("-").reverse().join("/"))+' · '+E(label(o.code))+' · '+o.sets.length+' séries · '+E(series(o)||"Partiel");
+    const compatible=o=>FitnessUsage.protocol({...o,equipmentId:row.equipmentId,...(row.barKind?{barKind:row.barKind}:{})})===FitnessUsage.protocol(row);
+    return '<section class="card movement-reconcile"><div class="movement-kicker">Références historiques</div>'+
+      (candidates.length&&item?'<h3>'+candidates.length+' performance(s) à confirmer</h3><p>Ces relevés n’indiquent pas de matériel. Sélectionnez uniquement ceux réalisés avec <b>'+E(item.name)+(row.barKind? " · "+E(barKindLabel(row)):"")+'</b>. Les protocoles restent séparés.</p>'+
+      '<details><summary>Confirmer les performances</summary>'+
+      '<button class="btn ghost" data-do="reconcileAll">Tout sélectionner</button>'+
+      candidates.map((o,i)=>'<label class="equipment-choice reconcile-choice"><input type="checkbox" data-field="reconcile-'+i+'" data-reconcile-key="'+E(FitnessMovement.key(o))+'"><span>'+format(o)+'<small>'+(compatible(o)?"Protocole actuel si confirmé":"Autre prescription ou repos")+'</small></span></label>').join("")+
+      '<button class="btn gold block" data-do="reconcileSave" data-exercise-id="'+E(row.id)+'" data-session-code="'+E(code)+'">Confirmer la sélection</button></details>':"")+
+      (confirmed.length?'<details><summary>Associations confirmées · '+confirmed.length+'</summary>'+confirmed.map(o=>'<div class="reconcile-confirmed"><span>'+format(o)+'<small>'+E(o.equipmentName)+'</small></span><button class="btn ghost" data-do="reconcileUndo" data-exercise-id="'+E(row.id)+'" data-session-code="'+E(code)+'" data-reconcile-key="'+E(FitnessMovement.key(o))+'">Annuler</button></div>').join("")+'</details>':"")+
+      '<p class="tiny muted">Les données originales restent intactes. Une association confirmée peut être annulée.</p></section>';
   }
   function movementPaceMarkup(e,code,analysis){
     const p=analysis?.rhythm;
@@ -2119,13 +2165,17 @@ window.runFitness = async function ({
     const latest=model.latest;
     const summary=model.analysis?badgeText(model.analysis):"Référence à établir";
     const metric=(value,label)=>'<div class="metric"><b>'+E(value)+'</b><span>'+E(label)+'</span></div>';
-    const history=model.history.slice(-6).reverse().map(o=>
-      '<div class="movement-history-row"><div><b>'+E(fmtDate(o.date))+'</b><small>'+E(label(o.code))+' · '+E([o.equipmentName||"Matériel non précisé",FitnessUsage.bar(o)?barKindLabel(o):""].filter(Boolean).join(" · "))+'</small></div><div><b>'+E(series(o)||"Partiel")+'</b><small>'+E(FitnessUsage.protocol(o)===FitnessUsage.protocol(row)?"Protocole actuel":"Autre protocole")+'</small></div></div>').join("");
+    const renderHistory=rows=>rows.slice(-6).reverse().map(o=>
+      '<div class="movement-history-row"><div><b>'+E(fmtDate(o.date))+'</b><small>'+E(label(o.code))+' · '+E([o.equipmentName||"Matériel non précisé",FitnessUsage.bar(o)?barKindLabel(o):""].filter(Boolean).join(" · "))+'</small></div><div><b>'+E(series(o)||"Partiel")+'</b><small>'+E(FitnessUsage.protocol(o)===FitnessUsage.protocol(row)?(FITNESS_PROGRESSION_2027.comparable(o,o)?"Comparable":"Relevé partiel"):(o.sets.length+" séries · autre protocole"))+(o.reconciled?" · Matériel confirmé":"")+'</small></div></div>').join("");
+    const history=renderHistory(model.protocolHistory);
+    const otherHistory=renderHistory(model.otherHistory);
     const loadRecord=model.record&&e.loadBasis!=="bodyweight"?loadLabel(FitnessUsage.uniformLoad(model.record.sets),row):"—";
     const repRecord=model.repsRecord?model.repsRecord.sets.reduce((n,set)=>n+set.reps,0)+" rép.":"—";
     const recordNote=model.repsRecord?"À "+loadLabel(FitnessUsage.uniformLoad(model.repsRecord.sets),row):"À charge identique";
     const suggestion=goal.proposal.reps.some(n=>Number.isInteger(n))?goal.proposal.reps.map(n=>n??"—").join(" / "):"À calibrer";
-    const trend=model.analysis?FITNESS_PROGRESSION_2027.trendLabel(model.analysis):"À calibrer";
+    const trend=model.sameProtocol===0?"À calibrer":model.sameProtocol===1?"Référence établie":FITNESS_PROGRESSION_2027.trendLabel(model.analysis);
+    const rhythm=model.analysis?.rhythm;
+    const maturity=model.sameProtocol===0?"En attente d’un relevé":model.sameProtocol===1?"Première référence":rhythm?.source==="learned"?"Rythme personnalisé appris":rhythm?.source==="manual"?"Seuil personnalisé · apprentissage en cours":"Rythme en apprentissage";
     const primary=recommendations[0];
     const remaining=recommendations.slice(1);
     const recommendationDetails=r=>'<details class="recommendation-item"><summary>'+E(r.title)+'</summary><p>'+E(r.reason)+'</p><p>'+E(r.action)+'</p></details>';
@@ -2135,7 +2185,7 @@ window.runFitness = async function ({
     return '<section class="movement-sheet-content" data-movement-id="'+E(e.id)+'">'+
       '<div class="movement-hero">'+thumb(e.id,false,code)+'<div><span class="tiny muted">ANALYSE ADAPTATIVE</span><h2>'+E(e.name)+'</h2><p>'+E(FitnessInsights.groupOf(e))+' · '+E(repTarget(e,e.target))+' · '+e.restSeconds+' s</p></div></div>'+
       '<section class="card movement-goal movement-synthesis"><div class="movement-kicker">Synthèse intelligente</div>'+
-      '<div class="movement-status"><strong>'+E(trend)+'</strong><span>'+model.sameProtocol+' séance'+(model.sameProtocol===1?'':'s')+' comparable'+(model.sameProtocol===1?'':'s')+'</span></div>'+
+      '<div class="movement-status"><strong>'+E(trend)+'</strong><span>'+model.sameProtocol+' séance'+(model.sameProtocol===1?'':'s')+' comparable'+(model.sameProtocol===1?'':'s')+'</span></div><p class="tiny muted movement-maturity">'+E(maturity)+'</p>'+
       '<div class="movement-target"><h3>Prochain objectif</h3><div class="movement-goal-main"><b>'+E(repTarget(row,goal.objective.reps))+'</b><strong>'+E(goalLoadLabel(row,goal.objective,goal.awaitingLoad,goal.equipmentProposal))+'</strong></div>'+
       '<p class="tiny muted">Suggestion série par série</p><div class="movement-reps">'+E(suggestion)+'</div>'+
       (selected?'<p class="tiny muted">Matériel · '+E(selected.name)+'</p>':"")+
@@ -2144,21 +2194,22 @@ window.runFitness = async function ({
       '<div class="movement-last"><h4>Dernière réalisation comparable</h4>'+lastMarkup+
       (latest&&latest!==model.last?'<p class="tiny muted">Dernière saisie : '+E(series(latest)||"Partiel")+' · non comparable</p>':"")+
       (model.latestAttempt?'<p class="tiny muted">'+E(attemptWords[model.latestAttempt.status]||"")+'</p>':"")+'</div></section>'+
+      historicalEquipmentMarkup(row,code,selected)+
       '<section class="card movement-recommendations"><div class="movement-kicker">Action recommandée</div>'+
       (primary?'<h3>'+E(primary.title)+'</h3><p class="movement-action-text">'+E(primary.action)+'</p><details class="recommendation-item"><summary>Pourquoi cette recommandation ?</summary><p>'+E(primary.reason)+'</p></details>':'<p>'+E(model.advice)+'</p>')+
       remaining.map(recommendationDetails).join("")+
       '<p class="tiny muted">Conseils indicatifs · aucune modification automatique.</p></section>'+
       '<details class="card movement-analysis"><summary>Analyse & progression</summary><section class="movement-subsection"><h3>Évolution & records</h3><p class="tiny muted">'+E(summary)+'</p>'+
-      '<div class="metrics movement-metrics">'+metric(model.sameProtocol,"Séances comparables")+metric(loadRecord,"Charge maximale comparable")+metric(repRecord,"Record à charge égale")+metric(model.totalSets,"Séries réalisées · tous protocoles")+'</div>'+
+      '<div class="metrics movement-metrics">'+metric(model.sameProtocol,"Séances comparables")+metric(loadRecord,"Charge maximale comparable")+metric(repRecord,"Record à charge égale")+metric(model.protocolHistory.reduce((n,o)=>n+o.sets.filter(FitnessMuscles.performed).length,0),"Séries réalisées · protocole actuel")+'</div>'+
       '<p class="tiny muted">'+E(recordNote)+' · Les différents matériels, repos et prescriptions sont séparés.</p>'+
       (e.loadBasis==="bodyweight"?"":movementChart(model.points,"load","Charges",FitnessUsage.plates(row)?"kg/côté":"kg"))+
       movementChart(model.points,"reps","Répétitions totales","rép.")+
       '<p class="tiny muted">12 dernières séances comparables au maximum. Une charge mixte interrompt sa courbe.</p></section>'+
       movementPaceMarkup(e,code,model.analysis)+'</details>'+
       muscleAnatomyMarkup(e)+
-      '<details class="card movement-history"><summary>Historique & tendance'+(model.history.length?' · '+model.history.length:'')+'</summary>'+
-      (history||'<p class="muted">Aucune performance enregistrée.</p>')+
-      (model.otherProtocol?'<p class="tiny muted">'+model.otherProtocol+' réalisation(s) dans d’autres protocoles, conservées sans comparaison directe.</p>':"")+
+      '<details class="card movement-history"><summary>Historique & tendance'+(model.protocolHistory.length?' · '+model.protocolHistory.length:'')+'</summary><p class="tiny muted">Protocole actuel · '+E(repTarget(row,row.target))+' · '+row.restSeconds+' s</p>'+
+      (history||'<p class="muted">Aucune performance enregistrée pour ce protocole.</p>')+
+      (model.otherProtocol?'<details class="movement-other-history"><summary>Autres protocoles · '+model.otherProtocol+'</summary><p class="tiny muted">Conservés à titre indicatif, exclus des records et objectifs du protocole actuel.</p>'+otherHistory+'</details>':"")+
       (live?"":btn("movementPerformance:"+e.id,"Historique et graphiques détaillés"))+'</details></section>';
   }
   function sheetExercise(id, code) {
@@ -2177,6 +2228,8 @@ window.runFitness = async function ({
     const { exercise: e } = data;
     const locked = data.live?.sets.some((set) => set.reps !== null);
     const increment = s.loadSteps?.[FitnessUsage.profile(e)];
+    const automaticSteps=equipmentSelection(equipmentRow(e)).item;
+    const hasAutomatic=automaticSteps&&FitnessEquipment.resolver(automaticSteps);
     const dialog = openOverlay("sheet", `<div class="sheet movement-sheet">
       <div class="movement-toolbar"><span>Fiche intelligente</span><button class="sheet-close" data-do="close" autofocus>Fermer</button></div>
       ${movementSheetMarkup(e,code,data.live)}
@@ -2193,7 +2246,7 @@ window.runFitness = async function ({
               `<option value="${key}" ${key === e.loadBasis ? "selected" : ""}>${E(title)}</option>`).join("")}</select></label>
           ${FitnessUsage.bar(e) && !locked ? select("sheetMode", barModes, e.loadMode || s.barModes?.[e.id] || "total", "Mode de charge barre") : ""}
           ${field("Conditions / matériel", "sheetConditions", e.conditions, "text", locked ? "disabled" : "")}
-          ${e.loadBasis === "bodyweight" ? "" : field(FitnessUsage.bar(e) ? "Augmentation de charge (kg dans le mode choisi)" : "Augmentation de charge (kg)", "sheetStep", increment, "number")}
+          ${e.loadBasis === "bodyweight" ? "" : hasAutomatic ? '<div class="automatic-step"><b>Paliers automatiques</b><p class="tiny muted">Les charges disponibles du matériel associé déterminent le prochain palier.</p></div>' : field("Incrément manuel (kg ajoutés à la charge actuelle)", "sheetStep", increment, "number")}
         </div>
         ${e.loadBasis === "bodyweight" ? "" : equipmentLinks(e, locked)}
         ${locked ? '<p class="tiny muted">Paramètres verrouillés après la première série enregistrée.</p>' :
@@ -2327,6 +2380,35 @@ window.runFitness = async function ({
         if(!error&&!equipmentBack(true))equipmentDialog();
         return;
       }
+      case "reconcileAll": {
+        const dialog=$('dialog[data-overlay="sheet"]');
+        const boxes=[...dialog.querySelectorAll("[data-reconcile-key][type=checkbox]")];
+        const checked=boxes.some(b=>!b.checked);
+        boxes.forEach(b=>b.checked=checked);return;
+      }
+      case "reconcileSave":
+      case "reconcileUndo": {
+        const {exerciseId:id,sessionCode:code}=trigger.dataset;
+        const data=sheetExercise(id,code),dialog=$('dialog[data-overlay="sheet"]');
+        if(!data||!dialog)return;
+        const row=equipmentRow(data.exercise),item=equipmentSelection(row).item;
+        const previous=s.equipmentReconciliations||[];
+        let next;
+        if(a==="reconcileSave"){
+          const keys=[...dialog.querySelectorAll("[data-reconcile-key][type=checkbox]:checked")].map(b=>b.dataset.reconcileKey);
+          if(!keys.length)throw Error("Sélectionnez les performances à confirmer.");
+          if(!confirm("Confirmer que ces performances ont été réalisées avec le matériel indiqué ?"))return;
+          next=FitnessMovement.confirmEquipment(row,item,rawObservations(),previous,keys);
+        }else{
+          if(!confirm("Annuler cette association historique ?"))return;
+          next=previous.filter(x=>FitnessMovement.key(x)!==trigger.dataset.reconcileKey||x.id!==id);
+        }
+        s.equipmentReconciliations=next;
+        verifyCycle(s);
+        await save(false,true);
+        if(!error){dialog.querySelector(".movement-sheet-content").outerHTML=movementSheetMarkup(data.exercise,code,data.live);markOverlaySaved(dialog,"reconcile-");}
+        return;
+      }
       case "saveSheet": {
         const { exerciseId: id, sessionCode: code } = trigger.dataset;
         const data = sheetExercise(id, code);
@@ -2337,7 +2419,8 @@ window.runFitness = async function ({
         if (!Object.hasOwn(bases, loadBasis)) return;
         const preferences = { restSeconds, loadBasis, conditions: value("sheetConditions").trim() };
         const mode = value("sheetMode") || s.barModes?.[id] || "total";
-        const step = number("sheetStep");
+        const manualStepField=dialog.querySelector('[data-field="sheetStep"]');
+        const step = manualStepField?number("sheetStep"):null;
         if (step !== null && (!Number.isFinite(step) || step <= 0))
           throw Error("Renseignez une augmentation de charge positive ou laissez le champ vide.");
         const configured = withMode({ ...data.exercise, ...preferences }, mode);
@@ -2354,8 +2437,10 @@ window.runFitness = async function ({
           selectedEquipment=FitnessEquipment.selection(s.equipment,{...configured,equipmentId:undefined}).item;
         }
         const steps = (s.loadSteps ??= {});
-        if (step === null) delete steps[profile];
-        else if (loadBasis !== "bodyweight") steps[profile] = step;
+        if(manualStepField){
+          if (step === null) delete steps[profile];
+          else if (loadBasis !== "bodyweight") steps[profile] = step;
+        }
         if (data.live) {
           if (data.live.loadBasis !== loadBasis || FitnessUsage.plates(data.live) !== FitnessUsage.plates(configured)||data.live.equipmentId!==selectedEquipment?.id) data.live.sets.forEach((set) => {
             if (set.input) {
@@ -2592,7 +2677,7 @@ window.runFitness = async function ({
       }
       case "muscleSave":
       case "muscleReset": {
-        if(!engine.catalog[i])return;
+        if(!engine.catalog[i]||FitnessMuscles.hasReference(i))return;
         const section=$('dialog[data-overlay="sheet"] .movement-anatomy');
         if(!section)return;
         const overrides={...(s.muscleOverrides||{})};

@@ -678,7 +678,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v91"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v92"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -844,7 +844,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v91"></script>'
+          ? '<script src="./app.js?v=2027-v92"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -885,7 +885,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v91"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v92"));
   },
 );
 
@@ -2135,4 +2135,41 @@ test("V89 : suggestions de matériel conservatrices et associations groupées",(
   const chosen=M.assign(next,M.linkProfile(rows[3]),["multi","tirage"],"multi");
   assert.equal(M.selection(chosen,rows[3]).item.id,"multi");
   assert.equal(M.nextFor(chosen,{...rows[4],barKind:"fixed"},30).total,32.5);
+});
+
+test("V92 : historique confirmé sans écraser les données et sans mélanger les prescriptions",()=>{
+  const U=FitnessUsage,M=FitnessMovement,F=FitnessEquipment;
+  const e=E.createDraft("G1A").exercises.find(x=>x.id==="ex-developpe-incline-avec-halteres");
+  const item={id:"db-v92",name:"Haltères Basic Fit",type:"dumbbells",mode:"per_hand",loads:[25,30,32]};
+  const row={...e,equipmentId:item.id,equipmentName:item.name};
+  const source=(id,reps,day,code)=>({...e,programId:"2027",exerciseId:e.id,sessionId:id,date:day,finishedAt:Date.parse(day),code,sets:reps.map(reps=>({load:30,reps}))});
+  const rows=[source("g1",[12,12,12,10],"2026-12-21","G1A"),source("g2",[12,12,12,11],"2026-12-28","G1B"),source("fm",[12,12,12],"2027-01-01","FULL MIX 1")];
+  const snapshot=structuredClone(rows);
+  assert.equal(M.reconcileCandidates(row,rows).length,3);
+  assert.equal(M.build(row,rows,U.seed(row,rows)).sameProtocol,0);
+  const links=M.confirmEquipment(row,item,rows,[],rows.map(M.key));
+  assert.equal(M.validReconciliations(links),true);
+  assert.equal(M.validReconciliations([...links,links[0]]),false);
+  assert.deepEqual(rows,snapshot);
+  const effective=M.reconcileRows(rows,links);
+  const opts={adaptive:true,resolve:(load,r)=>FitnessAdaptive.nextLoad({load,equipment:{kind:"fixed",mode:"per_hand",loads:item.loads},mode:"per_hand"})};
+  const goal=U.seed(row,effective,null,opts);
+  const model=M.build(row,effective,goal);
+  assert.equal(model.sameProtocol,2);assert.equal(model.otherProtocol,1);
+  assert.equal(model.last.sessionId,"g2");
+  assert.deepEqual(goal.objective,{load:30,reps:12});
+  assert.deepEqual(goal.proposal.reps,[12,12,12,12]);
+  assert.equal(M.build({...row,sets:row.sets.slice(0,3)},effective,goal).sameProtocol,1);
+  assert.equal(M.reconcileRows(rows,links.slice(1)).filter(x=>x.reconciled).length,2);
+  assert.equal(M.reconcileRows([{...rows[0],sets:[{load:30,reps:8},...rows[0].sets.slice(1)]}],links)[0].equipmentId,undefined);
+  assert.throws(()=>M.confirmEquipment(row,{...item,id:"wrong"},rows,[],rows.map(M.key)));
+});
+test("V92 : analyse anatomique de chaque mouvement, sans actions de cartographie globale",()=>{
+  for(const id of Object.keys(E.catalog)){
+    const map=FitnessMuscles.mapping(id),html=FitnessMuscleView.movement(map,String);
+    assert.equal((html.match(/<svg /g)||[]).length,2,id);
+    assert.doesNotMatch(html,/data-do="muscleZone:/,id);
+    for(const z of map.direct)assert.ok(html.includes('data-muscle-anatomy="'+z+'" data-role="direct"'),id+z);
+    for(const z of map.indirect)assert.ok(html.includes('data-muscle-anatomy="'+z+'" data-role="indirect"'),id+z);
+  }
 });

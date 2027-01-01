@@ -37,19 +37,24 @@ const FitnessMuscleView=(()=>{
     ]
   };
   const labels={direct:"Directes réalisées",indirect:"Indirectes réalisées",plannedDirect:"Directes prévues",plannedIndirect:"Indirectes prévues"};
-  function diagram(side,counts,key,selected,esc){
+  function diagram(side,counts,key,selected,esc,anatomy=false){
     const paths=geometry[side],max=Math.max(1,...Object.values(counts).map(x=>x[key]));
     const pieces=paths.map(([id,d])=>{
       const n=counts[id][key],alpha=n?0.25+0.75*n/max:0;
-      const fill=n?"rgba(230,185,99,"+alpha.toFixed(3)+")":"#252525";
-      return '<g class="muscle-region" role="button" tabindex="0" aria-label="'+esc(M.zones[id][0]+" · "+n+" séries")+'" aria-pressed="'+(selected===id)+'" data-do="muscleZone:'+id+'"><title>'+esc(M.zones[id][0]+" · "+n)+'</title>'+
+      const fill=anatomy?(n===2?"#f1cb75":n===1?"#96743b":"#252525"):(n?"rgba(230,185,99,"+alpha.toFixed(3)+")":"#252525");
+      const title=anatomy?M.zones[id][0]+" · "+(n===2?"Principal":n===1?"Secondaire":"Non attribué"):M.zones[id][0]+" · "+n+" séries";
+      return (anatomy?'<g data-muscle-anatomy="'+id+'" data-role="'+(n===2?"direct":n===1?"indirect":"none")+'">':'<g class="muscle-region" role="button" tabindex="0" aria-label="'+esc(title)+'" aria-pressed="'+(selected===id)+'" data-do="muscleZone:'+id+'">')+'<title>'+esc(title)+'</title>'+
         '<path d="'+d+'" fill="'+fill+'" stroke="'+(selected===id?"#fff0c1":"#141414")+'" stroke-width="'+(selected===id?2:1.2)+'"/>'+
         '<path d="'+d+'" transform="translate(146 0) scale(-1 1)" fill="'+fill+'" stroke="'+(selected===id?"#fff0c1":"#141414")+'" stroke-width="'+(selected===id?2:1.2)+'"/></g>';
     }).join("");
-    return '<div class="muscle-figure"><span>'+ (side==="front"?"Face":"Dos")+'</span><svg viewBox="0 0 146 325" role="group" aria-label="Vue '+(side==="front"?"antérieure":"postérieure")+'">'+
+    return '<div class="muscle-figure"><span>'+ (side==="front"?"Face":"Dos")+'</span><svg viewBox="0 0 146 325" role="'+(anatomy?"img":"group")+'" aria-label="Vue '+(side==="front"?"antérieure":"postérieure")+'">'+
       '<g fill="#292929" stroke="#605039" stroke-width="1"><ellipse cx="73" cy="23" rx="18" ry="21"/>'+
       '<path d="M63 40 L61 49 43 52 Q24 54 18 73 L9 126 5 147 13 158 24 153 38 117 45 102 39 134 40 158 37 184 40 218 45 239 43 269 46 300 38 314 40 319 64 319 64 301 71 240 73 195 75 240 82 301 82 319 106 319 108 314 100 300 103 269 101 239 106 218 109 184 106 158 107 134 101 102 108 117 122 153 133 158 141 147 137 126 128 73 Q122 54 103 52 L85 49 83 40Z"/></g>'+
       pieces+'</svg></div>';
+  }
+  function movement(map,esc){
+    const counts=Object.fromEntries(Object.keys(M.zones).map(id=>[id,{role:map.direct.includes(id)?2:map.indirect.includes(id)?1:0}]));
+    return '<div class="muscle-figures movement-anatomy-figures">'+diagram("front",counts,"role",null,esc,true)+diagram("back",counts,"role",null,esc,true)+'</div>';
   }
   function render(model,view,range,esc,btn,hasPlan){
     const {zones}=model;
@@ -92,5 +97,5 @@ const FitnessMuscleView=(()=>{
       ((model.unmappedActual||model.unmappedPlanned)?'<p class="tiny muted">'+model.unmappedActual+' série(s) réalisée(s) et '+model.unmappedPlanned+' prévue(s) sans attribution anatomique. Renseignez les muscles dans la fiche du mouvement.</p>':"")+
       '<div class="modal-actions">'+btn("close","Fermer")+'</div></div>';
   }
-  return {render,labels};
+  return {render,labels,movement};
 })();
