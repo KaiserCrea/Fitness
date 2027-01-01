@@ -325,6 +325,8 @@ function verifyCycle(s) {
         if (e.equipmentId !== undefined && (typeof e.equipmentId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(e.equipmentId))) fail();
         if (e.equipmentName !== undefined && (!e.equipmentId || typeof e.equipmentName !== "string" || !e.equipmentName.trim() || e.equipmentName.length > 100)) fail();
         if (e.attempt !== undefined && !FitnessUsage.validAttempt(e.attempt, e)) fail();
+        if (e.barKind !== undefined && (!FitnessUsage.bar(e) || !["fixed","plates"].includes(e.barKind) || e.barKind==="fixed"&&e.loadMode==="plates")) fail();
+        if (e.inputBarKind !== undefined && (h!==s.draft || !FitnessUsage.bar(e) || !["unknown","fixed","plates"].includes(e.inputBarKind))) fail();
         if (e.loadMode !== undefined && (!FitnessUsage.bar(e) || e.loadMode !== "plates")) fail();
         if (e.inputLoadMode !== undefined && (h !== s.draft || !FitnessUsage.bar(e) ||
             !["total", "plates"].includes(e.inputLoadMode))) fail();
