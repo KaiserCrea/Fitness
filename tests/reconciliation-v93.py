@@ -28,14 +28,39 @@ def run(browser):
             if(index<0||h.exercises[index].sets.length!==reps.length)throw Error("Prescription fixture inattendue");
             row=h.exercises[index];
             reps.forEach((r,k)=>S.record(h,index,k,r,30,at+1000+k));
+            if(day==="2027-01-15"){
+              const j=h.exercises.findIndex(e=>e.id==="ex-flexion-laterale-avec-kettlebell"), old=h.exercises[j];
+              old.target="12–15";
+              old.sets.forEach((set,k)=>S.record(h,j,k,20,8,at+2000+k));
+              old.attempt=U.assess(old,{load:8,reps:15},10);
+              s.loadSteps={...s.loadSteps,[U.profile(old)]:10};
+            }
             h.exercises.forEach((e,j)=>e.sets.forEach((set,k)=>{if(set.reps===null)S.skip(h,j,k);}));
             s.logs.push(S.finish(h,at+3600000));
           }
           s.equipment=M.assign(M.put(M.empty(),{id:"db-v92",name:"Haltères Basic Fit",type:"dumbbells",loads:[25,30,32]}),M.linkProfile(row),["db-v92"]);
-          s.loadSteps={[U.profile(row)]:32};s.visits=["2026-02-09"];
+          s.loadSteps={...s.loadSteps,[U.profile(row)]:32};s.visits=["2026-02-09"];
           await store.save(verifyCycle(s));return s;
         }""")
         page=upgrade(page,origin,"2027-01-18",versions,ROOT,93,errors,cache_name="fitness-2027-v93-final")
+        assert snapshot(page)==seed
+        f_tab(page,"progress")
+        page.locator('[data-do="insight:pview:analysis"]').click()
+        page.locator('[data-do="insight:ap:month"]').click()
+        expect(page.locator(".analysis-dashboard")).to_be_visible()
+        expect(page.locator(".analysis-performances")).not_to_have_attribute("open","")
+        page.locator(".analysis-performances > summary").click()
+        expect(page.locator(".analysis-last")).to_contain_text("Flexions latérales avec kettlebell")
+        expect(page.locator(".analysis-last")).to_contain_text("20 / 20 / 20 / 20")
+        expect(page.locator(".analysis-last")).to_contain_text("15–20")
+        expect(page.locator(".analysis-current-goal")).to_contain_text("4 × 15")
+        expect(page.locator(".analysis-current-goal")).not_to_contain_text("18 kg")
+        page.locator(".analysis-last [data-do^=\"sheet:\"]").click()
+        compare=page.locator('dialog[data-overlay="sheet"]')
+        expect(compare.locator(".movement-goal-main")).to_contain_text("4 × 15")
+        expect(compare.locator(".movement-goal-main")).not_to_contain_text("18 kg")
+        compare.locator('[data-do="close"]').click()
+        page.screenshot(path=str(OUT/"analyse.png"))
         assert snapshot(page)==seed
         def sheet(code):
             f_tab(page,"program")

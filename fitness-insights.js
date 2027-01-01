@@ -841,9 +841,9 @@ function overviewDurationBars(series,selectedAnchor=''){
           '<p class="tiny muted">Bilans recalculés à partir des données conservées et des classifications actuelles ; les corrections restent répercutées.</p>':
           '<p class="tiny muted">Les bilans S0, S4, S8 et S12 seront disponibles après activation du cycle.</p>'));
       const fold=(title,body,cls="",hint="")=>'<details class="card analysis-fold '+cls+'"><summary><span>'+esc(title)+'</span>'+(hint?'<small>'+esc(hint)+'</small>':"")+'</summary><div class="analysis-fold-body">'+body+'</div></details>';
-      const grouped=new Map();
+      const grouped=new Map(),stableGroups=[];
       for(const [id,badge] of [...badges].sort((a,b)=>b[1].date.localeCompare(a[1].date))){
-        if(badge.name==="Stabilité")continue;
+        if(badge.name==="Stabilité"){stableGroups.push(badge);continue;}
         const key=badge.group||id;
         if(!grouped.has(key))grouped.set(key,{...badge,items:[]});
         grouped.get(key).items.push(badge.name);
@@ -862,7 +862,8 @@ function overviewDurationBars(series,selectedAnchor=''){
         (trackedNutrition.length>=3?'<p>Énergie · '+nutritionRate("kcal","target_kcal")+' · Protéines · '+nutritionRate("protein_g","target_protein_g")+'</p>':'<p class="tiny muted">Données nutritionnelles encore insuffisantes pour une tendance.</p>')+
         button("check","Consulter ou modifier le sommeil")+
         '<p class="tiny muted">Une observation isolée ne permet pas de tirer une conclusion.</p>'+
-        '<details class="recommendation-item"><summary>Lecture croisée · période sélectionnée</summary><p>'+cross.sport.up+' progression · '+cross.sport.stable+' stabilité · '+cross.sport.down+' en retrait · '+cross.sport.mixed+' mixtes</p>'+
+        '<details class="recommendation-item"><summary>Lecture croisée · période sélectionnée</summary><p>'+cross.comparable+' protocole(s) comparable(s) dans la période commune'+
+        ([["progression",cross.sport.up],["stabilité",cross.sport.stable],["en retrait",cross.sport.down],["mixtes",cross.sport.mixed]].filter(x=>x[1]).map(x=>" · "+x[1]+" "+x[0]).join(""))+'</p>'+
         (cross.sport.insufficient?'<p>'+cross.sport.insufficient+' protocole(s) avec données insuffisantes.</p>':"")+
         '<p>Énergie · '+esc(cross.nutrition.energy.percent===null?"—":cross.nutrition.energy.percent+" % de l’objectif")+' ('+cross.nutrition.energy.days+' jours)</p>'+
         '<p>Protéines · '+esc(cross.nutrition.protein.percent===null?"—":cross.nutrition.protein.percent+" % de l’objectif")+' ('+cross.nutrition.protein.days+' jours)</p>'+
@@ -870,7 +871,8 @@ function overviewDurationBars(series,selectedAnchor=''){
         '</details>'+
 
         "";
-      const performance=detail+'<h4>Réussites de la période</h4>'+(achievements||'<p>Aucune nouvelle réussite enregistrée.</p>');
+      const performance=detail+'<h4>Réussites de la période</h4>'+(achievements||'<p>Aucune nouvelle réussite enregistrée.</p>')+
+        (stableGroups.length?'<details><summary>Stabilités de la période · '+stableGroups.length+'</summary>'+stableGroups.map(b=>'<p>'+esc(b.text)+' · '+formatDate(b.date)+(b.code?' · '+esc(label(b.code))+" · "+b.sets+" séries":"")+'</p>').join("")+'</details>':"");
       return tabs({week:"Semaine",month:"Mois",year:"Année"},"ap","tabs overview-period-tabs")+
         '<div class="history-year"><button data-do="'+set("as",-1)+'" aria-label="Période précédente">‹</button><b>'+esc(periodTitle(ui.ap,anchor))+'</b><button data-do="'+set("as",1)+'" aria-label="Période suivante">›</button></div>'+
         '<div class="analysis-dashboard">'+summary+guideMarkup+

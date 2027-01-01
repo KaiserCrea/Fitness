@@ -1,4 +1,4 @@
-name: Fitness V93 - recette intelligence isolée
+name: Fitness V93 - recette analyse isolée
 on:
   push:
     branches: [fitness-optimisation-phase13-analyse]
