@@ -1208,7 +1208,7 @@ test("V80 : la prescription borne le repère et un objectif explicite reste prio
   assert.equal(U.seed(exercise, [baseline([8, 7, 9])]).objective.reps, 10);
   assert.equal(U.seed(exercise, [baseline([15, 14, null])]).objective.reps, 10);
   assert.equal(U.seed(exercise, [baseline([15, 14, 14], [10, 12, 12])]).objective.reps, 10);
-  assert.equal(U.seed(exercise, [{ ...comparable, target: "8–12" }]).objective.reps, 12);
+  assert.equal(U.seed(exercise, [{ ...comparable, target: "8–12" }]).objective.reps, U.minimum(exercise)); // V89: repère, pas objectif transféré
   const historical = { level: "fiable", kg: 12, reps: [11, 14, 12], date: "2026-12-01" };
   assert.deepEqual(U.seed(exercise, [], historical).objective, { load: 12, reps: 14 });
   const indicative = U.seed(exercise, [], { ...historical, level: "indicative" });
@@ -1506,7 +1506,7 @@ test("V82 : autocontrôle des objectifs hérités et isolation des prescriptions
   const original = JSON.stringify(row);
   assert.deepEqual(U.currentAttempt(row).next.objective, { load:30,reps:11 });
   assert.deepEqual(U.seed(exercise,[row]).objective, { load:30,reps:11 });
-  assert.deepEqual(U.seed(fm,[row]).proposal, { load:30,reps:[10,10,10] });
+  assert.deepEqual(U.seed(fm,[row]).proposal, { load:30,reps:[8,8,8] }); // V89: calibration du protocole
   assert.equal(JSON.stringify(row),original);
   const invalid = { ...row, attempt:{ ...row.attempt, objective:{load:30,reps:25}} };
   assert.deepEqual(U.currentAttempt(invalid).next.objective, { load:30,reps:12 });
@@ -2057,4 +2057,37 @@ test("V88 : la sauvegarde distingue les types de barre et les brouillons sans to
   assert.throws(()=>verifyCycle(bad));
   const invalid=structuredClone(finished);invalid.logs[0].exercises[i].inputBarKind="plates";
   assert.throws(()=>verifyCycle(invalid));
+});
+
+test("V89 : G1 et FM1 autonomes même lorsque l'autre protocole est plus récent",()=>{
+  const U=FitnessUsage, g=E.createDraft("G1A").exercises[0],fm=E.createDraft("FULL MIX 1").exercises[0];
+  const row=(e,reps,kg,finishedAt)=>({...e,finishedAt,sets:reps.map(reps=>({reps,load:kg}))});
+  const failed=row(g,[12,12,12,11],30,1);
+  failed.attempt=U.assess(failed,{load:30,reps:12},2.5);
+  const completed=row(fm,[12,12,12],30,2);
+  completed.attempt=U.assess(completed,{load:30,reps:12},2.5);
+  const old=structuredClone([failed,completed]);
+  assert.deepEqual(U.seed(g,[failed,completed],null,2.5).objective,{load:30,reps:12});
+  assert.deepEqual(U.seed(g,[failed,completed],null,2.5).last,[12,12,12,11]);
+  assert.deepEqual(U.seed(fm,[failed,completed],null,2.5).objective,{load:32.5,reps:8});
+  const later=row(g,[12,12,12,12],30,3);
+  assert.deepEqual(U.seed(fm,[completed,later],null,2.5).objective,{load:32.5,reps:8});
+  const first=U.seed(fm,[later],null,2.5);
+  assert.equal(first.indicative,true);
+  assert.deepEqual(first.objective,{load:30,reps:8});
+  assert.deepEqual(first.proposal.reps,[8,8,8]);
+  const first4=U.seed(g,[completed],null,2.5);
+  assert.deepEqual(first4.objective,{load:30,reps:8});
+  assert.deepEqual([failed,completed],old);
+  assert.equal(U.protocol(g),U.protocol(E.createDraft("G1B").exercises[0]));
+});
+test("V89 : prescription kettlebell actuelle et historique V88 conservé",()=>{
+  const h=E.createDraft("FULL MIX 1");
+  const e=h.exercises.find(x=>x.id==="ex-flexion-laterale-avec-kettlebell");
+  assert.equal(e.target,"15–20");assert.equal(e.sets.length,4);assert.equal(e.restSeconds,90);assert.equal(e.perSide,true);
+  const old=structuredClone(h);old.exercises.find(x=>x.id===e.id).target="12–15";
+  assert.equal(E.savedPlan(old).find(x=>x.id===e.id).minReps,12);
+  assert.equal(E.savedPlan(h).find(x=>x.id===e.id).minReps,15);
+  const oldFree={code:"LIBRE",exercises:[{...e,target:"12–15"}]};
+  assert.equal(E.savedPlan(oldFree)[0].minReps,12);
 });

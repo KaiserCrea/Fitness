@@ -33,13 +33,21 @@
   );
   const matchesPrescription = (e, p) => e && p && e.id === p.id && e.name === p.name &&
     e.target === p.minReps + "–" + p.maxReps && e.sets?.length === p.sets;
+  // V88's kettlebell prescription remains valid for saved sessions/drafts.
+  const v88Kettlebell = x => x?.id==="ex-flexion-laterale-avec-kettlebell" ?
+    Object.freeze({...x,minReps:12,maxReps:15}) : x;
+  const v88FM1 = sessions["FULL MIX 1"].map(v88Kettlebell);
   function savedPlan(h) {
     if (h.code === "LIBRE") return h.exercises.map(e => {
       const current = catalog[e.id], old = legacyCatalog[e.id];
+      const v88 = v88Kettlebell(current);
+      if(!e.customPrescription && current!==v88 && matchesPrescription(e,v88))return v88;
       return !e.customPrescription && !matchesPrescription(e,current) &&
         matchesPrescription(e,old) ? old : current;
     });
     const current = sessions[h.code], old = legacySessions[h.code];
+    if(h.code==="FULL MIX 1" && v88FM1.length===h.exercises.length &&
+      h.exercises.every((e,i)=>matchesPrescription(e,v88FM1[i])))return v88FM1;
     return old && old.length === h.exercises.length &&
       h.exercises.every((e,i) => matchesPrescription(e,old[i])) ? old : current;
   }

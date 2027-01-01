@@ -71,7 +71,9 @@ const FitnessUsage = (() => {
       row.id===e.id&&row.loadBasis===e.loadBasis&&row.perSide===e.perSide&&row.conditions===e.conditions&&
       plates(row)===plates(e)&&!row.barKind&&(!row.equipmentId||row.equipmentId===e.equipmentId)&&row.sets.some(set=>!set.skipped&&repsPresent(set.reps)))
       .sort((a,b)=>a.finishedAt-b.finishedAt).at(-1):null;
-    const lastActual = occurred.at(-1)||legacy;
+    // V89: an existing exact protocol always takes priority over a newer, different prescription.
+    const matching = occurred.filter(row=>protocol(row)===protocol(e));
+    const lastActual = matching.at(-1)||occurred.at(-1)||legacy;
     // Keep references for very different training prescriptions visible, but
     // require manual calibration when the repetition ranges barely overlap.
     const compatibleRange = !lastActual || lastActual.target === e.target ||
@@ -94,26 +96,10 @@ const FitnessUsage = (() => {
       planned = attempt?.next;
       if(planned && (!adaptive(increment)||attempt.status==="partiel") && ["non_atteint","partiel"].includes(attempt.status))
         planned = heldObjective(established,planned.objective,planned.reps);
-    } else if(lastActual && !legacy && compatibleRange && load !== null && sameRest && allRecorded(lastActual)) {
-      // A load increase requires at least the new number of series and mastery
-      // of both repetition ceilings. Increasing the series count is not mastery.
-      const mastered = raw.length >= e.sets.length &&
-        raw.every(n => n >= Math.max(maximum(e),maximum(lastActual)));
-      const previous = currentAttempt(lastActual,increment);
-      if(mastered && e.loadBasis !== "bodyweight") {
-        const proposed = previous?.next?.load;
-        const higher = Number.isFinite(proposed) && proposed > load ? proposed :
-          nextStep(e,load,increment).load;
-        const objective = {load:higher > load ? higher : load,reps:higher > load ? minimum(e) : maximum(e)};
-        planned = {objective,load:objective.load,reps:e.sets.map(()=>objective.reps),awaitingLoad:!(higher > load),...(previous?.next?.equipmentProposal?{equipmentProposal:previous.next.equipmentProposal}:{})};
-      } else {
-        const priorGoal = previous?.next?.objective;
-        const goal = priorGoal?.load === load ? priorGoal.reps : Math.min(...raw)+1;
-        const objective={load,reps:clamp(goal)};
-        planned={objective,load,reps:e.sets.map((_,i)=>repsPresent(actual[i])?actual[i]:minimum(e)),awaitingLoad:false};
-      }
     }
-    const comparable = lastActual ? sameRest && allRecorded(lastActual) && load !== null :
+    // Another prescription can provide a starting load, not a mastered objective.
+    const crossProtocol=!!lastActual&&!sameProtocol;
+    const comparable = lastActual ? sameProtocol && !legacy && sameRest && allRecorded(lastActual) && load !== null :
       historical?.comparable || historical?.level === "fiable";
     const objective = planned?.objective || {
       load: e.loadBasis === "bodyweight" && !actual.length ? null : load,
@@ -129,11 +115,11 @@ const FitnessUsage = (() => {
       objective,
       proposal:{
         load:planned ? planned.load : load,
-        reps:planned ? planned.reps : e.sets.map((_,i)=>repsPresent(actual[i]) ? actual[i] : null),
+        reps:planned ? planned.reps : e.sets.map((_,i)=>crossProtocol ? (load===null?null:minimum(e)) : repsPresent(actual[i]) ? actual[i] : null),
       },
       awaitingLoad:planned?.awaitingLoad === true,
       equipmentProposal:planned?.equipmentProposal,
-      indicative:lastActual ? !!legacy || !sameRest || !compatibleRange : historical?.level === "indicative",
+      indicative:lastActual ? crossProtocol || !!legacy || !sameRest || !compatibleRange : historical?.level === "indicative",
     };
   }
 

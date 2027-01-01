@@ -1,0 +1,16 @@
+name: Fitness V89 - recette isolée
+on:
+  push:
+    branches: [fitness-optimisation-phase10-miniatures]
+    paths: ['*.js','*.css','tests/**','.github/workflows/recette-v89.yml']
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/core.cjs
