@@ -538,6 +538,9 @@ function overviewDurationBars(series,selectedAnchor=''){
       const selected = comparableSeries(rows, ui.protocol);
       const last = selected.at(-1),
         first = selected[0];
+      const currentHistory=last?rows.filter(o=>FitnessUsage.protocol(o)===FitnessUsage.protocol(last)):[];
+      const otherHistory=last?rows.filter(o=>FitnessUsage.protocol(o)!==FitnessUsage.protocol(last)):rows;
+      const historyMarkup=items=>items.slice().reverse().map(o=>'<div class="last-row"><span>'+formatDate(o.date)+' · '+esc(label(o.code))+' · '+o.sets.length+' séries'+(barTypeLabel(o)?" · "+esc(barTypeLabel(o)):"")+(o.reconciled?" · Matériel confirmé":"")+'</span><b>'+esc(series(o))+'</b></div>').join("");
       const h = performanceHeroProfile(e.id, e);
       const src = media(e.id).image || "assets/hero-progress-v20.jpg";
       const nonBody = last?.loadBasis !== "bodyweight";
@@ -563,16 +566,8 @@ function overviewDurationBars(series,selectedAnchor=''){
           ${chart("Évolution des répétitions",selected.map((o)=>({x:o.date,y:reps(o),r:o.sets.map((x)=>x.reps).join("/")})))}</details>`;
       const body =
         ui.ps === "history"
-          ? card(
-              rows
-                .slice()
-                .reverse()
-                .map(
-                  (o) =>
-                    `<div class="last-row"><span>${formatDate(o.date)} · ${esc(label(o.code))}${barTypeLabel(o)?" · "+esc(barTypeLabel(o)):""}</span><b>${esc(series(o))}</b></div>`,
-                )
-                .join("") || "Aucune séance enregistrée pour cet exercice.",
-            )
+          ? card('<h3>Historique du protocole sélectionné</h3>'+(historyMarkup(currentHistory)||"Aucune séance comparable enregistrée.")+
+              (otherHistory.length?'<details class="movement-other-history"><summary>Autres protocoles · '+otherHistory.length+'</summary>'+historyMarkup(otherHistory)+'</details>':""))
           : ui.ps === "stats"
             ? compactStats([
                 [selected.length, "Séances comparables"],
@@ -622,7 +617,7 @@ function overviewDurationBars(series,selectedAnchor=''){
           ? `<div class="field"><label>Protocole<select data-insight-date="protocol"><option value="">Dernier protocole</option>${samples
               .map(
                 (o) =>
-                  `<option value="${esc(o.sessionId)}" ${o.sessionId === ui.protocol ? "selected" : ""}>${esc([unitFor(o), o.target, `${o.restSeconds} s`, o.conditions, o.equipmentName, barTypeLabel(o), formatDate(o.date)].filter(Boolean).join(" · "))}</option>`,
+                  `<option value="${esc(o.sessionId)}" ${o.sessionId === ui.protocol ? "selected" : ""}>${esc([unitFor(o), `${o.sets.length} × ${o.target}`, `${o.restSeconds} s`, o.conditions, o.equipmentName, barTypeLabel(o), formatDate(o.date)].filter(Boolean).join(" · "))}</option>`,
               )
               .join("")}</select></label></div>`
           : "") +

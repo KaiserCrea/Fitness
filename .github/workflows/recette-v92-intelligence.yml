@@ -18,6 +18,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 3aa22fb3fb919d5f53341138ebb1dfecc31b5cf0
+          path: baseline-v91
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -27,9 +31,12 @@ jobs:
       - run: python tests/navigation-v88.py
       - run: python tests/bars-v88.py
       - run: python tests/movement-browser.py
+      - run: python tests/reconciliation-v92.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: apercus-v92
-          path: captures-v87-movement
+          path: |
+            captures-v87-movement
+            captures-v92-reconciliation
           if-no-files-found: ignore

@@ -2210,7 +2210,7 @@ window.runFitness = async function ({
       '<details class="card movement-history"><summary>Historique & tendance'+(model.protocolHistory.length?' · '+model.protocolHistory.length:'')+'</summary><p class="tiny muted">Protocole actuel · '+E(repTarget(row,row.target))+' · '+row.restSeconds+' s</p>'+
       (history||'<p class="muted">Aucune performance enregistrée pour ce protocole.</p>')+
       (model.otherProtocol?'<details class="movement-other-history"><summary>Autres protocoles · '+model.otherProtocol+'</summary><p class="tiny muted">Conservés à titre indicatif, exclus des records et objectifs du protocole actuel.</p>'+otherHistory+'</details>':"")+
-      (live?"":btn("movementPerformance:"+e.id,"Historique et graphiques détaillés"))+'</details></section>';
+      (live?"":'<button class="btn ghost" data-do="movementPerformance:'+E(e.id)+'" data-protocol="'+E(model.last?.sessionId||"")+'">'+(model.last?"Historique et graphiques détaillés":"Consulter l’historique global")+'</button>')+'</details></section>';
   }
   function sheetExercise(id, code) {
     const live = s.draft?.code === code ? s.draft.exercises.find((e) => e.id === id) : null;
@@ -2285,7 +2285,7 @@ window.runFitness = async function ({
         if(!engine.catalog[i])return;
         history.replaceState(navState(),"");
         $('dialog[data-overlay="sheet"]')?.close();
-        tab="progress";detail="";insights.change("pview","performance");insights.change("pd",i);render();rememberNavigation();
+        tab="progress";detail="";insights.change("pview","performance");insights.change("pd",i);insights.change("pp","all");if(trigger?.dataset.protocol)insights.change("protocol",trigger.dataset.protocol);render();rememberNavigation();
         return;
       }
       case "equipment":
