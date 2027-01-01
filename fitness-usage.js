@@ -214,7 +214,7 @@ const FitnessUsage = (() => {
   }
 
   function transitionSeconds(from, to) {
-    const group = FitnessInsights.groupOf;
+    const group = FitnessInsights.prescribedGroupOf;
     return group(to) !== "Abdos" && group(from) === group(to) ? 120 : 90;
   }
 
