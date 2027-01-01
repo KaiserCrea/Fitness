@@ -24,6 +24,7 @@ jobs:
       - run: pip install playwright
       - run: python -m playwright install --with-deps chromium
       - run: python tests/navigation-v88.py
+      - run: python tests/bars-v88.py
       - run: python tests/movement-browser.py
       - uses: actions/upload-artifact@v4
         if: always()
