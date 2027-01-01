@@ -554,8 +554,9 @@ body .bottom-nav button.on:focus-visible{outline:2px solid #ffe1a6;outline-offse
 .settings-voice[aria-checked=true] .voice-switch{background:#d9b35f;justify-content:flex-end}
 .settings-voice[aria-checked=true] .voice-switch i{background:#221b0e}
 
-/* V88 — suppress browser pull-to-refresh where supported; keep normal scrolling. */
-html,body{overscroll-behavior-y:none}
+/* V90 — keep native vertical viewport scrolling. Do not trap Android gestures in body. */
+html{overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;touch-action:auto}
+body,body.lock-program-home{overflow-x:clip;overflow-y:visible!important;overscroll-behavior-y:auto;touch-action:auto}
 .fitness-overlay .modal,.fitness-overlay .sheet{overscroll-behavior-y:contain}
 .equipment-picker h4,.equipment-picker .field{margin:5px 0}
 .equipment-range{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
@@ -598,3 +599,6 @@ dialog[data-overlay="equipment"] .modal.equipment-page{
 dialog[data-overlay="equipment"] [data-equipment-photo] .field:has(input[type=checkbox]) span{display:flex;align-items:flex-start;gap:8px;font-size:13px}
 dialog[data-overlay="equipment"] [data-equipment-photo] input[type=checkbox]{appearance:auto;width:18px;height:18px;min-width:18px;min-height:18px;flex:0 0 18px;margin:2px 0;accent-color:#e4c477}
 dialog[data-overlay="equipment"] [data-equipment-photo] [data-do="equipmentScan"]{width:100%;margin:8px 0}
+
+/* Keep the equipment page independently scrollable inside the native dialog. */
+dialog[data-overlay="equipment"] .modal.equipment-page{touch-action:pan-y;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch}

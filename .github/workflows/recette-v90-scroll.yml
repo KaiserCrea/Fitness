@@ -1,0 +1,35 @@
+name: Fitness V90 - recette tactile isolée
+on:
+  push:
+    branches: [fitness-optimisation-phase10-scroll]
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/core.cjs
+  touch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e67d345ef3c4b3bcb1e2680230a4e7b5511cc114
+          path: baseline-v89
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Baseline V89 touch diagnostics
+        continue-on-error: true
+        run: python tests/scroll-v90.py baseline-v89
+      - run: python tests/scroll-v90.py
+      - run: python tests/navigation-v88.py
+      - run: python tests/bars-v88.py
+      - run: python tests/movement-browser.py

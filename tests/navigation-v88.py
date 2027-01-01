@@ -65,7 +65,7 @@ def run(browser,url,width):
         expect(p.locator('[data-do="programMode:manage"]')).to_have_attribute("aria-pressed","true")
         p.reload(wait_until="domcontentloaded")
         expect(p.locator('[data-do="programMode:manage"]')).to_have_attribute("aria-pressed","true")
-        assert p.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorY")=="none"
+        assert p.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorY")=="auto"
         # Form hierarchy: group -> groups -> parent, with a discard confirmation.
         click(p,"editPlan:new")
         p.locator('[data-field="planName"]').fill("Séance test")
