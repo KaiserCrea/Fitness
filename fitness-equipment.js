@@ -90,7 +90,9 @@ const FitnessEquipment = (() => {
   // A shared equipment association does not depend on the display mode of a bar.
   const linkProfile=e=>JSON.stringify([e.id,e.loadBasis,e.conditions||""]);
   function compatible(item,e){
-    return item.mode===e.loadBasis && (item.type!=="fixedBar"||e.loadMode!=="plates");
+    return item.mode===e.loadBasis &&
+      (item.type!=="fixedBar"||e.loadMode!=="plates"&&e.barKind!=="plates") &&
+      (item.type!=="plateBar"||e.barKind!=="fixed");
   }
   function selection(lib,e){
     const base=linkProfile(e);
@@ -111,7 +113,7 @@ const FitnessEquipment = (() => {
     // mechanics. Only a deliberately configured manual step is permitted.
     if(!config)return FitnessAdaptive.nextLoad({load,mode,increment});
     // Once a loaded bar is in use, never jump back to a fixed rack by accident.
-    if(mode==="plates"&&config.kind==="hybrid")config={...config,kind:"plates"};
+    if((mode==="plates"||e.barKind==="plates")&&config.kind==="hybrid")config={...config,kind:"plates"};
     const proposed=FitnessAdaptive.nextLoad({load,mode,equipment:config});
     if(proposed.state!=="available")return {...proposed,equipmentId:item.id};
     // Keep the stored unit unchanged. A change of display mode is explicit.
