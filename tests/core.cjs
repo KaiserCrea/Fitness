@@ -1144,7 +1144,7 @@ test("60 transitions prescrites, changement de destination et déduction du seul
     U.startTransition(h, h.exercises.length - 1, 2000);
     assert.equal(U.pending(h), null, code);
   }
-  assert.deepEqual(distribution, {90:26,120:34});
+  assert.deepEqual(distribution, {90:28,120:32});
   const h = S.start("G1A", 0);
   U.startTransition(h, 0, 1000);
   const initial = U.pending(h);
@@ -1990,7 +1990,14 @@ test("V88 : une ancienne séance avec le libellé épaules reste valide et intac
   const h=S.start(code,at);
   const i=h.exercises.findIndex(e=>e.id==="ex-ecarte-unilateral-a-la-poulie-basse");
   h.exercises[i].muscle="épaules";
+  assert.equal(FitnessInsights.groupOf(h.exercises[i]),"Pectoraux");
+  assert.equal(FitnessUsage.transitionSeconds(h.exercises[i-1],h.exercises[i]),120);
+  assert.equal(FitnessUsage.transitionSeconds(E.sessions[code][i-1],E.sessions[code][i]),90);
   S.record(h,i,0,12,9,at+1000);
+  FitnessUsage.startTransition(h,i,at+1000);
+  FitnessUsage.redirect(h,i+1);
+  assert.equal(FitnessUsage.pending(h).seconds,120);
+  FitnessUsage.resume(h,at+121000);
   h.exercises.forEach((e,j)=>e.sets.forEach((x,k)=>{if(x.reps===null)S.skip(h,j,k);}));
   const log={...S.finish(h,at+3600000),date,week:1};
   const state={schema:1,calendar:"civil-monday",start:"2026-12-21",archive:{history:[]},archives:[],
