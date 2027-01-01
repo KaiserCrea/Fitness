@@ -207,6 +207,7 @@ window.runFitness = async function ({
   function barKindFor(e){
     if(!FitnessUsage.bar(e))return undefined;
     if(e.inputBarKind)return e.inputBarKind;
+    if(e.inputLoadMode==="plates")return "plates";
     if(e.barKind)return e.barKind;
     if(e.loadMode==="plates")return "plates";
     if(e.sets?.some(set=>set.reps!==null))return "unknown";
@@ -1658,7 +1659,7 @@ window.runFitness = async function ({
   }
   function finish() {
     const h = structuredClone(s.draft);
-    if (h.exercises.some((e) => e.sets.some((x) => x.input)))
+    if (h.exercises.some((e) => e.inputBarKind || e.inputLoadMode || e.sets.some((x) => x.input)))
       throw Error("Validez les séries en cours avant de terminer.");
     if (!hasWork(h)) throw Error("Aucun exercice enregistré");
     if (!h.cardio) {
@@ -2818,7 +2819,7 @@ window.runFitness = async function ({
         break;
       case "cancel":
         if (hasWork(h) || h.reportedStart || h.reportedEnd ||
-            h.exercises.some((e) => e.sets.some((set) => set.input))) {
+            h.exercises.some((e) => e.inputBarKind || e.inputLoadMode || e.sets.some((set) => set.input))) {
           openOverlay("cancel", `<div class="modal"><h3>Annuler la séance ?</h3>
             <p>Les informations saisies pour cette séance seront supprimées. Le cycle, l’historique et les statistiques ne seront pas modifiés.</p>
             <div class="modal-actions">${btn("close", "Continuer la séance")}${btn("cancelConfirmed", "Annuler la séance", true)}</div></div>`);
