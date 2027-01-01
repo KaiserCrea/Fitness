@@ -33,3 +33,32 @@ jobs:
           path: |
             captures-v88/
             captures-v87-movement/
+
+  migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 9b7a75fcce86609f1adee1a75bb74a1287f235d7
+          path: baseline-v87
+      - uses: actions/checkout@v4
+        with:
+          ref: fitness-recette-v86
+          path: recette-v86
+      - uses: actions/checkout@v4
+        with:
+          repository: KaiserCrea/sculptex
+          ref: f2cd028a859879aa5dd95f709ba66de31852e298
+          path: sculptex-v35
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.51.0
+      - run: python -m playwright install --with-deps chromium
+      - run: PYTHONPATH=recette-v86/tests/cross python tests/release-v88.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v88-migration-captures
+          path: captures-v88-release/
