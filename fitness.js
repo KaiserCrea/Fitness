@@ -202,14 +202,41 @@ window.runFitness = async function ({
     bodyweight: "Poids du corps",
   };
   const barModes = { total: "Charge totale", plates: "Disques par côté (hors barre)" };
+  const barKinds = {unknown:"Type non précisé",fixed:"Barre préchargée",plates:"Barre à disques"};
+  const barKindLabel=e=>barKinds[e.barKind||"unknown"];
+  function barKindFor(e){
+    if(!FitnessUsage.bar(e))return undefined;
+    if(e.inputBarKind)return e.inputBarKind;
+    if(e.barKind)return e.barKind;
+    if(e.loadMode==="plates")return "plates";
+    if(e.sets?.some(set=>set.reps!==null))return "unknown";
+    const item=equipmentSelection(e).item;
+    if(item?.type==="fixedBar")return "fixed";
+    if(item?.type==="plateBar")return "plates";
+    const prior=observations().filter(row=>row.id===e.id&&row.loadBasis===e.loadBasis&&row.conditions===e.conditions&&
+      (item?row.equipmentId===item.id:!row.equipmentId)&&row.sets.some(set=>set.reps!==null&&!set.skipped)).at(-1);
+    return prior?.barKind||"unknown";
+  }
+  function barRow(e,kind){
+    if(!FitnessUsage.bar(e))return e;
+    const row={...e};
+    delete row.inputBarKind;
+    if(kind==="unknown")delete row.barKind;else row.barKind=kind;
+    if(kind==="fixed")delete row.loadMode;
+    if(row.equipmentId&&e.inputBarKind&&kind!==(e.barKind||"unknown")&&!equipmentSelection(row).item){
+      delete row.equipmentId;delete row.equipmentName;
+    }
+    return row;
+  }
   const incrementFor = (e) => s.loadSteps?.[FitnessUsage.profile(e)];
   const equipmentContext = {adaptive:true,resolve:(load,row)=>
     FitnessEquipment.nextFor(s.equipment||FitnessEquipment.empty(),row,load,incrementFor(row))};
   const equipmentSelection=e=>FitnessEquipment.selection(s.equipment||FitnessEquipment.empty(),e);
   function equipmentRow(e){
-    if(e.equipmentId||e.sets.some(set=>set.reps!==null))return e;
-    const item=equipmentSelection(e).item;
-    return item?{...e,equipmentId:item.id,equipmentName:item.name}:e;
+    const row=FitnessUsage.bar(e)&&!e.sets.some(set=>set.reps!==null)&&!e.barKind?barRow(e,barKindFor(e)):e;
+    if(row.equipmentId||row.sets.some(set=>set.reps!==null))return row;
+    const item=equipmentSelection(row).item;
+    return item?{...row,equipmentId:item.id,equipmentName:item.name}:row;
   }
   // Recorded achievements remain anchored to the stored attempt.
   const attemptFor = (e) => FitnessUsage.currentAttempt(e, e.attempt?.rule===3?undefined:incrementFor(e));
@@ -573,14 +600,16 @@ window.runFitness = async function ({
     return { common: distinct.size === 1 ? loads[0] : "", mixed: distinct.size > 1, hasValues: loads.length > 0 };
   }
   function workoutValues(e, code) {
-    const currentMode = e.loadMode || "total", inputMode = e.inputLoadMode || currentMode;
-    const edited = withMode(e, inputMode);
-    const modeChanged = inputMode !== currentMode;
+    const currentMode = e.loadMode || "total", kind=barKindFor(e);
+    const inputMode = kind==="fixed"?"total":e.inputLoadMode || currentMode;
+    const edited = barRow(withMode(e, inputMode),kind);
+    const kindChanged=!!e.inputBarKind&&kind!==(e.barKind||barKindFor({...e,inputBarKind:undefined}));
+    const modeChanged = inputMode !== currentMode || kindChanged;
     let model = proposals(edited, code);
     const saved = e.sets.some((set) => set.reps !== null);
     // When the user explicitly changes to per-side entry, transfer only a
     // calibrated, matching plate proposal; never reinterpret an old number.
-    if(!saved&&modeChanged&&inputMode==="plates"&&!model.source){
+    if(!saved&&modeChanged&&inputMode==="plates"&&!model.source&&kind!=="fixed"){
       const prior=proposals(withMode(e,currentMode),code),p=prior.equipmentProposal;
       if(p?.kind==="plates"&&p.equipmentId&&p.perSide>0&&p.total===prior.objective.load&&
           p.equipmentId===equipmentSelection(edited).item?.id&&!prior.awaitingLoad){
@@ -594,14 +623,14 @@ window.runFitness = async function ({
     const load = modeChanged && !e.sets.some((set) => set.input?.kg !== undefined) ? (saved ? "" : model.proposal.load) :
       hasValues || saved ? common : model.proposal.load;
     const reps = e.sets.map((set,j) => set.input?.rep ?? (saved ? set.reps : model.proposal.reps[j]));
-    return { edited, inputMode, model, saved, mixed, target, load, reps };
+    return { edited, inputMode, model, saved, mixed, target, load, reps,kind,kindChanged };
   }
   function exerciseEditor(e, i) {
-    const { edited, inputMode, model, saved, mixed, load: value, reps } = workoutValues(e, s.draft.code);
+    const { edited, inputMode, model, saved, mixed, load: value, reps,kind } = workoutValues(e, s.draft.code);
     const showLast = model.source && model.last.length;
     const showProposal = !saved && e.loadBasis !== "bodyweight" && model.proposal.load !== null;
     const load = e.loadBasis === "bodyweight" ? "" :
-      `<div class="field initial-failure-load">${FitnessUsage.bar(e) ? select("loadMode:" + i, barModes, inputMode, "Mode de charge") : ""}
+      `<div class="field initial-failure-load">${FitnessUsage.bar(e) ? select("barKind:" + i, barKinds, kind, "Type de barre utilisée")+(kind==="fixed"?"":select("loadMode:" + i, barModes, inputMode, "Mode de charge")) : ""}
         <label for="workout-load">${inputMode === "plates" ? "Disques par côté (kg)" : `Charge utilisée (${E(bases[e.loadBasis])})`}</label>
         <div class="weight-entry"><input id="workout-load" type="text" inputmode="decimal" autocomplete="off" data-field="load:${i}" value="${E(value)}">${e.loadBasis === "machine" || FitnessUsage.bar(e) ? "" :
           '<button type="button" class="weight-times" data-do="loadTimes" aria-label="Insérer le signe multiplication">×</button>'}</div>
@@ -619,6 +648,7 @@ window.runFitness = async function ({
         ${showProposal ? `<span data-proposed-load>Charge proposée · ${E(loadLabel(model.proposal.load, edited))}</span>` : ""}
         ${model.indicative ? '<br>Charge proposée d’après un repère indicatif.' : ""}</p></details>` : ""}
       ${equipmentSelection(edited).item?'<p class="tiny muted">Matériel · '+E(equipmentSelection(edited).item.name)+'</p>':equipmentSelection(edited).ambiguous?'<p class="tiny muted">Plusieurs matériels : choisissez le matériel prioritaire dans la fiche du mouvement.</p>':""}
+      ${model.equipmentProposal?.confirmEquipment&&kind==="fixed"?'<p class="tiny muted">Palier suivant : barre à disques. Sélectionnez ce type de barre avant de saisir la nouvelle charge.</p>':""}
       ${model.equipmentProposal?'<p class="tiny muted">'+E(equipmentNote(model.equipmentProposal))+'</p>':model.awaitingLoad?'<p class="tiny muted">Prochain palier à déterminer.</p>':""}
       ${load}
       <div class="phase2-series" style="--series-columns:${Math.min(4, e.sets.length)}">${e.sets.map((set, j) =>
@@ -632,9 +662,11 @@ window.runFitness = async function ({
   }
   function recordExercise(h, index) {
     const e = h.exercises[index];
-    const mode = e.inputLoadMode || e.loadMode || "total";
-    const modeChanged = mode !== (e.loadMode || "total");
-    const { edited, target: objective } = workoutValues(e, h.code);
+    const {edited,inputMode:mode,target:objective,kind,kindChanged}=workoutValues(e,h.code);
+    const modeChanged=mode!==(e.loadMode||"total")||kindChanged;
+    if(FitnessUsage.bar(e)&&kind==="unknown"&&equipmentSelection(edited).item?.type==="hybridBar")
+      throw Error("Précisez le type de barre réellement utilisé.");
+    if(kind==="fixed"&&mode==="plates")throw Error("Une barre préchargée se saisit en charge totale.");
     const raw = value("load:" + index);
     const common = parseWorkoutLoad(raw, edited);
     const requiresLoad = e.loadBasis !== "bodyweight";
@@ -674,10 +706,14 @@ window.runFitness = async function ({
     delete e.goal;
     delete e.result;
     delete e.inputLoadMode;
+    delete e.inputBarKind;
+    if(FitnessUsage.bar(e)&&(kind==="fixed"||kind==="plates"||mode==="plates"))e.barKind=mode==="plates"?"plates":kind;
+    else delete e.barKind;
     if (mode === "plates") e.loadMode = "plates";
     else delete e.loadMode;
     if (FitnessUsage.bar(e)) (s.barModes ??= {})[e.id] = mode;
     const selected=equipmentSelection(edited).item;
+    if(kindChanged){delete e.equipmentId;delete e.equipmentName;}
     if(selected){e.equipmentId=selected.id;e.equipmentName=selected.name;}
     e.attempt = FitnessUsage.assess(e, objective, equipmentContext);
     if (!previous) FitnessUsage.startTransition(h, index, now);
@@ -1345,10 +1381,11 @@ window.runFitness = async function ({
     const index = exerciseOpen;
     if (discard && s.draft?.exercises[index]) {
       const exercise = s.draft.exercises[index];
-      if((exercise.inputLoadMode||exercise.sets.some(set=>set.input))&&!confirm("Abandonner cette saisie non enregistrée ?"))return;
+      if((exercise.inputBarKind||exercise.inputLoadMode||exercise.sets.some(set=>set.input))&&!confirm("Abandonner cette saisie non enregistrée ?"))return;
       exercise.sets.forEach((set) => delete set.input);
       delete exercise.goal;
       delete exercise.inputLoadMode;
+      delete exercise.inputBarKind;
       save();
     }
     exerciseOpen = -1;
@@ -2031,7 +2068,7 @@ window.runFitness = async function ({
     const summary=model.analysis?badgeText(model.analysis):"Référence à établir";
     const metric=(value,label)=>'<div class="metric"><b>'+E(value)+'</b><span>'+E(label)+'</span></div>';
     const history=model.history.slice(-6).reverse().map(o=>
-      '<div class="movement-history-row"><div><b>'+E(fmtDate(o.date))+'</b><small>'+E(label(o.code))+' · '+E(o.equipmentName||"Matériel non précisé")+'</small></div><div><b>'+E(series(o)||"Partiel")+'</b><small>'+E(FitnessUsage.protocol(o)===FitnessUsage.protocol(row)?"Protocole actuel":"Autre protocole")+'</small></div></div>').join("");
+      '<div class="movement-history-row"><div><b>'+E(fmtDate(o.date))+'</b><small>'+E(label(o.code))+' · '+E([o.equipmentName||"Matériel non précisé",FitnessUsage.bar(o)?barKindLabel(o):""].filter(Boolean).join(" · "))+'</small></div><div><b>'+E(series(o)||"Partiel")+'</b><small>'+E(FitnessUsage.protocol(o)===FitnessUsage.protocol(row)?"Protocole actuel":"Autre protocole")+'</small></div></div>').join("");
     const loadRecord=model.record&&e.loadBasis!=="bodyweight"?loadLabel(FitnessUsage.uniformLoad(model.record.sets),row):"—";
     const repRecord=model.repsRecord?model.repsRecord.sets.reduce((n,set)=>n+set.reps,0)+" rép.":"—";
     const recordNote=model.repsRecord?"À "+loadLabel(FitnessUsage.uniformLoad(model.repsRecord.sets),row):"À charge identique";
@@ -2139,7 +2176,7 @@ window.runFitness = async function ({
   }
   function openExercise(index) {
     const e = s.draft.exercises[index];
-    if (!e.inputLoadMode || e.inputLoadMode === (e.loadMode || "total"))
+    if (!e.inputBarKind&&(!e.inputLoadMode || e.inputLoadMode === (e.loadMode || "total")))
       e.goal = workoutValues(e, s.draft.code).target;
     exerciseOpen = index;
     rememberNavigation();
@@ -2283,6 +2320,8 @@ window.runFitness = async function ({
           if (FitnessUsage.plates(configured)) data.live.loadMode = "plates";
           else delete data.live.loadMode;
           delete data.live.inputLoadMode;
+          delete data.live.inputBarKind;
+          if(!FitnessUsage.bar(data.live)||data.live.barKind==="fixed"&&mode==="plates")delete data.live.barKind;
         }
         if (FitnessUsage.bar(configured)) (s.barModes ??= {})[id] = mode;
         s.settings[code + ":" + id] = preferences;
@@ -2621,6 +2660,8 @@ window.runFitness = async function ({
         delete e.goal;
         delete e.attempt;
         delete e.inputLoadMode;
+        delete e.inputBarKind;
+        delete e.barKind;
         e.sets = e.sets.map(() => ({ reps: null, load: null }));
         if (!skipped) e.sets.forEach((_, j) => S.skip(h, +i, j));
         const active = FitnessUsage.pending(h);
@@ -2770,7 +2811,7 @@ window.runFitness = async function ({
         s.draft = null;
         break;
       case "finish": {
-        if (h.exercises.some((e) => e.inputLoadMode || e.sets.some((set) => set.input)))
+        if (h.exercises.some((e) => e.inputBarKind || e.inputLoadMode || e.sets.some((set) => set.input)))
           throw Error("Validez les séries en cours avant de terminer.");
         if (!hasWork(h)) throw Error("Aucun exercice enregistré");
         const missing = h.exercises.filter((e) => !exerciseStatus(e)).length;
@@ -3174,9 +3215,21 @@ window.runFitness = async function ({
       h = s.draft,
       g = h.guides?.[guide];
     try {
+      if(kind==="barKind"&&FitnessUsage.bar(h.exercises[i])&&Object.hasOwn(barKinds,el.value)){
+        const e=h.exercises[i],next=el.value,prior=barKindFor(e);
+        if(next===prior)return;
+        if(!confirm("Confirmer : "+barKinds[next]+" ? La charge précédente ne sera pas réinterprétée.")){el.value=prior;return;}
+        e.inputBarKind=next;
+        delete e.goal;
+        if(next==="fixed")e.inputLoadMode="total";
+        else if(next==="plates"&&prior==="fixed")e.inputLoadMode="total";
+        for(const set of e.sets)if(set.input){delete set.input.kg;if(!Object.keys(set.input).length)delete set.input;}
+        save();render();return;
+      }
       if (kind === "loadMode" && FitnessUsage.bar(h.exercises[i]) && Object.hasOwn(barModes, el.value)) {
         const exercise = h.exercises[i];
         exercise.inputLoadMode = el.value;
+        if(el.value==="plates")exercise.inputBarKind="plates";
         for (const set of exercise.sets) if (set.input) {
           delete set.input.kg;
           if (!Object.keys(set.input).length) delete set.input;
@@ -3232,7 +3285,7 @@ window.runFitness = async function ({
   }
   if (s.draft?.exercises?.length) {
     exerciseOpen = s.draft.exercises.findIndex((e) =>
-      e.inputLoadMode || e.sets.some((set) => set.input),
+      e.inputBarKind || e.inputLoadMode || e.sets.some((set) => set.input),
     );
   }
   if (s.draft?.guides)
