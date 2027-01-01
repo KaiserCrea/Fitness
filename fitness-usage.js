@@ -17,7 +17,7 @@ const FitnessUsage = (() => {
   const bar = (e) => e?.loadBasis === "total" && barIds.has(e.id);
   const plates = (e) => bar(e) && e.loadMode === "plates";
   const profile = (e) => JSON.stringify([e.id, e.loadBasis, e.conditions || "", ...(plates(e) ? ["plates"] : [])]);
-  const protocol = (e) => JSON.stringify([profile(e), e.target, e.restSeconds, e.perSide, e.sets.length, ...(e.equipmentId?[e.equipmentId]:[])]);
+  const protocol = (e) => JSON.stringify([profile(e), e.target, e.restSeconds, e.perSide, e.sets.length, ...(e.equipmentId?[e.equipmentId]:[]),...(e.barKind?["bar:"+e.barKind]:[])]);
   const allRecorded = (e) => e.sets.every((set) => !set.skipped && repsPresent(set.reps));
 
   function heldObjective(e, objective, recorded) {
@@ -31,7 +31,7 @@ const FitnessUsage = (() => {
   }
 
   const adaptive = options=>!!options&&typeof options==="object"&&options.adaptive===true;
-  const equipmentMatches=(a,b)=>(a.equipmentId||null)===(b.equipmentId||null);
+  const equipmentMatches=(a,b)=>(a.equipmentId||null)===(b.equipmentId||null)&&(a.barKind||null)===(b.barKind||null);
   function nextStep(e,load,options){
     if(adaptive(options))return options.resolve(load,e);
     const higher=Number.isFinite(options)&&options>0?Math.round((load+options)*1000)/1000:null;
@@ -48,9 +48,28 @@ const FitnessUsage = (() => {
       row.perSide === e.perSide && row.conditions === e.conditions && plates(row) === plates(e) && equipmentMatches(row,e) &&
       row.sets.some((set) => !set.skipped && repsPresent(set.reps)))
       .sort((a, b) => a.finishedAt - b.finishedAt);
-    const legacy = adaptive(increment)&&e.equipmentId&&!occurred.length ? rows.filter(row=>
+    // A verified, mastered fixed-bar palier can seed the first loaded-bar
+    // session only after the user selects that type. This is not a comparable record.
+    if(adaptive(increment)&&e.barKind==="plates"&&e.equipmentId&&!occurred.length){
+      const prior=rows.filter(row=>row.id===e.id&&row.equipmentId===e.equipmentId&&row.loadBasis===e.loadBasis&&
+        row.conditions===e.conditions&&row.perSide===e.perSide&&row.sets.some(set=>!set.skipped&&repsPresent(set.reps)))
+        .sort((a,b)=>a.finishedAt-b.finishedAt).at(-1);
+      if(prior?.barKind==="fixed"&&!plates(prior)&&prior.target===e.target&&prior.restSeconds===e.restSeconds&&
+        prior.sets.length===e.sets.length&&allRecorded(prior)&&prior.sets.every(set=>set.reps>=maximum(prior))){
+        const load=uniformLoad(prior.sets);
+        const p=load===null?null:increment.resolve(load,prior);
+        const next=plates(e)?p?.perSide:p?.total;
+        if(p?.state==="available"&&p.kind==="plates"&&p.confirmEquipment===true&&p.equipmentId===e.equipmentId&&Number.isFinite(next)&&next>0){
+          const objective={load:next,reps:minimum(e)};
+          return {source:"transition",date:prior.date,code:prior.code,last:[],load:null,objective,
+            proposal:{load:next,reps:e.sets.map(()=>minimum(e))},awaitingLoad:false,
+            equipmentProposal:{...p,mode:plates(e)?"plates":"total",load:next},indicative:true};
+        }
+      }
+    }
+    const legacy = adaptive(increment)&&(e.equipmentId||e.barKind)&&!occurred.length ? rows.filter(row=>
       row.id===e.id&&row.loadBasis===e.loadBasis&&row.perSide===e.perSide&&row.conditions===e.conditions&&
-      plates(row)===plates(e)&&!row.equipmentId&&row.sets.some(set=>!set.skipped&&repsPresent(set.reps)))
+      plates(row)===plates(e)&&!row.barKind&&(!row.equipmentId||row.equipmentId===e.equipmentId)&&row.sets.some(set=>!set.skipped&&repsPresent(set.reps)))
       .sort((a,b)=>a.finishedAt-b.finishedAt).at(-1):null;
     const lastActual = occurred.at(-1)||legacy;
     // Keep references for very different training prescriptions visible, but
