@@ -39,4 +39,5 @@ jobs:
           path: |
             captures-v87-movement
             captures-v93-reconciliation
+            captures-v93-scroll
           if-no-files-found: ignore

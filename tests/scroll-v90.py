@@ -42,6 +42,38 @@ def check(page,cdp,name,selector=None):
     assert back<after-10,(name,"downward finger swipe failed",after,back)
     print("OK tactile",name,before,after,back,flush=True)
 
+def fast_performance(page,cdp,width):
+    page.locator('[data-tab="progress"]').click()
+    page.locator('[data-do="insight:pview:performance"]').click()
+    listing=page.locator(".progress-list")
+    expect(listing).to_be_visible()
+    assert listing.locator(".progress-row").count()>10
+    assert listing.evaluate("e=>getComputedStyle(e).backgroundImage")=="none"
+    assert page.locator(".bottom-nav").evaluate("e=>getComputedStyle(e).backdropFilter")=="none"
+    listing.scroll_into_view_if_needed()
+    # Real touch events with short intervals, repeated in both directions.
+    h=page.viewport_size["height"];x=int(width*.53)
+    def flick(up):
+        a,b=(int(h*.76),int(h*.19)) if up else (int(h*.19),int(h*.76))
+        cdp.send("Input.dispatchTouchEvent",{"type":"touchStart","touchPoints":[{"x":x,"y":a}]})
+        for i in range(1,7):
+            cdp.send("Input.dispatchTouchEvent",{"type":"touchMove","touchPoints":[{"x":x,"y":round(a+(b-a)*i/6)}]})
+            page.wait_for_timeout(8)
+        cdp.send("Input.dispatchTouchEvent",{"type":"touchEnd","touchPoints":[]})
+        page.wait_for_timeout(170)
+    before=page.evaluate("scrollY")
+    for i in range(4):flick(True)
+    after=page.evaluate("scrollY")
+    assert after>before+30,(width,before,after)
+    page.wait_for_timeout(400)
+    out=ROOT/"captures-v93-scroll"
+    out.mkdir(exist_ok=True)
+    page.screenshot(path=str(out/("performance-"+str(width)+".png")))
+    for i in range(4):flick(False)
+    assert page.evaluate("scrollY")<after-10
+    expect(listing.locator(".progress-row").first).to_be_attached()
+    print("OK défilement rapide performances",width,before,after,flush=True)
+
 def run(browser,url,width):
     with browser.new_context(viewport={"width":width,"height":540},is_mobile=True,has_touch=True,service_workers="block",timezone_id="Europe/Paris") as ctx:
         page=ctx.new_page()
@@ -52,6 +84,7 @@ def run(browser,url,width):
         for tab in ("progress","history"):
             page.locator('[data-tab="'+tab+'"]').click()
             check(page,cdp,str(width)+" "+tab)
+        fast_performance(page,cdp,width)
         page.locator('[data-tab="program"]').click()
         page.locator('[data-do="detail:G1A"]').first.click()
         check(page,cdp,str(width)+" programme G1A")

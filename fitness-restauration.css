@@ -693,3 +693,25 @@ dialog[data-overlay="sheet"] .movement-sheet{height:100%;padding-bottom:8px}
 .analysis-last{padding-bottom:10px;border-bottom:1px solid #51432d}
 .movement-confirmed-history,.movement-other-reconcile{padding:10px 0;border-top:1px solid #51432d}
 .movement-reconcile-settings:empty{display:none}
+
+/* V93 — Android fast-scroll rendering: avoid large gradient surfaces and
+   live backdrop sampling behind the long performance list. Keep the gold
+   border, local row gradients, thumbnails and dock highlight. */
+.screen:not(.today-waiting-screen) .progress-list.panel {
+  background:#111314;
+  background-image:none;
+  isolation:isolate;
+}
+.screen:not(.today-waiting-screen) .progress-list .progress-row {
+  background:#191815;
+  background-image:linear-gradient(145deg,#211d16,#111314);
+  box-shadow:inset 0 1px 0 rgba(255,230,174,.10);
+  -webkit-tap-highlight-color:transparent;
+}
+.progress-list .thumb { isolation:isolate; }
+body:has(.progress-list) .bottom-nav {
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  background:linear-gradient(180deg,#10100f,#080808);
+}
+body:has(.progress-list) .bottom-nav button.on::after {animation:none;opacity:.95}
