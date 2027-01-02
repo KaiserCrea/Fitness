@@ -305,7 +305,7 @@ function verifyCycle(s) {
         const prescription = custom || plan[i];
         if (
           !e ||
-          e.name !== plan[i].name ||
+          !FITNESS_ENGINE_2027.sameName(e,plan[i]) ||
           e.target !== prescription.minReps + "–" + prescription.maxReps ||
           e.perSide !== plan[i].perSide ||
           (e.muscle !== plan[i].muscle &&

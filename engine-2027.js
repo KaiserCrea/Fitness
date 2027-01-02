@@ -31,7 +31,10 @@
     [...Object.values(legacySessions).flat(), ...Object.values(sessions).flat()]
       .map((x) => [x.id, x]),
   );
-  const matchesPrescription = (e, p) => e && p && e.id === p.id && e.name === p.name &&
+  // Preserve the original label of previously saved RDL sessions/drafts.
+  const sameName=(e,p)=>e.name===p.name||(e.id==="ex-souleve-de-terre-roumain"&&p.id===e.id&&
+    e.name==="Soulevé de terre roumain"&&p.name==="Soulevé de terre roumain haltères");
+  const matchesPrescription = (e, p) => e && p && e.id === p.id && sameName(e,p) &&
     e.target === p.minReps + "–" + p.maxReps && e.sets?.length === p.sets;
   // V88's kettlebell prescription remains valid for saved sessions/drafts.
   const v88Kettlebell = x => x?.id==="ex-flexion-laterale-avec-kettlebell" ?
@@ -140,6 +143,7 @@
     sessions: Object.freeze(sessions),
     legacySessions: Object.freeze(legacySessions),
     savedPlan,
+    sameName,
     plan,
     isSunday,
     allowedSessions,

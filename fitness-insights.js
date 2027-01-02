@@ -412,8 +412,8 @@ const FitnessInsights = (() => {
       );
       const legacyGroup=(e)=>["Biceps","Triceps"].includes(groupOf(e))?"Bras":groupOf(e);
       const labels=["Pectoraux","Dos","Épaules","Bras","Jambes","Abdos"];
-      if(exercises.some((e)=>legacyGroup(e)==="Autres")) labels.push("Autres");
-      const distr=labels.map((name)=>({name,pct:exercises.length?100*exercises.filter((e)=>legacyGroup(e)===name).length/exercises.length:0}));
+      const volume=FitnessMuscles.distribution(exercises,legacyGroup,labels);
+      const distr=volume.groups;
       const scoped = progressRows().filter(isComplete)
         .filter((o) => buckets.some((r) => inRange(o.date, r)));
       const stage=Fit.week(data().start,today(),data().calendar);
@@ -455,7 +455,7 @@ const FitnessInsights = (() => {
         `<div class="overview-section-head duration-heading"><h2>Évolution du temps d’entraînement</h2><span>${ui.op==="week"?"Semaine "+isoWeekInfo(anchor).week+" / "+isoWeekInfo(isoWeekInfo(anchor).year+"-12-28").week:ui.op==="month"?"Par semaine · mois sélectionné":"Par mois · année sélectionnée"}</span></div>`+
         `<div class="overview-panel duration-panel">${overviewDurationBars(trainingDurationSeries(ui.op,anchor),ui.op==="week"?anchor:"")}</div>`+
         '<div class="overview-section-head"><h2>Répartition par groupe musculaire</h2></div>' +
-        `<div class="overview-panel muscle-entry" role="button" tabindex="0" data-do="muscles" aria-label="Ouvrir la cartographie musculaire">${overviewDonut(distr, exercises.length)}<span class="muscle-entry-arrow" aria-hidden="true">${icon("chevron")}</span></div>`
+        `<div class="overview-panel muscle-entry" role="button" tabindex="0" data-do="muscles" aria-label="Ouvrir la cartographie musculaire">${overviewDonut(distr, volume.total)}<span class="muscle-entry-arrow" aria-hidden="true">${icon("chevron")}</span></div>`
       );
     }
     function isoWeekInfo(value) {
@@ -791,7 +791,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         (primary?'<div class="analysis-guidance"><h4>'+esc(primary.title)+'</h4><p>'+esc(primary.action)+'</p><details><summary>Pourquoi ?</summary><p>'+esc(primary.reason)+'</p></details></div>':'<p>Aucun conseil prioritaire actuellement.</p>')+
         sortedGuidance.slice(1).map(r=>'<details class="recommendation-item"><summary>'+esc(r.title)+'</summary><p>'+esc(r.reason)+'</p><p>'+esc(r.action)+'</p></details>').join("")+
         '<h4>Priorités musculaires</h4><div class="recommendation-priorities">'+(guidance.zones.length?guidance.zones.map(z=>
-          '<div class="recommendation-zone"><b>'+esc(z.name)+'</b><span>'+z.actual+' / '+(guidance.hasPlan?z.planned:"—")+' séries directes'+(z.secondary?' · '+z.secondary+' indirectes':"")+'</span>'+
+          '<div class="recommendation-zone"><b>'+esc(z.name)+'</b><span>'+z.actual+' / '+(guidance.hasPlan?z.planned:"—")+' séries directes'+(z.secondary?' · '+z.secondary+' indirectes':"")+'</span><small class="priority-equivalent">'+String(z.equivalent).replace(".",",")+' / '+(guidance.hasPlan?String(z.plannedEquivalent).replace(".",","):"—")+' équiv. séries · '+z.days+' jour(s)</small>'+
           (guidance.hasPlan&&z.planned>0?'<div class="analysis-priority-track" role="progressbar" aria-label="'+esc(z.name)+'" aria-valuemin="0" aria-valuemax="'+z.planned+'" aria-valuenow="'+Math.min(z.actual,z.planned)+'"><i style="width:'+Math.min(100,z.actual/z.planned*100)+'%"></i></div>':"")+'</div>').join(""):'<p>Aucune zone prioritaire sélectionnée.</p>')+'</div>'+
         '<p class="tiny muted">Prévisions limitées aux jours entièrement écoulés.</p>'+
         button("priorityMuscles","Modifier mes priorités")+
@@ -910,7 +910,7 @@ function overviewDurationBars(series,selectedAnchor=''){
         cursor = to;
       });
       if (cursor < 100) stops.push(`#2b2924 ${cursor}% 100%`);
-      return `<div class="overview-donut-wrap"><div class="overview-donut" style="background:conic-gradient(${stops.join(",")})"><div><b>${total}</b><span>exercices</span></div></div><div class="overview-legend">${distribution.map((x, i) => `<div><span><i style="background:${color(i)}"></i>${x.name}</span><b>${round(x.pct)}%</b></div>`).join("")}</div></div>`;
+      return `<div class="overview-donut-wrap"><div class="overview-donut" style="background:conic-gradient(${stops.join(",")})"><div><b>${total}</b><span>séries</span></div></div><div class="overview-legend">${distribution.map((x, i) => `<div><span><i style="background:${color(i)}"></i>${x.name}</span><b>${round(x.pct)}%</b></div>`).join("")}</div></div><p class="tiny muted volume-method">Séries réalisées · une série comptée une fois dans son groupe principal.</p>`;
     }
 
     function performanceHeroProfile(id, e) {

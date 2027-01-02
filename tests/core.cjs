@@ -678,7 +678,7 @@ test("V72 : recherche hors ligne limitée aux caches Fitness", async () => {
   const html = fs.readFileSync("index.html", "utf8");
   for (const [, src] of html.matchAll(/<script src="([^\"]+)"/g))
     assert(fs.readFileSync("sw.js", "utf8").includes('"' + src + '"'), src);
-  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v93"));
+  assert(fs.readFileSync("app.js", "utf8").includes("sw.js?v=2027-v94"));
 });
 
 test("Sync normalise les horodatages et conserve une suppression à égalité", () => {
@@ -844,7 +844,7 @@ test(
       }[kind];
       const body = encoder.encode(
         kind === "html"
-          ? '<script src="./app.js?v=2027-v93"></script>'
+          ? '<script src="./app.js?v=2027-v94"></script>'
           : "fixture",
       );
       return predecessor.then(() => ({
@@ -885,7 +885,7 @@ test(
     });
     await done;
     assert(activated);
-    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v93"));
+    assert(cache.has("https://example.test/Fitness/app.js?v=2027-v94"));
   },
 );
 
@@ -2188,4 +2188,39 @@ test("V93 : les confirmations prioritaires restent limitées au protocole ouvert
   assert.equal(result.current.length,0);assert.equal(result.other.length,1);assert.equal(result.confirmed.length,1);
   assert.equal(M.reconcileGroups({...row,sets:row.sets.slice(0,3)},rows,links).current.length,1);
   assert.equal(M.reconcileGroups(row,rows,[]).current.length,1);
+});
+
+test("V94 : répartition des séries sans doublon et équivalents pondérés",()=>{
+  const M=FitnessMuscles,range={start:"2027-01-04",end:"2027-01-11"};
+  const a={id:"ex-developpe-incline-avec-halteres",muscle:"pectoraux",sets:Array.from({length:4},()=>({load:30,reps:12}))};
+  const b={id:"ex-elevations-laterales-assis-avec-halteres",muscle:"épaules",perSide:true,sets:[{load:10,reps:15},{load:10,reps:15},{load:10,reps:15,skipped:true}]};
+  const out=M.distribution([a,b],e=>e.muscle,["pectoraux","épaules"]);
+  assert.equal(out.total,6);
+  assert.deepEqual(out.groups.map(x=>x.count),[4,2]);
+  assert.ok(Math.abs(out.groups.reduce((n,x)=>n+x.pct,0)-100)<1e-8);
+  assert.deepEqual(M.distribution([],()=>"",["pectoraux"]),{total:0,groups:[]});
+  const result=M.aggregate([{date:range.start,exercises:[a,b]}],[{date:range.start,exercises:[{...a,sets:4}]}],range);
+  assert.equal(result.actual,6);
+  assert.equal(result.zones.chestUpper.equivalent,4);
+  assert.equal(result.zones.triceps.equivalent,2);
+  assert.equal(result.zones.sideDelt.equivalent,2);
+  assert.equal(result.zones.triceps.plannedEquivalent,2);
+  assert.equal(result.zones.triceps.exercises[a.id].equivalent,2);
+  const html=FitnessMuscleView.render(result,{period:"week",key:"equivalent",zone:"triceps"},range,String,(a,b)=>b,true);
+  assert.match(html,/Équivalents de séries/);
+  assert.match(html,/0,5 par série indirecte/);
+});
+test("V94 : soulevé roumain aux haltères par défaut, anciennes charges non converties",()=>{
+  const U=FitnessUsage,F=FitnessEquipment,id="ex-souleve-de-terre-roumain";
+  for(const code of ["G3A","FULL MIX 2"]){
+    const e=E.createDraft(code).exercises.find(x=>x.id===id);
+    assert.equal(e.loadBasis,"per_hand");
+    assert.equal(U.bar(e),false);
+    assert.equal(F.suggests({name:"Haltères Basic Fit",type:"dumbbells",mode:"per_hand"},e),true);
+    assert.equal(F.suggests({name:"Barre droite",type:"fixedBar",mode:"total"},e),false);
+    const old={...e,name:"Soulevé de terre roumain",loadBasis:"total",barKind:"plates",loadMode:"plates"};
+    assert.equal(E.sameName(old,e),true);
+    assert.equal(U.bar(old),true);
+    assert.notEqual(U.protocol(old),U.protocol(e));
+  }
 });

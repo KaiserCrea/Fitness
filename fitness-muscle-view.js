@@ -36,13 +36,14 @@ const FitnessMuscleView=(()=>{
       ["soleus","M47 278 L59 287 58 303 48 303Z"]
     ]
   };
-  const labels={direct:"Directes réalisées",indirect:"Indirectes réalisées",plannedDirect:"Directes prévues",plannedIndirect:"Indirectes prévues"};
+  const labels={equivalent:"Équiv. réalisées",plannedEquivalent:"Équiv. prévues",direct:"Directes réalisées",indirect:"Indirectes réalisées",plannedDirect:"Directes prévues",plannedIndirect:"Indirectes prévues"};
+  const number=n=>String(n).replace(".",",");
   function diagram(side,counts,key,selected,esc,anatomy=false){
     const paths=geometry[side],max=Math.max(1,...Object.values(counts).map(x=>x[key]));
     const pieces=paths.map(([id,d])=>{
       const n=counts[id][key],alpha=n?0.25+0.75*n/max:0;
       const fill=anatomy?(n===2?"#f1cb75":n===1?"#96743b":"#252525"):(n?"rgba(230,185,99,"+alpha.toFixed(3)+")":"#252525");
-      const title=anatomy?M.zones[id][0]+" · "+(n===2?"Principal":n===1?"Secondaire":"Non attribué"):M.zones[id][0]+" · "+n+" séries";
+      const title=anatomy?M.zones[id][0]+" · "+(n===2?"Principal":n===1?"Secondaire":"Non attribué"):M.zones[id][0]+" · "+number(n)+(key.toLowerCase().includes("equivalent")?" équiv. séries":" séries");
       return (anatomy?'<g data-muscle-anatomy="'+id+'" data-role="'+(n===2?"direct":n===1?"indirect":"none")+'">':'<g class="muscle-region" role="button" tabindex="0" aria-label="'+esc(title)+'" aria-pressed="'+(selected===id)+'" data-do="muscleZone:'+id+'">')+'<title>'+esc(title)+'</title>'+
         '<path d="'+d+'" fill="'+fill+'" stroke="'+(selected===id?"#fff0c1":"#141414")+'" stroke-width="'+(selected===id?2:1.2)+'"/>'+
         '<path d="'+d+'" transform="translate(146 0) scale(-1 1)" fill="'+fill+'" stroke="'+(selected===id?"#fff0c1":"#141414")+'" stroke-width="'+(selected===id?2:1.2)+'"/></g>';
@@ -64,7 +65,7 @@ const FitnessMuscleView=(()=>{
       '<button class="btn '+(id===key?"gold":"ghost")+'" aria-pressed="'+(id===key)+'" data-do="'+action+':'+id+'">'+esc(name)+'</button>').join("")+'</div>';
     const z=zones[view.zone],name=M.zones[view.zone]?.[0];
     const movements=z?Object.values(z.exercises).sort((a,b)=>(b.direct+b.indirect+b.plannedDirect+b.plannedIndirect)-(a.direct+a.indirect+a.plannedDirect+a.plannedIndirect)):[];
-    const ratio=(actual,planned)=>actual+" / "+(hasPlan?planned:"—");
+    const ratio=(actual,planned)=>number(actual)+" / "+(hasPlan?number(planned):"—");
     const countCard=(label,actual,planned)=>'<div class="muscle-count"><span>'+label+'</span><b>'+ratio(actual,planned)+'</b>'+
       (hasPlan&&planned>0?'<div class="muscle-count-track" aria-hidden="true"><i style="width:'+Math.min(100,100*actual/planned)+'%"></i></div>':"")+'</div>';
     const roleList=(label,actual,planned)=>{
@@ -72,14 +73,14 @@ const FitnessMuscleView=(()=>{
       return items.length?'<h4>'+label+'</h4>'+items.map(e=>'<button class="muscle-exercise" data-do="muscleMovement:'+esc(e.id)+'"><span>'+esc(e.name)+'</span><b>'+ratio(e[actual],e[planned])+'</b></button>').join(""):"";
     };
     const summary=z?'<section class="card muscle-detail" data-muscle-detail="'+esc(view.zone)+'"><h3>'+esc(name)+'</h3>'+
-      '<div class="muscle-counts">'+countCard("Travail direct",z.direct,z.plannedDirect)+countCard("Travail indirect",z.indirect,z.plannedIndirect)+'</div>'+
+      '<div class="muscle-counts">'+countCard("Travail direct",z.direct,z.plannedDirect)+countCard("Travail indirect",z.indirect,z.plannedIndirect)+'</div><div class="muscle-equivalent">'+countCard("Équivalents de séries",z.equivalent,z.plannedEquivalent)+'</div>'+
       '<p class="tiny muted muscle-frequency">Fréquence : '+ratio(z.dates.size,z.plannedDates.size)+' jours · Séries réalisées / prévues</p>'+
       roleList("Travail direct","direct","plannedDirect")+roleList("Travail indirect","indirect","plannedIndirect")+
       (!movements.length?'<p class="tiny muted">Aucune série sur cette période.</p>':"")+'</section>':"";
     const groups=[...new Set(Object.values(M.zones).map(x=>x[1]))];
     const list=groups.map(group=>'<details class="muscle-group" '+(M.zones[view.zone]?.[1]===group?"open":"")+'><summary>'+esc(group)+'</summary>'+Object.entries(M.zones).filter(([,v])=>v[1]===group).map(([id,v])=>{
       const n=zones[id];
-      return '<button class="muscle-list-row" aria-pressed="'+(view.zone===id)+'" data-do="muscleZone:'+id+'"><span>'+esc(v[0])+'</span><b>'+n[view.key]+'</b></button>';
+      return '<button class="muscle-list-row" aria-pressed="'+(view.zone===id)+'" data-do="muscleZone:'+id+'"><span>'+esc(v[0])+'</span><b>'+number(n[view.key])+'</b></button>';
     }).join("")+'</details>').join("");
     const fmt=d=>d.split("-").reverse().join("/");
     const period=range?fmt(range.start)+" – "+fmt(M.shift(range.end,-1)):"Cycle non activé";
@@ -91,7 +92,7 @@ const FitnessMuscleView=(()=>{
       '<p class="tiny muted">Prévu sur toute la période sélectionnée. Les séances libres et supplémentaires figurent dans le réalisé. Circuits et cardio non comptés.</p>'+
       active("muscleMetric",view.key,labels)+
       '<div class="muscle-figures">'+diagram("front",zones,view.key,view.zone,esc)+diagram("back",zones,view.key,view.zone,esc)+'</div>'+
-      '<p class="tiny muted">Or plus intense = davantage de séries sur la période. Schéma indicatif ; ni mesure de recrutement ni diagnostic.</p>'+
+      '<p class="tiny muted">Or plus intense = davantage de séries ou d’équivalents selon la vue. Équivalents : 1 par série directe + 0,5 par série indirecte. Estimation indicative, pas une mesure de recrutement.</p>'+
       (summary||'<p class="tiny muscle-selection-hint">Sélectionnez un muscle sur le schéma ou dans la liste pour afficher son détail.</p>')+'<section class="card muscle-all-zones"><h4>Toutes les zones</h4>'+list+'</section>'+
       '<p class="tiny muted">Une série peut solliciter plusieurs zones ; les totaux musculaires ne s’additionnent pas. Une série unilatérale compte une fois selon la prescription.</p>'+
       ((model.unmappedActual||model.unmappedPlanned)?'<p class="tiny muted">'+model.unmappedActual+' série(s) réalisée(s) et '+model.unmappedPlanned+' prévue(s) sans attribution anatomique. Renseignez les muscles dans la fiche du mouvement.</p>':"")+

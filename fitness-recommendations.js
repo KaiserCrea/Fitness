@@ -51,7 +51,7 @@ const FitnessRecommendations=(()=>{
     const counts=FitnessMuscles.aggregate(state.logs||[],plan,elapsed,state.muscleOverrides||{});
     const zones=priorities.map(id=>{
       const z=counts.zones[id];
-      return {id,name:FitnessMuscles.zones[id][0],actual:z.direct,planned:z.plannedDirect,secondary:z.indirect,days:z.dates.size};
+      return {id,name:FitnessMuscles.zones[id][0],actual:z.direct,planned:z.plannedDirect,secondary:z.indirect,equivalent:z.equivalent,plannedEquivalent:z.plannedEquivalent,days:z.dates.size};
     });
     if(!elapsed||!plan.length)out.push(note("no_plan","Priorités musculaires","Aucun jour de musculation prévu et écoulé sur cette période.","Consulter la cartographie ; aucune conclusion de retard sur le programme."));
     else{
@@ -68,6 +68,17 @@ const FitnessRecommendations=(()=>{
     const states=["regression","prolonged","stagnation"];
     const watched=[...latest.values()].filter(e=>states.includes(e.analysis?.rhythm?.state));
     const affected=[...new Set(watched.map(e=>e.row.id))];
+    for(const z of zones){
+      if(!elapsed||!z.actual||!plan.length||z.actual<z.planned)continue;
+      const local=watched.filter(e=>FitnessMuscles.mapping(e.row.id,state.muscleOverrides||{}).direct.includes(z.id));
+      if(!local.length)continue;
+      const recovery=local.some(e=>(e.analysis?.recovery?.signals||[]).length>0);
+      const diet=local.some(e=>(e.analysis?.dietary?.signals||[]).length>0);
+      const context=[recovery?"signaux de récupération":null,diet?"signaux nutritionnels":null].filter(Boolean).join(" et ");
+      out.push(note("volume-"+z.id,"Volume et progression · "+z.name,
+        z.actual+" séries directes et "+z.equivalent+" équivalents estimés sur "+z.days+" jour(s) écoulé(s) ; "+local.length+" protocole(s) en ralentissement sur la période"+(context?" · "+context+" à examiner":"")+".",
+        "Le volume prévu est couvert. Vérifier la qualité des séries, les conditions, la fréquence et la récupération avant d’ajouter du travail. Les données ne prouvent pas la cause du ralentissement.","review"));
+    }
     if(affected.length)out.push(note("trends","Mouvements à examiner",affected.length+" mouvement(s) avec stagnation ou régression sur leur dernier relevé comparable de la période.","Ouvrir les fiches concernées avant de modifier l’entraînement.","review"));
     if(counts.unmappedActual||counts.unmappedPlanned)out.push(note("mapping","Cartographie à compléter",counts.unmappedActual+" série(s) réalisée(s) et "+counts.unmappedPlanned+" prévue(s) sans attribution.","Renseigner les muscles dans les fiches concernées avant d’interpréter la répartition."));
     return {out,zones,elapsed,affected,hasPlan:plan.length>0,priorities};

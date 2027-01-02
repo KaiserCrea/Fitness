@@ -532,7 +532,7 @@ window.FITNESS_PROGRAM_2027 = {
       },
       {
         "id": "ex-souleve-de-terre-roumain",
-        "name": "Soulevé de terre roumain",
+        "name": "Soulevé de terre roumain haltères",
         "sets": 3,
         "minReps": 8,
         "maxReps": 12,
@@ -541,7 +541,7 @@ window.FITNESS_PROGRAM_2027 = {
         "note": " · Introduction progressive",
         "catalogMatch": false,
         "initialReference": null,
-        "loadBasis": "total",
+        "loadBasis": "per_hand",
         "muscle": "ischios"
       },
       {
@@ -832,7 +832,7 @@ window.FITNESS_PROGRAM_2027 = {
     "FM2": [
       {
         "id": "ex-souleve-de-terre-roumain",
-        "name": "Soulevé de terre roumain",
+        "name": "Soulevé de terre roumain haltères",
         "sets": 3,
         "minReps": 8,
         "maxReps": 12,
@@ -841,7 +841,7 @@ window.FITNESS_PROGRAM_2027 = {
         "note": " · Introduction progressive",
         "catalogMatch": false,
         "initialReference": null,
-        "loadBasis": "total",
+        "loadBasis": "per_hand",
         "muscle": "ischios"
       },
       {

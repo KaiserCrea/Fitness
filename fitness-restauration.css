@@ -715,3 +715,8 @@ body:has(.progress-list) .bottom-nav {
   background:linear-gradient(180deg,#10100f,#080808);
 }
 body:has(.progress-list) .bottom-nav button.on::after {animation:none;opacity:.95}
+
+/* V94 - compact weighted muscle-volume indicators. */
+.muscle-equivalent{margin-top:7px}.muscle-equivalent .muscle-count{border-color:#90703e;background:#211c14}
+.priority-equivalent{display:block;color:#dcc18c;font-size:11px;margin-top:3px}
+.volume-method{text-align:center;margin:8px 0 0}

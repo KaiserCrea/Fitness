@@ -1,6 +1,6 @@
 "use strict";
 // Anatomical working reference, separate from the immutable programme.
-// Counts are exposures, not fractions of a set or estimates of stimulus.
+// Raw counts remain exposures. Equivalents are an explicitly indicative 1 / 0.5 convention, not measured stimulus.
 const FitnessMuscles=(()=>{
   const zones={
     chestUpper:["Pectoraux · faisceau claviculaire","Pectoraux"],chest:["Pectoraux · faisceau sternal","Pectoraux"],
@@ -134,8 +134,22 @@ const FitnessMuscles=(()=>{
     }
     return out;
   }
+  const equivalent=(direct,indirect)=>direct+0.5*indirect;
+  function distribution(exercises,groupOf,labels){
+    const groups=new Map(labels.map(name=>[name,0]));
+    let total=0;
+    for(const e of exercises){
+      const count=Array.isArray(e.sets)?e.sets.filter(performed).length:0;
+      if(!count)continue;
+      const name=groupOf(e);
+      const group=groups.has(name)?name:"Autres";
+      groups.set(group,(groups.get(group)||0)+count);
+      total+=count;
+    }
+    return {total,groups:[...groups].filter(([,n])=>n>0).map(([name,count])=>({name,count,pct:100*count/total}))};
+  }
   function aggregate(logs,plannedRows,range,overrides={}){
-    const result={actual:0,planned:0,unmappedActual:0,unmappedPlanned:0,zones:Object.fromEntries(Object.keys(zones).map(id=>[id,{direct:0,indirect:0,plannedDirect:0,plannedIndirect:0,dates:new Set(),plannedDates:new Set(),exercises:Object.create(null)}]))};
+    const result={actual:0,planned:0,unmappedActual:0,unmappedPlanned:0,zones:Object.fromEntries(Object.keys(zones).map(id=>[id,{direct:0,indirect:0,plannedDirect:0,plannedIndirect:0,equivalent:0,plannedEquivalent:0,dates:new Set(),plannedDates:new Set(),exercises:Object.create(null)}]))};
     if(!range)return result;
     const inside=x=>Fit.date(x.date)&&x.date>=range.start&&x.date<range.end;
     function consume(rows,isPlan){
@@ -159,8 +173,16 @@ const FitnessMuscles=(()=>{
       }
     }
     consume(logs||[],false);consume(plannedRows||[],true);
+    for(const z of Object.values(result.zones)){
+      z.equivalent=equivalent(z.direct,z.indirect);
+      z.plannedEquivalent=equivalent(z.plannedDirect,z.plannedIndirect);
+      for(const item of Object.values(z.exercises)){
+        item.equivalent=equivalent(item.direct,item.indirect);
+        item.plannedEquivalent=equivalent(item.plannedDirect,item.plannedIndirect);
+      }
+    }
     return result;
   }
-  return {zones,mapping,hasReference:id=>Object.hasOwn(ref,id),validEntry,validOverrides,performed,period,planned,aggregate,shift};
+  return {zones,mapping,hasReference:id=>Object.hasOwn(ref,id),validEntry,validOverrides,performed,equivalent,distribution,period,planned,aggregate,shift};
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=FitnessMuscles;
